@@ -41,7 +41,7 @@ import kotlin.system.exitProcess
 
 object AppInfo {
     const val NAME = "Stream Goat"
-    const val VERSION = "11.0.0"
+    const val VERSION = "12.0.0"
     const val CREDIT = "Syed Ali Hamza"
 }
 
