@@ -141,7 +141,6 @@ internal fun PhoneHome(state: HomeState) {
             ContinueRow(state.continueWatching, cardWidth = 200.dp)
         }
         item(key = "upnext") { UpNextRow(200.dp) }
-        item(key = "mdblist") { MdbListRows(112.dp) }
         uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
             CatalogRow(section, posterWidth = 112.dp)
         }
@@ -392,7 +391,6 @@ internal fun WideHome(state: HomeState) {
             }
             if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp, onFocus = { browsing = null }) }
             item(key = "upnext") { UpNextRow(280.dp) }
-            item(key = "mdblist") { MdbListRows(140.dp) }
             uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
                 CatalogRow(section, 140.dp, onFocus = if (isTv) { item -> browsing = item } else null)
             }

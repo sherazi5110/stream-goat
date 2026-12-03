@@ -60,7 +60,7 @@ fun DiscoverScreen() {
         results += runCatching { Discover.page(series, g, sort, 1) }.getOrDefault(emptyList())
         loading = false
     }
-    fun open(t: Discover.Title) = Nav.search(t.name, comeBack = true)
+    fun open(t: Discover.Title) = Nav.search(t.searchName ?: t.name, comeBack = true)
     fun pickGenre(id: String?, name: String) { genre = id; genreName = name }
 
     val edge = if (isWide) 40.dp else 16.dp

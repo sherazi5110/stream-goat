@@ -115,7 +115,11 @@ fun rememberDetails(apiName: String?, url: String?): LoadResponse? {
 }
 
 /** Opens a title page. */
-fun openTitle(item: SearchResponse) = Nav.open(Screen.Details(item.apiName, item.url, item.name, item.posterUrl))
+fun openTitle(item: SearchResponse) {
+    // A title from Discover or a list (WeTrakr, MDBList) has no sources of its own: search every extension for it.
+    if (item is io.github.sherazi5110.cloudstream.Discover.Title) return Nav.search(item.searchName ?: item.name, comeBack = Nav.stack.isNotEmpty())
+    Nav.open(Screen.Details(item.apiName, item.url, item.name, item.posterUrl))
+}
 
 fun openTitle(e: WatchEntry) = Nav.open(Screen.Details(e.apiName, e.url, e.name, e.posterUrl))
 

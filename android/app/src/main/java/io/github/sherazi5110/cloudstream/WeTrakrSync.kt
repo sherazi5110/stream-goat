@@ -73,6 +73,10 @@ object WeTrakrSync {
             val e = if (everything) HashSet() else episodes()
             val sh = if (everything) HashSet() else shows()
             var films = 0
+            // For WeTrakr's rows on Home (Up next, Watching, Recently watched): each show's last watched episode and
+            // each movie, with when.
+            val recentShows = if (everything) JSONObject() else recent("recent_shows")
+            val recentMovies = if (everything) JSONObject() else recent("recent_movies")
             val eps = HashSet<String>()
             var rowsSeen = 0
             var sample: String? = null
@@ -109,12 +113,16 @@ object WeTrakrSync {
                             val k = keys(o.idsTmdb("ids"), o.idsImdb("ids"))
                             if (k.isNotEmpty() && k.none { it in m }) films++
                             k.forEach { m += it }
+                            noteRecent(recentMovies, o.idsImdb("ids"), o.idsTmdb("ids"), o.optString("watched_at"),
+                                o.optJSONObject("movie")?.optString("title") ?: o.optString("title"), null, null)
                         } else {
                             val s = o.optInt("season_number", -1); val n = o.optInt("number", -1)
                             if (s < 0 || n < 0) continue
                             val k = keys(o.idsTmdb("show_ids"), o.idsImdb("show_ids"))
                             k.firstOrNull()?.let { eps += "$it:$s:$n" }
                             k.forEach { e += "$it:$s:$n"; sh += it }
+                            noteRecent(recentShows, o.idsImdb("show_ids"), o.idsTmdb("show_ids"), o.optString("watched_at"),
+                                o.optJSONObject("show")?.optString("title") ?: o.optString("show_title"), s, n)
                         }
                     }
                     if (next == null || next == after || rows.length() == 0) break
@@ -129,12 +137,27 @@ object WeTrakrSync {
                 return@withLock null
             }
             movies = m; episodes = e; shows = sh
+            prefs.edit().putString("recent_shows", recentShows.toString()).putString("recent_movies", recentMovies.toString()).apply()
             prefs.edit().putStringSet("movies", m.toSet()).putStringSet("episodes", e.toSet()).putStringSet("shows", sh.toSet())
                 .putLong("pulled_at", started).apply()
             changed()
             Library.notifyChanged()
             if (everything) Summary(films, eps.size) else null
         }
+    }
+
+    /** What [pull] remembered for Home's rows: key ("tt…" or "tmdb:…") → {at, s, n, imdb, tmdb, title}. */
+    internal fun recent(name: String): JSONObject = runCatching { JSONObject(prefs.getString(name, null) ?: "{}") }.getOrDefault(JSONObject())
+
+    /** Keeps the newest play per title (by its time, else the later episode). */
+    internal fun noteRecent(into: JSONObject, imdb: String?, tmdb: Int?, at: String, title: String?, s: Int?, n: Int?) {
+        val key = imdb ?: tmdb?.let { "tmdb:$it" } ?: return
+        val old = into.optJSONObject(key)
+        val newer = old == null || at > old.optString("at") ||
+            (at == old.optString("at") && s != null && n != null && (s to n).let { (a, b) -> a > old.optInt("s") || (a == old.optInt("s") && b > old.optInt("n")) })
+        if (!newer) return
+        into.put(key, JSONObject().put("at", at).put("imdb", imdb ?: "").put("tmdb", tmdb ?: 0).put("title", title?.takeIf { it.isNotBlank() } ?: old?.optString("title").orEmpty())
+            .apply { if (s != null && n != null) { put("s", s); put("n", n) } })
     }
 
     private fun JSONObject.idsTmdb(key: String) = optJSONObject(key)?.optInt("tmdb", 0)?.takeIf { it > 0 }

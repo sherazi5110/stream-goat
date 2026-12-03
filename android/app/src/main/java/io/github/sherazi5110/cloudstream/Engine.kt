@@ -81,7 +81,7 @@ object Engine {
     fun providers(): List<MainAPI> = allProviders().filter { ContentFilter.allows(it) }
 
     /** Every loaded extension and add-on, whatever the profile. */
-    fun allProviders(): List<MainAPI> = (loadedExtensions() + StremioAddons.apis())
+    fun allProviders(): List<MainAPI> = (loadedExtensions() + StremioAddons.apis() + ListSources.apis())
         .onEach { SiteOverrides.apply(it) }
         .sortedBy { it.name.lowercase() }
 
@@ -150,7 +150,7 @@ object Engine {
     val homeErrors = java.util.concurrent.ConcurrentHashMap<String, String>()
 
     /** One batch per provider, in completion order. */
-    fun search(query: String, apis: List<MainAPI> = providers()): Flow<SearchBatch> = channelFlow {
+    fun search(query: String, apis: List<MainAPI> = providers().filter { it !is WeTrakrApi && it !is MdbListApi }): Flow<SearchBatch> = channelFlow {
         apis.forEach { api ->
             launch(dispatcher) {
                 val batch = try {

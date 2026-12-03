@@ -24,6 +24,8 @@ object Discover {
     class Title(
         override val name: String, override val url: String, override var type: TvType?, override var posterUrl: String?,
         override var score: Score?, val year: Int?, val overview: String?,
+        /** What opening it searches for, when [name] has more in it ("Tracker · S4 E1" searches "Tracker"). */
+        val searchName: String? = null,
     ) : SearchResponse {
         override val apiName: String = "Discover"
         override var posterHeaders: Map<String, String>? = null
