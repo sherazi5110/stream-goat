@@ -87,8 +87,7 @@ fun TopNav(modifier: Modifier = Modifier) {
             val roomy = maxWidth > 1150.dp
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 28.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(
-                    Modifier.shadow(14.dp, RoundedCornerShape(50)).background(Palette.bar, RoundedCornerShape(50))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50)).padding(6.dp),
+                    Modifier.barGlass(RoundedCornerShape(50)).padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(Modifier.size(44.dp).card(CircleShape, focusScale = 1.08f) { Nav.select(Tab.HOME) }.background(Color.White, CircleShape),
@@ -189,8 +188,7 @@ fun FloatingBar() {
     val open = if (Nav.tab in sectionTabs()) Tab.HOME else Nav.tab
     Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 6.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
         NavArea("bottom bar", listOf(androidx.compose.ui.focus.FocusDirection.Down)) { nav ->
-            Row(nav.shadow(16.dp, RoundedCornerShape(50)).background(Palette.bar, RoundedCornerShape(50))
-                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50)).padding(6.dp),
+            Row(nav.barGlass(RoundedCornerShape(50), elevation = 16).padding(6.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 items.forEach { t -> BarItem(t, open == t && Nav.stack.isEmpty()) }
             }

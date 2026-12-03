@@ -114,6 +114,13 @@ object Metadata {
         }
     }
 
+    /** A TMDB request for Discover (its lists and genres), in the chosen language. */
+    internal fun tmdbGet(path: String, params: Map<String, String> = emptyMap()): JSONObject? =
+        tmdb(path, params + ("language" to language))
+
+    /** TMDB's poster or backdrop address for an image path. */
+    internal fun tmdbImage(path: String?, size: String) = image(path, size)
+
     /** Checks a key; returns null when it works, else the reason. */
     suspend fun testKey(key: String): String? = withContext(Dispatchers.IO) {
         if (key.isBlank()) return@withContext "Enter a key first"

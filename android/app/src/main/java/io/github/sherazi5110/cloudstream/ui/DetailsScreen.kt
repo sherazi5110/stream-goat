@@ -223,7 +223,7 @@ private fun Details(api: MainAPI, r: LoadResponse) {
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
     val scope = androidx.compose.runtime.rememberCoroutineScope()
 
-    Box(Modifier.fillMaxSize().background(Palette.background)) {
+    Box(Modifier.fillMaxSize().pageBackground()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val columns = if (wide) ((maxWidth - edge * 2) / 270.dp).toInt().coerceIn(2, 6) else 1
             val heroHeight = (maxHeight * 0.8f).coerceIn(380.dp, 760.dp)
@@ -240,11 +240,10 @@ private fun Details(api: MainAPI, r: LoadResponse) {
                 item(key = "hero") {
                     if (wide) Box(Modifier.fillMaxWidth().height(heroHeight)) {
                         // The artwork fills the top of the page and fades into it, the details over it (as on Home).
-                        NetImage(backdrop, Modifier.fillMaxSize(), r.posterHeaders, alignment = Alignment.TopCenter, placeholder = false)
-                        Box(Modifier.fillMaxSize().grain().background(Brush.horizontalGradient(
-                            0f to Palette.background, 0.32f to Palette.background.copy(alpha = 0.85f), 0.6f to Palette.background.copy(alpha = 0.3f), 0.85f to Color.Transparent)))
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                            0f to Palette.background.copy(alpha = 0.55f), 0.2f to Color.Transparent, 0.62f to Color.Transparent, 1f to Palette.background)))
+                        NetImage(backdrop, Modifier.fillMaxSize().artworkFade(
+                            listOf(0f to 1f, 0.32f to 0.85f, 0.6f to 0.3f, 0.85f to 0f),
+                            listOf(0f to 0.55f, 0.2f to 0f, 0.62f to 0f, 1f to 1f)), r.posterHeaders, alignment = Alignment.TopCenter, placeholder = false)
+                        Box(Modifier.fillMaxSize().grain())
                         BackRow(api.name, Modifier.align(Alignment.TopStart).padding(horizontal = edge - 4.dp))
                         Column(Modifier.align(Alignment.BottomStart).padding(start = edge + 8.dp, end = edge, bottom = 16.dp).widthIn(max = 820.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -268,7 +267,8 @@ private fun Details(api: MainAPI, r: LoadResponse) {
                             }
                         }
                         Column(Modifier.pullUp(28.dp).fillMaxWidth()
-                            .background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.surface, Palette.accent, 0.08f), Palette.background)),
+                            .background(if (Palette.isGlass) Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.16f), Color.Transparent))
+                                else Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.surface, Palette.accent, 0.08f), Palette.background)),
                                 RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                             .padding(horizontal = edge, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))

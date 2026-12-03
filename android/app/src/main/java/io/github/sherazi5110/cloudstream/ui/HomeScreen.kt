@@ -267,7 +267,8 @@ fun MdbListRows(posterWidth: androidx.compose.ui.unit.Dp) {
                 SectionTitle(row.title, Modifier.padding(horizontal = edge))
                 TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp)) {
-                    uniqueItems(row.items, key = { "mdb|${row.title}|${it.url}" }) { item -> PosterCard(item, posterWidth) { openTitle(item) } }
+                    uniqueItems(row.items, key = { "mdb|${row.title}|${it.url}" }) { item ->
+                        PosterCard(item, posterWidth) { if (item is io.github.sherazi5110.cloudstream.Discover.Title) Nav.search(item.name) else openTitle(item) } }
                 } }
             }
         }
@@ -431,6 +432,9 @@ private fun Backdrop(item: SearchResponse?, modifier: Modifier, dim: Boolean) {
     val shade by androidx.compose.animation.core.animateFloatAsState(if (dim) 0.72f else 0f, label = "dim")
     androidx.compose.animation.Crossfade(item, modifier, label = "backdrop") { it ->
         Box(Modifier.fillMaxSize()) {
+            Box(Modifier.fillMaxSize().then(Modifier.graphicsLayerAlpha(1f - shade)).artworkFade(
+                listOf(0f to 1f, 0.30f to 0.88f, 0.55f to 0.35f, 0.8f to 0f),
+                listOf(0f to 0.5f, 0.18f to 0f, 0.5f to 0f, 0.78f to 0.9f, 1f to 1f))) {
             if (it != null) {
                 val details = rememberDetails(it.apiName, it.url)
                 val info = rememberMetadata(details)
@@ -439,13 +443,8 @@ private fun Backdrop(item: SearchResponse?, modifier: Modifier, dim: Boolean) {
                 NetImage(url, Modifier.fillMaxSize(), details?.posterHeaders ?: it.posterHeaders, alignment = Alignment.TopCenter, placeholder = false,
                     onImage = if (ThemeState.fromArtwork) { img -> ArtworkColour.of(url ?: "", img)?.let { c -> ThemeState.artwork = c } } else null)
             }
-            Box(Modifier.fillMaxSize().grain().background(Brush.horizontalGradient(
-                0f to Palette.background, 0.30f to Palette.background.copy(alpha = 0.88f), 0.55f to Palette.background.copy(alpha = 0.35f),
-                0.8f to Color.Transparent)))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to Palette.background.copy(alpha = 0.5f), 0.18f to Color.Transparent, 0.5f to Color.Transparent, 0.78f to Palette.background.copy(alpha = 0.9f),
-                1f to Palette.background)))
-            if (shade > 0f) Box(Modifier.fillMaxSize().background(Palette.background.copy(alpha = shade)))
+            }
+            Box(Modifier.fillMaxSize().grain())
         }
     }
 }

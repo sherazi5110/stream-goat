@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,87 +24,100 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import com.lagradost.cloudstream3.SearchResponse
-import io.github.sherazi5110.cloudstream.Engine
-import io.github.sherazi5110.cloudstream.StremioApi
+import io.github.sherazi5110.cloudstream.Discover
 import kotlinx.coroutines.launch
 
 /**
- * Discover: browse by genre. Movies or Series, then a genre and how to sort (the add-ons' own catalogs that filter by
- * genre: Cinemeta's Popular, New and Featured…). Under it, each CloudStream extension's own sections, which are often
- * genres themselves (extensions have no common genre filter).
+ * Discover: films and shows from TMDB (or IMDb through Cinemeta without a TMDB key), not from an extension. Movies
+ * or Series; the lists (trending, popular, top rated, in cinemas, on each streaming service) and a row per genre; a
+ * genre opens as a grid sorted by popularity, rating or date. Opening a title searches every extension for it.
  */
 @Composable
 fun DiscoverScreen() {
-    BackHandler { Nav.back() }
-    val apis = remember { Engine.providers() }
-    val stremio = remember(apis) { apis.filterIsInstance<StremioApi>().flatMap { api -> api.genreCatalogs.map { api to it } } }
-    var type by rememberSaveable { mutableStateOf("movie") }
-    val forType = stremio.filter { it.second.type == type }
-    var sort by rememberSaveable(type) { mutableStateOf(0) }
-    val chosen = forType.getOrNull(sort.coerceIn(0, (forType.size - 1).coerceAtLeast(0)))
-    var genre by rememberSaveable(type) { mutableStateOf<String?>(null) }
-    val results = remember { mutableStateListOf<SearchResponse>() }
+    var series by rememberSaveable { mutableStateOf(false) }
+    var genre by rememberSaveable { mutableStateOf<String?>(null) }
+    var genreName by rememberSaveable { mutableStateOf("") }
+    var sort by rememberSaveable { mutableStateOf(Discover.Sort.POPULAR) }
+    BackHandler { if (genre != null) genre = null else Nav.back() }
+    val source = Discover.source
+    val genres by produceState(emptyList<Pair<String, String>>(), series, source) { value = runCatching { Discover.genres(series) }.getOrDefault(emptyList()) }
+    val rows by produceState<List<Discover.Row>?>(null, series, source) { value = null; value = runCatching { Discover.rows(series) }.getOrDefault(emptyList()) }
+    val results = remember { mutableStateListOf<Discover.Title>() }
     var page by remember { mutableStateOf(1) }
     var loading by remember { mutableStateOf(false) }
-    LaunchedEffect(chosen, genre) {
+    LaunchedEffect(series, genre, sort, source) {
         results.clear(); page = 1
-        val c = chosen ?: return@LaunchedEffect
+        val g = genre ?: return@LaunchedEffect
         loading = true
-        results += runCatching { c.first.discover(c.second, genre) }.getOrDefault(emptyList())
+        results += runCatching { Discover.page(series, g, sort, 1) }.getOrDefault(emptyList())
         loading = false
     }
+    fun open(t: Discover.Title) = Nav.search(t.name, comeBack = true)
+    fun pickGenre(id: String?, name: String) { genre = id; genreName = name }
+
     val edge = if (isWide) 40.dp else 16.dp
-    val cols = if (isWide) GridCells.Adaptive(150.dp) else GridCells.Adaptive(110.dp)
-    LazyVerticalGrid(cols, Modifier.fillMaxSize(), contentPadding = PaddingValues(start = edge, end = edge, bottom = 32.dp + LocalBottomInset.current),
+    val poster = if (isWide) 150.dp else 110.dp
+    val scope = rememberCoroutineScope()
+    LazyVerticalGrid(GridCells.Adaptive(poster), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = edge, end = edge, bottom = 32.dp + LocalBottomInset.current),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item(span = { GridItemSpan(maxLineSpan) }) {
+        item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
             Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", size = 44.dp) { Nav.back() }
-                    Text("Discover", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 12.dp))
+                    RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", size = 44.dp) { if (genre != null) genre = null else Nav.back() }
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text(if (genre != null) genreName else "Discover", style = MaterialTheme.typography.headlineSmall)
+                        Text("From $source · opening a title searches all your extensions", style = MaterialTheme.typography.bodySmall)
+                    }
                 }
-                if (stremio.isEmpty()) Text("Genres come from Stremio add-ons such as Cinemeta: add one in Extensions → Stremio add-ons.",
-                    style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
-                else {
-                    ChipRow(listOf("movie" to "Movies", "series" to "Series"), { it.second }, { it.first == type }) { type = it.first }
-                    // How to sort: the catalogs that filter by genre ("Popular", "New", "Featured"…).
-                    ChipRow(forType, { (api, c) -> if (stremio.map { it.first }.distinct().size > 1) "${c.name} · ${api.name}" else c.name },
-                        { it == chosen }) { sort = forType.indexOf(it) }
-                    ChipRow(listOf<String?>(null) + chosen?.second?.genres.orEmpty(), { it ?: "All genres" }, { it == genre }) { genre = it }
+                Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Chip("Movies", !series, compact = true) { series = false; genre = null }
+                    Chip("Series", series, compact = true) { series = true; genre = null }
                 }
+                ChipRow(listOf<Pair<String, String>?>(null) + genres, { it?.second ?: "All" }, { it?.first == genre }) { pickGenre(it?.first, it?.second.orEmpty()) }
+                if (genre != null) ChipRow(Discover.sorts, { it.label }, { it == sort }) { sort = it }
+                if (!Discover.fromTmdb && genre == null) Text("Tip: with a free TMDB key (Settings → Metadata & integrations) Discover also shows what's trending, in cinemas and on Netflix, Prime Video, Disney+ and more.",
+                    style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
             }
         }
-        items(results.size, key = { "d|" + results[it].url }) { i ->
-            val item = results[i]
-            PosterCard(item, if (isWide) 150.dp else 110.dp) { openTitle(item) }
-        }
-        if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Spinner(Modifier.fillMaxWidth().height(160.dp)) }
-        if (!loading && results.isNotEmpty() && chosen != null) item(span = { GridItemSpan(maxLineSpan) }) {
-            val scope = androidx.compose.runtime.rememberCoroutineScope()
-            PillButton("Load more", null, primary = false, compact = true, modifier = Modifier.padding(vertical = 8.dp)) {
-                loading = true
-                scope.launchLoad {
-                    page++
-                    val more = runCatching { chosen.first.discover(chosen.second, genre, page) }.getOrDefault(emptyList())
-                    results += more.filter { m -> results.none { it.url == m.url } }
-                    loading = false
+        if (genre == null) {
+            val list = rows
+            if (list == null) item(span = { GridItemSpan(maxLineSpan) }, key = "wait") { Spinner(Modifier.fillMaxWidth().height(200.dp)) }
+            else if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
+                EmptyState("Nothing to show", "Couldn't reach $source. Check your connection and try again.", Modifier.fillMaxWidth())
+            }
+            else list.forEach { row ->
+                item(span = { GridItemSpan(maxLineSpan) }, key = "row|${row.title}") {
+                    Column {
+                        SectionTitle(row.title, action = row.genre?.let { "See all" }, onAction = row.genre?.let { id -> { pickGenre(id, row.title) } })
+                        TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp)) {
+                            items(row.items, key = { "d|${row.title}|${it.url}" }) { t -> PosterCard(t, poster) { open(t) } }
+                        } }
+                    }
                 }
             }
-        }
-        // The extensions' own sections (often genres): open one as a full catalog.
-        apis.filter { it !is StremioApi && it.hasMainPage && it.mainPage.isNotEmpty() }.forEach { api ->
-            item(span = { GridItemSpan(maxLineSpan) }, key = "ext|" + api.name) {
-                Column(Modifier.padding(top = 16.dp)) {
-                    SectionTitle(api.name)
-                    LazyRow(contentPadding = PaddingValues(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(api.mainPage) { s -> Chip(s.name, false, compact = true) { Nav.open(Screen.Catalog(api.name, s.name, s.name)) } }
+        } else {
+            items(results.size, key = { "g|" + results[it].url }) { i -> val t = results[i]; PosterCard(t, poster) { open(t) } }
+            if (loading) item(span = { GridItemSpan(maxLineSpan) }, key = "wait") { Spinner(Modifier.fillMaxWidth().height(160.dp)) }
+            if (!loading && results.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
+                EmptyState("Nothing found", "Couldn't load this genre from $source.", Modifier.fillMaxWidth())
+            }
+            if (!loading && results.isNotEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "more") {
+                PillButton("Load more", null, primary = false, compact = true, modifier = Modifier.padding(vertical = 8.dp)) {
+                    val g = genre ?: return@PillButton
+                    loading = true
+                    scope.launch {
+                        page++
+                        val more = runCatching { Discover.page(series, g, sort, page) }.getOrDefault(emptyList())
+                        results += more.filter { m -> results.none { it.url == m.url } }
+                        loading = false
                     }
                 }
             }
@@ -117,5 +131,3 @@ private fun <T> ChipRow(options: List<T>, label: (T) -> String, selected: (T) ->
         items(options.size) { i -> Chip(label(options[i]), selected(options[i]), compact = true) { onPick(options[i]) } }
     }
 }
-
-private fun kotlinx.coroutines.CoroutineScope.launchLoad(block: suspend () -> Unit) { launch { block() } }

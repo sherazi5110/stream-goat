@@ -20,4 +20,11 @@ class MdbListTest {
         val api = MdbList.parseItems("""{"movies":[{"title":"Dune","imdb_id":"tt1160419","mediatype":"movie"}],"shows":[{"title":"Shogun","ids":{"imdb":"tt2788316"},"mediatype":"show"}]}""")
         assertEquals(listOf("tt1160419", "tt2788316"), api.map { it.imdb })
     }
+
+    @Test fun `lists to browse`() {
+        val l = MdbList.parseLists("""[{"id":1,"name":"Latest TV Shows","slug":"latest-tv-shows","user_name":"garycrawfordgc","items":120,"likes":900},{"name":"no user","slug":"x"}]""")
+        assertEquals(1, l.size)
+        assertEquals("https://mdblist.com/lists/garycrawfordgc/latest-tv-shows", l[0].link)
+        assertEquals(120, l[0].items)
+    }
 }

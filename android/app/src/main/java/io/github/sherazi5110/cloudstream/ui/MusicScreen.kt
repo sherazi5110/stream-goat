@@ -176,7 +176,8 @@ fun MusicScreen() {
     // Tablet and TV: the player sits on the right of the section while a song plays (no pop-up, no mini player),
     // with Up next and recommended songs under it; the pages (Home, Explore, Library, search) are on the left.
     val docked = isWide && Music.current != null
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.18f), Color.Black, Color.Black)))) {
+    Box(Modifier.fillMaxSize().then(if (Palette.isGlass) Modifier
+        else Modifier.background(Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.18f), Color.Black, Color.Black))))) {
       Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding()) {
             val mood = MusicUi.mood
@@ -217,8 +218,8 @@ private fun TopBar() {
     // when the song list changed as a song started).
     NavArea("music tabs", listOf(androidx.compose.ui.focus.FocusDirection.Up)) { nav ->
     Row(nav.fillMaxWidth().padding(horizontal = PageSide, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(30.dp).background(Color(0xFFFF0033), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Box(Modifier.size(30.dp).background(Palette.accentBrush, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.PlayArrow, null, tint = Palette.onAccent, modifier = Modifier.size(20.dp))
         }
         Text("Music", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
         Spacer(Modifier.width(20.dp))
@@ -604,7 +605,9 @@ private fun NewPlaylistDialog() {
 private fun FullPlayer() {
     val t = Music.current ?: return
     val wide = isWide
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.surface, Palette.accent, 0.28f), Palette.background))).statusBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(if (Palette.isGlass) Color(0xFF0B0820) else Palette.background)
+        .background(Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.30f), Color.Transparent)))
+        .pointerInput(Unit) { detectTapGestures { } }.statusBarsPadding()) {
         if (wide) Row(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).padding(24.dp)) { PlayerMain(t, Modifier.weight(1f)) }
             UpNext(Modifier.weight(1f).fillMaxHeight().padding(top = 12.dp, end = 16.dp))
@@ -620,7 +623,9 @@ private fun FullPlayer() {
 private fun DockedPlayer(modifier: Modifier) {
     val t = Music.current ?: return
     Column(modifier.fillMaxHeight().statusBarsPadding().padding(top = 12.dp, end = 16.dp, bottom = 12.dp + LocalBottomInset.current)
-        .clip(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.surface, Palette.accent, 0.22f), Palette.surface))).padding(18.dp)) {
+        .then(if (Palette.isGlass) Modifier.glassPanel(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.18f), Color.Transparent)))
+            else Modifier.clip(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.surface, Palette.accent, 0.22f), Palette.surface))))
+        .padding(18.dp)) {
         PlayerMain(t, Modifier.weight(0.85f), docked = true)
         UpNext(Modifier.weight(1f).fillMaxWidth())
     }

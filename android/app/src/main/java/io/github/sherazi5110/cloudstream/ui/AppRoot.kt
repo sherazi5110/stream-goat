@@ -101,10 +101,13 @@ fun AppRoot() {
             io.github.sherazi5110.cloudstream.Music.stop()
     }
     FocusKeeperRoot { keeper ->
+    // The page and the glass background are what glass bars, sheets and menus blur (the bars are drawn beside
+    // them, not inside, as the blur needs).
+    val haze = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
     BoxWithConstraints(keeper.fillMaxSize().background(Palette.background)) {
-        if (ThemeState.mode == ThemeMode.GLASS) GlassBackdrop(Modifier.fillMaxSize())
+        if (ThemeState.mode == ThemeMode.GLASS) GlassBackdrop(Modifier.fillMaxSize().hazeSource(haze, zIndex = 0f))
         val wide = isTv || maxWidth > maxHeight
-        CompositionLocalProvider(LocalWide provides wide) {
+        CompositionLocalProvider(LocalWide provides wide, Glass.LocalHaze provides (if (top is Screen.Player || top is Screen.WebPlayer) null else haze)) {
             if (top is Screen.Player) {
                 PlayerScreen(top)
                 return@CompositionLocalProvider
@@ -116,7 +119,7 @@ fun AppRoot() {
             if (wide) Box(Modifier.fillMaxSize()) {
                 // The top bar floats over the page; pages other than Home start below it (Home's artwork runs under it).
                 val underBar = top == null && Nav.tab == Tab.HOME
-                Box(Modifier.fillMaxSize().then(if (top == null && !underBar) Modifier.statusBarsPadding().padding(top = TopNavHeight) else Modifier)) {
+                Box(Modifier.fillMaxSize().hazeSource(haze, zIndex = 1f).then(if (top == null && !underBar) Modifier.statusBarsPadding().padding(top = TopNavHeight) else Modifier)) {
                     Content(top, saved)
                 }
                 if (top == null) {
@@ -128,7 +131,7 @@ fun AppRoot() {
                 val chips = top == null && Nav.tab in sectionTabs() && Nav.tab != Tab.HOME
                 Column(Modifier.weight(1f)) {
                     if (chips) SectionChips(Modifier.statusBarsPadding())
-                    Box(Modifier.weight(1f)) { Content(top, saved) }
+                    Box(Modifier.weight(1f).hazeSource(haze, zIndex = 1f)) { Content(top, saved) }
                 }
                 if (top == null) { MiniPlayer(Modifier.padding(top = 6.dp)); FloatingBar() }
             }

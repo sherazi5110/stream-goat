@@ -59,14 +59,19 @@ object Nav {
         searchScope = homeProvider
     }
 
-    /** Searches every extension for [text] (an actor's name from the Cast row). */
-    fun search(text: String) {
+    /** Where Back from Search goes when a search was opened from a page (Discover): that tab and its pages. */
+    private var returnTo: Pair<Tab, List<Screen>>? = null
+
+    /** Searches every extension for [text] (an actor's name from the Cast row; a title from Discover, [comeBack] to it). */
+    fun search(text: String, comeBack: Boolean = false) {
+        val from = if (comeBack) tab to stack.toList() else null
         stack.clear()
         FocusKeeper.forgetPlaces()
         select(Tab.SEARCH)
         searchScope = null
         searchQuery = text
         searchSubmitted = text
+        returnTo = from
     }
 
     val top: Screen? get() = stack.lastOrNull()
@@ -98,6 +103,12 @@ object Nav {
             io.github.sherazi5110.cloudstream.GlitchReport.step("Back to " + io.github.sherazi5110.cloudstream.GlitchReport.describe(top))
             return true
         }
+        returnTo?.takeIf { tab == Tab.SEARCH }?.let { (t, pages) ->
+            returnTo = null
+            tab = t; stack.addAll(pages)
+            FocusKeeper.returning(place())
+            return true
+        }
         if (tab != Tab.HOME) {
             tab = Tab.HOME
             return true
@@ -106,6 +117,7 @@ object Nav {
     }
 
     fun select(tab: Tab) {
+        returnTo = null
         // The Search tab itself searches every extension (Home's Search button narrows it afterwards).
         if (tab == Tab.SEARCH) searchScope = null
         // Kids profiles have no Settings or Extensions pages unless a parent unlocks them.

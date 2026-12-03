@@ -504,7 +504,7 @@ fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier,
     Box(
         modifier.size(size).card(CircleShape, focusScale = 1.08f, onClick = onClick)
             .then(if (selected) Modifier.background(Palette.accentBrush, CircleShape)
-                else Modifier.background(Palette.bar, CircleShape).border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)),
+                else Modifier.barGlass(CircleShape, elevation = 8)),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, tint = if (selected) Palette.onAccent else Palette.text, modifier = Modifier.size(size * 0.46f)) }
 }

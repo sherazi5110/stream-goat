@@ -133,3 +133,48 @@ fun DialogGlass() {
         window.setDimAmount(0.35f)
     }
 }
+
+/**
+ * Bars and round buttons that float over the page (the top bar, the bottom bar, the section chips). Glass theme:
+ * glossy glass, the page blurred behind it (Android 12+), tinted with the theme colour, a bright rim and a shine
+ * across the top half. Other themes: the theme's bar colour.
+ */
+fun Modifier.barGlass(shape: Shape, elevation: Int = 14): Modifier = composed {
+    if (!Palette.isGlass) return@composed this.shadow(elevation.dp, shape).background(Palette.bar, shape).border(1.dp, Color.White.copy(alpha = 0.12f), shape)
+    val haze = Glass.LocalHaze.current
+    val ink = androidx.compose.ui.graphics.lerp(Color(0xFF120E24), Palette.accent, 0.22f)
+    val base = this.shadow(elevation.dp, shape, clip = false, ambientColor = Color.Black, spotColor = Color.Black).clip(shape)
+    val filled = if (haze != null && Glass.canBlur)
+        base.hazeEffect(haze, HazeStyle(backgroundColor = Palette.background, tint = HazeTint(ink.copy(alpha = 0.42f)), blurRadius = 24.dp, noiseFactor = 0.05f))
+    else base.background(ink.copy(alpha = 0.88f))
+    filled
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.50f), Color.White.copy(alpha = 0.10f), Color.White.copy(alpha = 0.22f))), shape)
+        .drawWithContent {
+            // The gloss: light across the top half, as on a polished glass pill.
+            drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.22f), 0.48f to Color.White.copy(alpha = 0.06f), 0.52f to Color.Transparent, 1f to Color.White.copy(alpha = 0.04f)))
+            drawContent()
+        }
+}
+
+/**
+ * Fades full-page artwork into the page: [h] and [v] are (position, how much of the page covers it) stops. Solid
+ * themes paint the page colour over the edges; the glass theme fades the artwork itself to see-through, so the glass
+ * background shows behind the page everywhere instead of a flat dark colour.
+ */
+fun Modifier.artworkFade(h: List<Pair<Float, Float>>, v: List<Pair<Float, Float>>): Modifier = composed {
+    val glass = Palette.isGlass
+    val page = Palette.background
+    fun stops(s: List<Pair<Float, Float>>) = s.map { (at, cover) -> at to (if (glass) Color.Black.copy(alpha = 1f - cover) else page.copy(alpha = cover)) }.toTypedArray()
+    val mode = if (glass) androidx.compose.ui.graphics.BlendMode.DstIn else androidx.compose.ui.graphics.BlendMode.SrcOver
+    this.then(if (glass) Modifier.graphicsLayer { compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.Offscreen } else Modifier)
+        .drawWithContent {
+            drawContent()
+            if (h.isNotEmpty()) drawRect(Brush.horizontalGradient(*stops(h)), blendMode = mode)
+            if (v.isNotEmpty()) drawRect(Brush.verticalGradient(*stops(v)), blendMode = mode)
+        }
+}
+
+/** A page's own background: the theme's colour, or nothing in the glass theme (the glass background shows). */
+fun Modifier.pageBackground(): Modifier = composed { if (Palette.isGlass) this else this.background(Palette.background) }
+
+internal fun Modifier.graphicsLayerAlpha(a: Float): Modifier = this.graphicsLayer { alpha = a }

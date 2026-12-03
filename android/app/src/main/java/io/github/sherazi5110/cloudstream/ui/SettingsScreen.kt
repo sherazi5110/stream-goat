@@ -609,10 +609,18 @@ private fun MetadataSection() {
     androidx.compose.material3.OutlinedTextField(mdbKey, { mdbKey = it.trim(); Settings.mdblistKey = it.trim() }, singleLine = true,
         label = { Text("API key (optional)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
         modifier = Modifier.fillMaxWidth())
-    Hint("With your free key (mdblist.com → Preferences → API key), all your lists show on Home. Kept on this device only.")
+    Hint("MDBList (mdblist.com) is a free site of movie and show lists (\"Trending this week\", \"Best horror\"…). Each list you add becomes a row on Home. " +
+        "Easiest: add your free key (mdblist.com → sign in → Preferences → API key), then Browse lists and tap the ones you want. The key also shows lists you make on the site. Kept on this device only.")
     var links by remember { mutableStateOf(Settings.mdblistLinks.joinToString("\n")) }
+    var browsing by remember { mutableStateOf(false) }
+    PillButton("Browse lists", null, primary = true, compact = true, modifier = Modifier.padding(top = 4.dp)) { browsing = true }
+    if (browsing) MdbBrowse({ browsing = false }) { link ->
+        val now = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() }
+        val next = if (link in now) now - link else now + link
+        Settings.mdblistLinks = next; links = next.joinToString("\n")
+    }
     androidx.compose.material3.OutlinedTextField(links, { links = it; Settings.mdblistLinks = it.lines() }, minLines = 2,
-        label = { Text("Public lists, one link per line") }, placeholder = { Text("https://mdblist.com/lists/user/list-name") },
+        label = { Text("Lists added (or paste a list's link, one per line)") }, placeholder = { Text("https://mdblist.com/lists/user/list-name") },
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
     Hint("Each list becomes a row on Home; its titles open through Cinemeta (Extensions → Stremio add-ons).")
     val checkScope = rememberCoroutineScope()
@@ -866,3 +874,43 @@ private fun HiddenTitlesSection() {
 }
 
 
+
+/** MDBList's popular lists (or a search): tap one to add it to Home, again to remove it. */
+@Composable
+private fun MdbBrowse(onClose: () -> Unit, onToggle: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var lists by remember { mutableStateOf<List<MdbList.ListInfo>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var asked by remember { mutableStateOf("") }
+    var on by remember { mutableStateOf(Settings.mdblistLinks.map { it.trim() }.toSet()) }
+    androidx.compose.runtime.LaunchedEffect(asked) {
+        lists = null; error = null
+        runCatching { MdbList.browse(asked) }.onSuccess { lists = it }.onFailure { error = it.message ?: it.toString(); lists = emptyList() }
+    }
+    SimpleDialog("MDBList lists", onClose, confirm = "Done", onConfirm = onClose) {
+        androidx.compose.material3.OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Search lists (e.g. netflix, horror, anime)") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { asked = query }), modifier = Modifier.fillMaxWidth())
+        Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Search", null, primary = false, compact = true) { asked = query }
+            if (asked.isNotEmpty()) PillButton("Popular", null, primary = false, compact = true) { query = ""; asked = "" }
+        }
+        error?.let { Hint(it) }
+        val l = lists
+        if (l == null) Spinner(Modifier.fillMaxWidth().then(Modifier.heightIn(min = 120.dp)))
+        else if (l.isEmpty() && error == null) Hint("No lists found.")
+        else androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+            items(l.size) { i ->
+                val it = l[i]
+                val added = it.link in on
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(it.name, style = MaterialTheme.typography.titleSmall)
+                        Text("by ${it.user} · ${it.items} titles · ${it.likes} likes", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Chip(if (added) "✓ On Home" else "Add", added, compact = true) { onToggle(it.link); on = if (added) on - it.link else on + it.link }
+                }
+            }
+        }
+    }
+}

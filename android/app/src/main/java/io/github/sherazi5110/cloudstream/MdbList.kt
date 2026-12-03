@@ -39,8 +39,8 @@ object MdbList {
         val links = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() }
         val key = Settings.mdblistKey.trim()
         if (links.isEmpty() && key.isEmpty()) return@withContext listOf(Result("MDBList", null, "No list link or API key added yet."))
+        // With Cinemeta a title opens its page; without it, a search of every extension for its name (as in Discover).
         val cinemeta = Engine.providers().filterIsInstance<StremioApi>().firstOrNull { it.name.contains("Cinemeta", true) }
-            ?: return@withContext listOf(Result("MDBList", null, "Cinemeta isn't installed: add it in Extensions → Stremio add-ons (the lists' titles open through it)."))
         val bad = mutableListOf<Result>()
         val lists = buildList {
             links.forEach { url ->
@@ -65,11 +65,39 @@ object MdbList {
                     if (!res.isSuccessful) error("MDBList answered ${res.code}" + if (res.code == 404) " (no such list, or it's private)" else "")
                     val items = parseItems(res.text)
                     if (items.isEmpty()) Result(name, null, "The list has no movies or shows with IMDb ids.")
-                    else Result(name, Row(name, items.take(60).map { cinemeta.titleFor(it.imdb, it.series, it.title, it.year) }), null)
+                    else Result(name, Row(name, items.take(60).map { cinemeta?.titleFor(it.imdb, it.series, it.title, it.year) ?: Discover.Title(it.title.ifBlank { it.imdb },
+                        "discover:${it.imdb}", if (it.series) com.lagradost.cloudstream3.TvType.TvSeries else com.lagradost.cloudstream3.TvType.Movie,
+                        "https://images.metahub.space/poster/medium/${it.imdb}/img", null, it.year, null) }), null)
                 }.getOrElse { Result(name, null, "Couldn't load it: " + (it.message ?: it.javaClass.simpleName)) }
             } }.awaitAll()
         }
         loaded + bad
+    }
+
+    /** A public list to choose from (Settings → Browse lists). */
+    data class ListInfo(val name: String, val user: String, val slug: String, val items: Int, val likes: Int) {
+        val link: String get() = "https://mdblist.com/lists/$user/$slug"
+    }
+
+    /** MDBList's most liked lists, or the lists matching [query] (needs the API key). */
+    suspend fun browse(query: String = ""): List<ListInfo> = withContext(Dispatchers.IO) {
+        val key = Settings.mdblistKey.trim()
+        require(key.isNotEmpty()) { "Add your free MDBList API key above first." }
+        val url = if (query.isBlank()) "https://api.mdblist.com/lists/top?apikey=$key"
+            else "https://api.mdblist.com/lists/search?query=" + java.net.URLEncoder.encode(query.trim(), "UTF-8") + "&apikey=$key"
+        val res = app.get(url, timeout = 20)
+        if (!res.isSuccessful) error("MDBList answered ${res.code}" + if (res.code == 401 || res.code == 403) " (check the API key)" else "")
+        parseLists(res.text)
+    }
+
+    /** [{"name","slug","user_name","items","likes"}]. */
+    internal fun parseLists(text: String): List<ListInfo> {
+        val a = JSONArray(text.trim().ifEmpty { "[]" })
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { o ->
+            val user = o.optString("user_name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val slug = o.optString("slug").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            ListInfo(o.optString("name", slug), user, slug, o.optInt("items"), o.optInt("likes"))
+        }
     }
 
     /** A list's page → its JSON address ("…/lists/user/name" → "…/lists/user/name/json"). */
