@@ -272,6 +272,7 @@ class SettingsPage : StackPane(), Refreshable {
                     ThemeMode.AMOLED -> "#000000"
                     ThemeMode.MIDNIGHT -> "#0a0f1c"
                     ThemeMode.DARK -> "#0b0b10"
+                    ThemeMode.CINEMA -> "#0b1216"
                 }
                 val dot = Region().apply { style = "-fx-background-color: ${p.accent}; -fx-background-radius: 999;"; setMinSize(14.0, 14.0); setMaxSize(14.0, 14.0) }
                 val text = label(p.label, "bold").apply { style = "-fx-text-fill: ${if (p.mode == ThemeMode.LIGHT) "#15151b" else "white"};" }
@@ -286,6 +287,7 @@ class SettingsPage : StackPane(), Refreshable {
         val modes = FlowPane(12.0, 12.0).apply {
             ThemeMode.entries.forEach { m ->
                 val preview = when (m) {
+                    ThemeMode.CINEMA -> "#0b1216" to "#1f2e39"
                     ThemeMode.DARK -> "#0b0b10" to "#1d1d26"
                     ThemeMode.AMOLED -> "#000000" to "#131316"
                     ThemeMode.MIDNIGHT -> "#0a0f1c" to "#18223a"
