@@ -231,11 +231,7 @@ fun LibraryScreen() {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf("My list", "History", "Downloads").forEachIndexed { i, label ->
-                Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier
-                    .then(if (tab == i) Modifier.focusRequester(tabFocus) else Modifier)
-                    .card(RoundedCornerShape(50)) { tab = i }
-                    .background(if (tab == i) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                    .padding(horizontal = 16.dp, vertical = 8.dp))
+                Chip(label, tab == i, if (tab == i) Modifier.focusRequester(tabFocus) else Modifier) { tab = i }
             }
         }
         Box(content.weight(1f)) {
@@ -286,12 +282,8 @@ fun LibraryScreen() {
 }
 
 @Composable
-private fun ListChip(label: String, on: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
-    Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier
-        .card(RoundedCornerShape(50), onLongClick = onLongClick, onClick = onClick)
-        .background(if (on) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-        .padding(horizontal = 14.dp, vertical = 8.dp))
-}
+private fun ListChip(label: String, on: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) =
+    Chip(label, on, compact = true, onLongClick = onLongClick, onClick = onClick)
 
 /** A name for a list: null when cancelled. */
 @Composable

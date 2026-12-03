@@ -168,10 +168,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
                 // Keyed by name: chips arriving with new sources don't change the one you're on.
                 items(chips, key = { it }) { tag ->
                     val on = tag in picked
-                    Text(tag, style = MaterialTheme.typography.labelLarge, modifier = Modifier
-                        .card(RoundedCornerShape(50)) { picked = if (on) picked - tag else picked + tag }
-                        .background(if (on) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 8.dp))
+                    Chip(tag, on) { picked = if (on) picked - tag else picked + tag }
                 }
             }
             if (shown.isEmpty()) Text(
@@ -199,7 +196,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
                             androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 (r.tags + extra).forEach { t ->
-                                    Text(t, style = MaterialTheme.typography.labelSmall, color = if (t in picked) Color.White else Palette.muted, modifier = Modifier
+                                    Text(t, style = MaterialTheme.typography.labelSmall, color = if (t in picked) Palette.onAccent else Palette.muted, modifier = Modifier
                                         .background(if (t in picked) Palette.accent else Palette.surface, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 3.dp))
                                 }
                             }

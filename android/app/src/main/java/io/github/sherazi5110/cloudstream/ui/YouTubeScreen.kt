@@ -39,8 +39,8 @@ fun YouTubeScreen() {
             style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.widthIn(max = 560.dp))
         if (!isTv) Text("Made for Android TV. This is YouTube's TV app, built for a TV and a remote: on a phone or tablet it works, " +
             "but it isn't designed for touch (swipe to move, tap to pick). You can hide this tab in Settings → Appearance → Tabs.",
-            style = MaterialTheme.typography.bodyMedium, color = Color(0xFFFFC857), textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-            modifier = Modifier.widthIn(max = 560.dp).background(Color(0x22FFC857), RoundedCornerShape(12.dp)).padding(14.dp))
+            style = MaterialTheme.typography.bodyMedium, color = Palette.warning, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.widthIn(max = 560.dp).background(Palette.warning.copy(alpha = 0.14f), RoundedCornerShape(12.dp)).padding(14.dp))
         PillButton(if (isTv) "Open YouTube" else "Open anyway", Icons.Filled.PlayArrow) { open() }
         if (!isTv) PillButton("Hide this tab", null, primary = false) { io.github.sherazi5110.cloudstream.Settings.showYouTube = false; Nav.select(Tab.HOME) }
     }

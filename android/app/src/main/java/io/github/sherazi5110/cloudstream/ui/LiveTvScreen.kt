@@ -175,7 +175,7 @@ internal object LogoTone {
 
 @Composable
 private fun LiveBadge(modifier: Modifier = Modifier, label: String = "LIVE") {
-    Row(modifier.background(Color(0xFFE11D48), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.background(Palette.live, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(6.dp).background(Color.White, RoundedCornerShape(3.dp)))
         Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 4.dp))
     }
@@ -378,10 +378,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                 if (countries.size >= 2) item {
                     Box {
-                        Text("🌍 " + (country?.let { LiveTv.countryName(it) } ?: "All countries") + " ▾", style = MaterialTheme.typography.labelMedium, modifier = Modifier
-                            .card(RoundedCornerShape(50)) { countryMenu = true }
-                            .background(if (country != null) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                            .padding(horizontal = 14.dp, vertical = 8.dp))
+                        Chip("🌍 " + (country?.let { LiveTv.countryName(it) } ?: "All countries") + " ▾", country != null, compact = true) { countryMenu = true }
                         androidx.compose.material3.DropdownMenu(countryMenu, { countryMenu = false }, Modifier.heightIn(max = 420.dp)) {
                             androidx.compose.material3.DropdownMenuItem(text = { Text("All countries (${all.size})") }, onClick = { pickCountry(null); countryMenu = false })
                             countries.forEach { (code, n) ->
@@ -393,25 +390,20 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                     }
                 }
                 if (lockedCount > 0) item {
-                    Text(if (hideLocked) "✓ Hiding $lockedCount region-locked" else "Show $lockedCount region-locked", style = MaterialTheme.typography.labelMedium, modifier = Modifier
-                        .card(RoundedCornerShape(50)) { hideLocked = !hideLocked; LiveTv.hideRegionLocked = hideLocked }
-                        .background(if (hideLocked) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 8.dp))
+                    Chip(if (hideLocked) "✓ Hiding $lockedCount region-locked" else "Show $lockedCount region-locked", hideLocked, compact = true) {
+                        hideLocked = !hideLocked; LiveTv.hideRegionLocked = hideLocked
+                    }
                 }
                 if (notWorking > 0 || hideDead) item {
-                    Text(if (hideDead) "✓ Hiding $notWorking not working" else "Hide $notWorking not working", style = MaterialTheme.typography.labelMedium, modifier = Modifier
-                        .card(RoundedCornerShape(50)) { hideDead = !hideDead; LiveTv.hideNotWorking = hideDead }
-                        .background(if (hideDead) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 8.dp))
+                    Chip(if (hideDead) "✓ Hiding $notWorking not working" else "Hide $notWorking not working", hideDead, compact = true) {
+                        hideDead = !hideDead; LiveTv.hideNotWorking = hideDead
+                    }
                 }
                 val chips = listOf("All", "★ Favourites") + groups
                 items(chips) { g ->
                     val on = g == filter
                     val count = when (g) { "All" -> all.size; "★ Favourites" -> favourites.size; else -> null }
-                    Text(listOfNotNull(g, count?.toString()).joinToString(" "), style = MaterialTheme.typography.labelMedium, modifier = Modifier
-                        .card(RoundedCornerShape(50)) { filter = g }
-                        .background(if (on) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 8.dp))
+                    Chip(listOfNotNull(g, count?.toString()).joinToString(" "), on, compact = true) { filter = g }
                 }
             }
     } }

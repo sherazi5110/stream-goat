@@ -94,7 +94,8 @@ private fun Modifier.cardImpl(
     shape: Shape, focusScale: Float, onFocus: (() -> Unit)?, onLongClick: (() -> Unit)?, selectFirst: Boolean, onClick: () -> Unit,
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) focusScale else 1f, label = "focus")
+    val scale by animateFloatAsState(if (focused) focusScale else 1f,
+        androidx.compose.animation.core.tween((150 * ThemeState.motion.factor).toInt()), label = "focus")
     // TV with a mouse used to need two clicks (one to select); a click now opens, as in the official app.
     val firstClickSelects = false
     val requester = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -428,14 +429,55 @@ fun PillButton(
     Row(
         modifier
             .card(shape = shape, focusScale = 1.04f, onClick = onClick)
-            .background(if (primary) Palette.accent else Color.White.copy(alpha = 0.16f), shape)
+            .then(if (primary) Modifier.background(Palette.accentBrush, shape) else Modifier.background(Color.White.copy(alpha = 0.16f), shape))
             .padding(horizontal = if (compact) 18.dp else 22.dp, vertical = if (compact) 9.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        icon?.let { Icon(it, null, tint = Color.White, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val ink = if (primary) Palette.onAccent else Palette.text
+        icon?.let { Icon(it, null, tint = ink, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/**
+ * A pill chip (filters, tabs inside a page, choices): the accent when [selected], its text readable on it (black on
+ * gold). Every chip in the app is this one, so they all look and react the same.
+ */
+@Composable
+fun Chip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    compact: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier
+            .card(shape = shape, focusScale = 1.05f, onLongClick = onLongClick, onClick = onClick)
+            .then(if (selected) Modifier.background(Palette.accentBrush, shape)
+                else Modifier.background(Palette.surfaceHigh, shape).border(1.dp, Palette.outline.copy(alpha = 0.6f), shape))
+            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 6.dp else 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val ink = if (selected) Palette.onAccent else Palette.text
+        icon?.let { Icon(it, null, tint = ink, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A round icon button (top bar: Search, Extensions, Settings; the player's corner buttons). */
+@Composable
+fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 48.dp, selected: Boolean = false, onClick: () -> Unit) {
+    Box(
+        modifier.size(size).card(CircleShape, focusScale = 1.08f, onClick = onClick)
+            .then(if (selected) Modifier.background(Palette.accentBrush, CircleShape)
+                else Modifier.background(Palette.bar, CircleShape).border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, label, tint = if (selected) Palette.onAccent else Palette.text, modifier = Modifier.size(size * 0.46f)) }
 }
 
 /** A round icon with a caption under it (My list · Watched · Trailer · Sources). */
@@ -508,9 +550,9 @@ fun WatchedStamp(item: SearchResponse, modifier: Modifier = Modifier) {
     }.value ?: return
     if (stamp.big) StampMark(stamp.label, modifier)
     else Box(modifier.fillMaxSize().padding(6.dp), contentAlignment = Alignment.TopEnd) {
-        val color = if (stamp == io.github.sherazi5110.cloudstream.WeTrakrSync.Stamp.NEW_EPISODES) Color(0xFFFF9F1C) else Palette.accent
+        val color = if (stamp == io.github.sherazi5110.cloudstream.WeTrakrSync.Stamp.NEW_EPISODES) Palette.newEpisodes else Palette.accent
         Text((if (stamp == io.github.sherazi5110.cloudstream.WeTrakrSync.Stamp.CONTINUE) "▶ " else "") + stamp.label.uppercase(),
-            fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color.White, maxLines = 1,
+            fontSize = 10.sp, fontWeight = FontWeight.Black, color = onColor(color), maxLines = 1,
             modifier = Modifier.background(color, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp))
     }
 }

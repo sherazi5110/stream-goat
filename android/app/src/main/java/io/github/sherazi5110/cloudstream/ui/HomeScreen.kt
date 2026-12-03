@@ -511,10 +511,7 @@ private fun HomeEditor(state: HomeState, onClose: () -> Unit) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                 uniqueItems(state.providers, key = { it.name }) { p ->
                     val selected = p == api
-                    Text(p.name, style = MaterialTheme.typography.labelMedium, modifier = Modifier
-                        .card(RoundedCornerShape(50)) { api = p }
-                        .background(if (selected) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 8.dp))
+                    Chip(p.name, selected, compact = true) { api = p }
                 }
             }
             LazyColumn(Modifier.weight(1f).padding(top = 10.dp)) {

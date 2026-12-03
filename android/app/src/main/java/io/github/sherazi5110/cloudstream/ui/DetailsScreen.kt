@@ -167,7 +167,7 @@ private fun Details(api: MainAPI, r: LoadResponse) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             info?.tmdbVote?.takeIf { it > 0 }?.let { Pill("%.1f".format(it), label = "TMDB", labelColor = Palette.tmdb) }
             info?.imdbRating?.let { Pill("%.1f".format(it), label = "IMDb", labelColor = Palette.imdb) }
-            info?.anilistScore?.let { Pill("%.1f".format(it), label = "AniList", labelColor = Color(0xFF3DB4F2)) }
+            info?.anilistScore?.let { Pill("%.1f".format(it), label = "AniList", labelColor = Palette.anilist) }
             if (info == null) r.score?.toString(10)?.takeIf { it != "0" }?.let { Pill(it, label = "★", labelColor = Palette.imdb) }
             Tag(r.type.name)
             r.year?.let { Tag("$it") }
@@ -406,14 +406,8 @@ private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 private fun Chips(labels: List<Pair<String, Int?>>, selected: Int, edge: androidx.compose.ui.unit.Dp, onSelect: (Int) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = edge, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(labels.size) { i ->
-            val shape = RoundedCornerShape(50)
             val (label, count) = labels[i]
-            Row(Modifier.card(shape) { onSelect(i) }
-                .background(if (i == selected) Palette.accent else Color.White.copy(alpha = 0.08f), shape)
-                .padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = MaterialTheme.typography.labelMedium)
-                count?.let { Text("$it", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(start = 6.dp)) }
-            }
+            Chip(label + (count?.let { " · $it" } ?: ""), i == selected, compact = true) { onSelect(i) }
         }
     }
 }

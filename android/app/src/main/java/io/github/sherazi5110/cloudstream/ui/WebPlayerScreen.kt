@@ -192,7 +192,7 @@ fun WebPlayerScreen(screen: Screen.WebPlayer) {
         }
         LaunchedEffect(created) { created.requestFocus() }
         message?.let { text ->
-            Column(Modifier.align(Alignment.Center).padding(32.dp).background(Color(0xCC0B0B10), RoundedCornerShape(16.dp)).padding(24.dp),
+            Column(Modifier.align(Alignment.Center).padding(32.dp).background(Palette.panel.copy(alpha = 0.85f), RoundedCornerShape(16.dp)).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (!failed) Spinner(Modifier.size(36.dp))
                 Text(text, style = MaterialTheme.typography.titleMedium, color = Color.White, textAlign = TextAlign.Center)

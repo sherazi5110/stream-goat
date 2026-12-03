@@ -38,7 +38,7 @@ object Glass {
     /** Real blur needs Android 12 (RenderEffect); older devices get a darker tint instead. */
     // Live blur costs a lot per frame on TV boxes and sticks: TVs get the solid tinted glass instead, so remote
     // scrolling stays smooth.
-    val canBlur: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !io.github.sherazi5110.cloudstream.App.isTv
+    val canBlur: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !io.github.sherazi5110.cloudstream.App.isTv && ThemeState.blur
 
     /** Glass tint over the blur: deep ink, strong enough for white text over any poster. */
     val tint: Color get() = Color(0xFF120E24).copy(alpha = if (canBlur) 0.58f else 0.90f)

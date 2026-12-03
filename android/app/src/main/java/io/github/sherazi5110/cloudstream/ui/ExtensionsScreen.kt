@@ -105,9 +105,9 @@ fun ExtensionsScreen() {
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("CloudStream extensions", "Stremio add-ons").forEachIndexed { i, label ->
                 val on = (i == 1) == stremio
-                Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) Color.White else Palette.muted,
+                Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) Palette.onAccent else Palette.muted,
                     modifier = Modifier.card(RoundedCornerShape(50)) { stremio = i == 1 }
-                        .background(if (on) Palette.accent else Color.Transparent, RoundedCornerShape(50)).padding(horizontal = 18.dp, vertical = 9.dp))
+                        .then(if (on) Modifier.background(Palette.accentBrush, RoundedCornerShape(50)) else Modifier).padding(horizontal = 18.dp, vertical = 9.dp))
             }
         }
         Spacer(Modifier.height(18.dp))
@@ -237,7 +237,7 @@ private fun ListRow(
 ) {
     val body: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {
         if (iconUrl != null) NetImage(iconUrl, Modifier.size(40.dp).background(Palette.surfaceHigh, RoundedCornerShape(8.dp)), contentScale = androidx.compose.ui.layout.ContentScale.Fit)
-        else if (warning) Icon(Icons.Filled.Warning, null, tint = Color(0xFFF59E0B), modifier = Modifier.size(28.dp))
+        else if (warning) Icon(Icons.Filled.Warning, null, tint = Palette.warning, modifier = Modifier.size(28.dp))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             detail?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }

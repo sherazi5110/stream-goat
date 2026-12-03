@@ -18,111 +18,235 @@ import androidx.compose.ui.unit.sp
 import io.github.sherazi5110.cloudstream.R
 
 enum class ThemeMode(val label: String) {
+    CINEMA("Cinema"),
     DARK("Dark"),
     AMOLED("AMOLED black"),
     MIDNIGHT("Midnight blue"),
     GLASS("Liquid glass"),
 }
 
-/** Ready-made looks: a mode plus an accent, applied together (the Linux app's presets, minus the light ones). */
-enum class ThemePreset(val label: String, val mode: ThemeMode, val accent: String) {
+/** Ready-made looks: a background style plus an accent (and a second colour for gradients), applied together. */
+enum class ThemePreset(val label: String, val mode: ThemeMode, val accent: String, val accent2: String? = null) {
+    GOAT_GOLD("Goat Gold", ThemeMode.CINEMA, "#ffcf33"),
     CRIMSON_NIGHT("Crimson Night", ThemeMode.DARK, "#e8194f"),
-    AURORA_GLASS("Aurora Glass", ThemeMode.GLASS, "#8b5cf6"),
+    MATCHDAY("Matchday", ThemeMode.CINEMA, "#ff7a1a", "#e3261b"),
     OCEAN_GLASS("Ocean Glass", ThemeMode.GLASS, "#22b8f0"),
+    AURORA_GLASS("Aurora Glass", ThemeMode.GLASS, "#8b5cf6"),
     ROSE_GLASS("Rose Glass", ThemeMode.GLASS, "#f0468c"),
-    PURE_BLACK("Pure Black", ThemeMode.AMOLED, "#10b981"),
+    EMERALD_BLACK("Emerald Black", ThemeMode.AMOLED, "#10b981"),
     DEEP_SEA("Deep Sea", ThemeMode.MIDNIGHT, "#3b82f6"),
-    SUNSET_DUSK("Sunset Dusk", ThemeMode.DARK, "#f97316"),
 }
 
 enum class Accent(val label: String, val hex: String) {
+    GOLD("Gold", "#ffcf33"),
     CRIMSON("Crimson", "#e8194f"),
     SUNSET("Sunset", "#f97316"),
-    AMBER("Amber", "#f5b014"),
     EMERALD("Emerald", "#10b981"),
+    TEAL("Teal", "#14b8a6"),
     OCEAN("Ocean", "#3b82f6"),
     VIOLET("Violet", "#8b5cf6"),
     ROSE("Rose", "#ec4899"),
 }
 
+/** How fast things move: selection, pages, panels. */
+enum class Motion(val label: String, val factor: Float) { OFF("Off", 0f), FAST("Fast", 0.5f), NORMAL("Normal", 1f) }
+
+/** A look you saved (Settings → Appearance → Custom): up to 5, next to the ready-made ones. */
+data class CustomTheme(val name: String, val mode: ThemeMode, val accent: String, val accent2: String?, val tint: Int)
+
 fun colorOf(hex: String): Color = Color(android.graphics.Color.parseColor(hex))
 
+fun Color.toHex(): String = "#%06x".format(toArgb() and 0xffffff)
+
+private fun Color.toArgb(): Int = android.graphics.Color.argb((alpha * 255).toInt(), (red * 255).toInt(), (green * 255).toInt(), (blue * 255).toInt())
+
+private val HEX = Regex("#[0-9a-fA-F]{6}")
+
 /**
- * The look of the current profile: a mode (surfaces) and an accent. Kept as Compose state, so
- * changing it in Settings, or switching profile, repaints every screen at once.
+ * The look of the current profile: a background style, an accent (and second colour), a background tint and the
+ * effects. Kept as Compose state, so changing it in Settings, or switching profile, repaints every screen at once.
  */
 object ThemeState {
     private val prefs get() = io.github.sherazi5110.cloudstream.Settings.profilePrefs
-    var mode by mutableStateOf(ThemeMode.DARK)
+    var mode by mutableStateOf(ThemeMode.CINEMA)
         private set
-    var accentHex by mutableStateOf(Accent.OCEAN.hex)
+    var accentHex by mutableStateOf(Accent.GOLD.hex)
+        private set
+    /** A second colour: buttons and highlights become a gradient from the accent to it. */
+    var accent2Hex by mutableStateOf<String?>(null)
+        private set
+    /** How much of the accent tints the background: 0 none, 1 a little, 2 a lot. */
+    var tint by mutableStateOf(0)
+        private set
+    /** The accent follows the artwork on screen (the selected title's colours). */
+    var fromArtwork by mutableStateOf(false)
+        private set
+    /** The artwork's colour now (set by the screen showing a backdrop), used when [fromArtwork] is on. */
+    var artwork by mutableStateOf<Color?>(null)
+    /** Glass blur on bars, sheets and dialogs (off: solid colours, for slow TVs). */
+    var blur by mutableStateOf(true)
+        private set
+    /** A fine film grain over backdrops. */
+    var grain by mutableStateOf(true)
+        private set
+    var motion by mutableStateOf(Motion.NORMAL)
+        private set
+    var customThemes by mutableStateOf<List<CustomTheme>>(emptyList())
         private set
     /** The goat logo's circle: the artwork's own rainbow, or the accent colour (circle and inner ears). */
     var logoRainbow by mutableStateOf(true)
         private set
 
-    /** Reads the current profile's look (at start and after switching profile). */
+    /** Reads the current profile's look (at start and after switching profile). New profiles get Goat Gold. */
     fun load() {
-        mode = runCatching { ThemeMode.valueOf(prefs.getString("theme_mode", null) ?: "DARK") }.getOrDefault(ThemeMode.DARK)
-        // The Linux app's LIGHT mode isn't available here yet: fall back to dark.
-        accentHex = prefs.getString("theme_accent", null)?.takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) } ?: Accent.OCEAN.hex
+        mode = runCatching { ThemeMode.valueOf(prefs.getString("theme_mode", null) ?: "CINEMA") }.getOrDefault(ThemeMode.CINEMA)
+        accentHex = prefs.getString("theme_accent", null)?.takeIf { it.matches(HEX) } ?: Accent.GOLD.hex
+        accent2Hex = prefs.getString("theme_accent2", null)?.takeIf { it.matches(HEX) }
+        tint = prefs.getInt("theme_tint", 0).coerceIn(0, 2)
+        fromArtwork = prefs.getBoolean("theme_artwork", false)
+        blur = prefs.getBoolean("theme_blur", !io.github.sherazi5110.cloudstream.Images.lowMemoryDevice)
+        grain = prefs.getBoolean("theme_grain", true)
+        motion = runCatching { Motion.valueOf(prefs.getString("theme_motion", null) ?: "NORMAL") }.getOrDefault(Motion.NORMAL)
+        customThemes = runCatching { parseCustom(prefs.getString("theme_custom", null)) }.getOrDefault(emptyList())
         logoRainbow = prefs.getString("theme_logo", null) != "accent"
     }
 
     fun changeLogo(rainbow: Boolean) { logoRainbow = rainbow; prefs.edit().putString("theme_logo", if (rainbow) "rainbow" else "accent").apply() }
-
     fun changeMode(m: ThemeMode) { mode = m; prefs.edit().putString("theme_mode", m.name).apply() }
     fun changeAccent(hex: String) { accentHex = hex; prefs.edit().putString("theme_accent", hex).apply() }
-    fun apply(p: ThemePreset) { changeMode(p.mode); changeAccent(p.accent) }
-    val preset: ThemePreset? get() = ThemePreset.entries.firstOrNull { it.mode == mode && it.accent.equals(accentHex, true) }
+    fun changeAccent2(hex: String?) { accent2Hex = hex; prefs.edit().putString("theme_accent2", hex).apply() }
+    fun changeTint(t: Int) { tint = t.coerceIn(0, 2); prefs.edit().putInt("theme_tint", tint).apply() }
+    fun changeFromArtwork(on: Boolean) { fromArtwork = on; prefs.edit().putBoolean("theme_artwork", on).apply() }
+    fun changeBlur(on: Boolean) { blur = on; prefs.edit().putBoolean("theme_blur", on).apply() }
+    fun changeGrain(on: Boolean) { grain = on; prefs.edit().putBoolean("theme_grain", on).apply() }
+    fun changeMotion(m: Motion) { motion = m; prefs.edit().putString("theme_motion", m.name).apply() }
+
+    fun apply(p: ThemePreset) { changeMode(p.mode); changeAccent(p.accent); changeAccent2(p.accent2); changeTint(0) }
+    val preset: ThemePreset? get() = ThemePreset.entries.firstOrNull {
+        it.mode == mode && it.accent.equals(accentHex, true) && (it.accent2 ?: "").equals(accent2Hex ?: "", true) && tint == 0
+    }
+
+    fun apply(t: CustomTheme) { changeMode(t.mode); changeAccent(t.accent); changeAccent2(t.accent2); changeTint(t.tint) }
+    val custom: CustomTheme? get() = customThemes.firstOrNull {
+        it.mode == mode && it.accent.equals(accentHex, true) && (it.accent2 ?: "").equals(accent2Hex ?: "", true) && it.tint == tint
+    }
+
+    /** Saves the current look under [name] (the oldest goes past 5). */
+    fun saveCustom(name: String) {
+        val t = CustomTheme(name.trim().ifBlank { "My theme" }, mode, accentHex, accent2Hex, tint)
+        customThemes = (customThemes.filterNot { it.name == t.name } + t).takeLast(5)
+        prefs.edit().putString("theme_custom", customJson(customThemes)).apply()
+    }
+
+    fun deleteCustom(t: CustomTheme) {
+        customThemes = customThemes - t
+        prefs.edit().putString("theme_custom", customJson(customThemes)).apply()
+    }
+
+    internal fun customJson(list: List<CustomTheme>): String = org.json.JSONArray(list.map { t ->
+        org.json.JSONObject().put("name", t.name).put("mode", t.mode.name).put("accent", t.accent).put("accent2", t.accent2 ?: "").put("tint", t.tint)
+    }).toString()
+
+    internal fun parseCustom(json: String?): List<CustomTheme> {
+        if (json.isNullOrBlank()) return emptyList()
+        val a = org.json.JSONArray(json)
+        return (0 until a.length()).mapNotNull { i ->
+            val o = a.optJSONObject(i) ?: return@mapNotNull null
+            val accent = o.optString("accent").takeIf { it.matches(HEX) } ?: return@mapNotNull null
+            CustomTheme(o.optString("name", "My theme"), runCatching { ThemeMode.valueOf(o.optString("mode")) }.getOrDefault(ThemeMode.CINEMA),
+                accent, o.optString("accent2").takeIf { it.matches(HEX) }, o.optInt("tint", 0).coerceIn(0, 2))
+        }
+    }
 }
 
-/** Colours of the current look (read in composition, so they follow [ThemeState]). */
+/**
+ * Colours of the current look, by role (read in composition, so they follow [ThemeState]). Every screen takes its
+ * colours from here, so a theme reaches the whole app.
+ */
 object Palette {
     private val mode get() = ThemeState.mode
-    val background: Color get() = when (mode) {
+    /** How much of the accent mixes into the background (Settings → Appearance → Background tint). */
+    private val tintAmount: Float get() = when (ThemeState.tint) { 1 -> 0.06f; 2 -> 0.14f; else -> 0f }
+    private fun tinted(c: Color): Color = if (tintAmount == 0f || mode == ThemeMode.GLASS) c
+        else androidx.compose.ui.graphics.lerp(c, colorOf(ThemeState.accentHex), tintAmount)
+
+    val background: Color get() = tinted(when (mode) {
+        ThemeMode.CINEMA -> Color(0xFF0B1216)
         ThemeMode.DARK -> Color(0xFF0C0C10)
         ThemeMode.AMOLED -> Color(0xFF000000)
         ThemeMode.MIDNIGHT -> Color(0xFF0A0F1C)
         ThemeMode.GLASS -> Color(0xFF0B0820)
-    }
-    val rail: Color get() = when (mode) {
+    })
+    val rail: Color get() = tinted(when (mode) {
+        ThemeMode.CINEMA -> Color(0xFF0A1014)
         ThemeMode.DARK -> Color(0xFF09090C)
         ThemeMode.AMOLED -> Color(0xFF000000)
         ThemeMode.MIDNIGHT -> Color(0xFF0D1324)
         ThemeMode.GLASS -> Color.White.copy(alpha = 0.07f)
-    }
-    val surface: Color get() = when (mode) {
+    })
+    val surface: Color get() = tinted(when (mode) {
+        ThemeMode.CINEMA -> Color(0xFF15212A)
         ThemeMode.DARK -> Color(0xFF17171C)
         ThemeMode.AMOLED -> Color(0xFF0B0B0D)
         ThemeMode.MIDNIGHT -> Color(0xFF121A2E)
         ThemeMode.GLASS -> Color.White.copy(alpha = 0.08f)
-    }
-    val surfaceHigh: Color get() = when (mode) {
+    })
+    val surfaceHigh: Color get() = tinted(when (mode) {
+        ThemeMode.CINEMA -> Color(0xFF1F2E39)
         ThemeMode.DARK -> Color(0xFF25252C)
         ThemeMode.AMOLED -> Color(0xFF17171B)
         ThemeMode.MIDNIGHT -> Color(0xFF1C2742)
         ThemeMode.GLASS -> Color.White.copy(alpha = 0.13f)
-    }
+    })
     val isGlass: Boolean get() = mode == ThemeMode.GLASS
+    /** Bars, sheets and dialogs over pictures: see-through glass when blur is on, else solid. */
+    val bar: Color get() = surface.copy(alpha = if (ThemeState.blur) 0.72f else 0.96f)
     /**
      * Sheets, dialogs and menus: the theme's solid surface, or in the glass theme a dark glass tint (never "white at
      * 8%" made more opaque, which turned panels white with white text on them).
      */
-    val panel: Color get() = if (mode == ThemeMode.GLASS) Glass.solid else when (mode) {
-        ThemeMode.DARK -> Color(0xFF17171C)
-        ThemeMode.AMOLED -> Color(0xFF0B0B0D)
-        else -> Color(0xFF121A2E)
-    }
+    val panel: Color get() = if (mode == ThemeMode.GLASS) Glass.solid else surface.copy(alpha = 1f)
     /** Solid content cards that need readable text whatever is behind (episode titles…): dark ink in glass. */
     val card: Color get() = if (mode == ThemeMode.GLASS) Color(0xFF1A1532).copy(alpha = 0.92f) else surface.copy(alpha = 0.92f)
-    val outline: Color get() = if (mode == ThemeMode.GLASS) Color.White.copy(alpha = 0.18f) else Color(0xFF34343C)
-    val accent: Color get() = colorOf(ThemeState.accentHex)
+    val outline: Color get() = when (mode) {
+        ThemeMode.GLASS -> Color.White.copy(alpha = 0.18f)
+        ThemeMode.CINEMA -> Color(0xFF2B3C48)
+        else -> Color(0xFF34343C)
+    }
+    /** The accent: the chosen colour, or the artwork's when "Colours from artwork" is on. */
+    val accent: Color get() = ThemeState.artwork?.takeIf { ThemeState.fromArtwork } ?: colorOf(ThemeState.accentHex)
+    /** The second colour of gradients (the accent itself when none is chosen). */
+    val accent2: Color get() = ThemeState.accent2Hex?.let { colorOf(it) }?.takeIf { !ThemeState.fromArtwork || ThemeState.artwork == null } ?: accent
+    /** Main buttons and selected chips: the accent, or a gradient to the second colour. */
+    val accentBrush: Brush get() = Brush.horizontalGradient(listOf(accent, accent2))
+    /** Text and icons on the accent: black on light accents (gold), white on dark ones. */
+    val onAccent: Color get() = onColor(accent)
     val text = Color(0xFFFFFFFF)
-    val muted: Color get() = if (mode == ThemeMode.MIDNIGHT) Color(0xFF9AA6C2) else Color(0xFFA1A1AA)
+    val muted: Color get() = when (mode) {
+        ThemeMode.MIDNIGHT -> Color(0xFF9AA6C2)
+        ThemeMode.CINEMA -> Color(0xFF9DB0BC)
+        else -> Color(0xFFA1A1AA)
+    }
+    /** The remote's selection ring. */
+    val focusRing = Color(0xFFFFFFFF)
+    val error = Color(0xFFF87171)
+    val warning = Color(0xFFF59E0B)
+    /** "LIVE" badges and the live pill. */
+    val live = Color(0xFFE11D48)
+    /** The "New episodes" badge. */
+    val newEpisodes = Color(0xFFFF9F1C)
     val tmdb = Color(0xFF01B4E4)
     val imdb = Color(0xFFF5C518)
+    val anilist = Color(0xFF3DB4F2)
     val watched = Color(0xFF4ADE80)
+}
+
+/** Black or white, whichever reads better on [c]. */
+fun onColor(c: Color): Color = if (c.luminance() > 0.45f) Color(0xFF14181A) else Color.White
+
+private fun Color.luminance(): Float = androidx.compose.ui.graphics.Color(red, green, blue).let {
+    fun ch(v: Float) = if (v <= 0.03928f) v / 12.92f else Math.pow(((v + 0.055f) / 1.055f).toDouble(), 2.4).toFloat()
+    0.2126f * ch(it.red) + 0.7152f * ch(it.green) + 0.0722f * ch(it.blue)
 }
 
 /** Liquid glass: soft light blobs in the accent and two companion colours over deep ink. */
@@ -182,7 +306,7 @@ private fun ThemedContent(content: @Composable () -> Unit) {
     MaterialTheme(
         colorScheme = darkColorScheme(
             primary = Palette.accent,
-            onPrimary = Color.White,
+            onPrimary = Palette.onAccent,
             background = Palette.background,
             onBackground = Palette.text,
             surface = Palette.surface,

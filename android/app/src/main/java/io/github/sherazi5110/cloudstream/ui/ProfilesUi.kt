@@ -248,7 +248,7 @@ private fun PinDialog(req: ProfileUi.PinRequest, onClose: () -> Unit) {
     SimpleDialog(req.title, onClose, confirm = "OK", onConfirm = {
         if (req.check(text)) { onClose(); req.onOk(text) } else { wrong = true; text = "" }
     }) {
-        Text(if (wrong) "Wrong PIN, try again." else req.text, style = MaterialTheme.typography.bodyMedium, color = if (wrong) Color(0xFFF87171) else Palette.muted)
+        Text(if (wrong) "Wrong PIN, try again." else req.text, style = MaterialTheme.typography.bodyMedium, color = if (wrong) Palette.error else Palette.muted)
         OutlinedTextField(text, { v -> text = v.filter(Char::isDigit).take(8) }, singleLine = true, modifier = Modifier.padding(top = 12.dp),
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             placeholder = { Text("PIN") })
@@ -302,10 +302,7 @@ fun <T> ChoiceChips(options: List<T>, label: (T) -> String, selected: (T) -> Boo
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { o ->
             val on = selected(o)
-            Text(label(o), style = MaterialTheme.typography.labelMedium, modifier = Modifier
-                .card(RoundedCornerShape(50)) { onClick(o) }
-                .background(if (on) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                .padding(horizontal = 14.dp, vertical = 8.dp))
+            Chip(label(o), on, compact = true) { onClick(o) }
         }
     }
 }

@@ -218,18 +218,7 @@ private fun ProfilesSection() {
 private fun AppearanceSection() {
     var intro by remember { mutableStateOf(Settings.startupAnimation) }
     SwitchRow("Startup animation", "The short Stream Goat intro when the app opens (tap to skip).", intro) { intro = it; Settings.startupAnimation = it }
-    Heading("Presets")
-    ChoiceChips(ThemePreset.entries, { it.label }, { ThemeState.preset == it }) { ThemeState.apply(it) }
-    Heading("Theme")
-    ChoiceChips(ThemeMode.entries, { it.label }, { ThemeState.mode == it }) { ThemeState.changeMode(it) }
-    Heading("Accent colour")
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Accent.entries.forEach { a ->
-            val on = ThemeState.accentHex.equals(a.hex, true)
-            Box(Modifier.size(40.dp).card(CircleShape) { ThemeState.changeAccent(a.hex) }.background(colorOf(a.hex), CircleShape)
-                .then(if (on) Modifier.border(3.dp, Color.White, CircleShape) else Modifier))
-        }
-    }
+    ThemeSettings()
     Heading("Logo")
     // The goat: a rainbow, or the accent colour.
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -675,10 +664,9 @@ private fun LanguageChips(value: String, onChange: (String) -> Unit) {
             val code = codes[i]
             val on = code in chosen || io.github.sherazi5110.cloudstream.Engine.languageName(code).lowercase() in chosen
             val rank = chosen.indexOf(code).takeIf { it >= 0 }?.let { "${it + 1}. " } ?: ""
-            Text(rank + io.github.sherazi5110.cloudstream.Engine.languageName(code), style = MaterialTheme.typography.labelLarge, modifier = Modifier
-                .card(RoundedCornerShape(50)) { onChange((if (on) chosen.filterNot { it == code } else chosen + code).joinToString(",")) }
-                .background(if (on) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                .padding(horizontal = 14.dp, vertical = 8.dp))
+            Chip(rank + io.github.sherazi5110.cloudstream.Engine.languageName(code), on) {
+                onChange((if (on) chosen.filterNot { it == code } else chosen + code).joinToString(","))
+            }
         }
     }
 }

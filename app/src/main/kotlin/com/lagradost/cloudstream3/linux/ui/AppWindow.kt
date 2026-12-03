@@ -45,6 +45,19 @@ object AppInfo {
     const val CREDIT = "Syed Ali Hamza"
 }
 
+/** The first window size for a screen's usable area (in JavaFX's scaled units). */
+internal data class WindowFit(val width: Double, val height: Double, val minWidth: Double, val minHeight: Double, val maximized: Boolean) {
+    companion object {
+        fun of(screenW: Double, screenH: Double): WindowFit {
+            val w = minOf(1366.0, screenW * 0.92)
+            val h = minOf(840.0, screenH * 0.9)
+            // A small screen (or a big scaling): the whole screen, as the window can't be its usual size anyway.
+            val small = screenW < 1366.0 / 0.92 || screenH < 840.0 / 0.9
+            return WindowFit(w, h, minOf(980.0, screenW * 0.8), minOf(640.0, screenH * 0.8), small)
+        }
+    }
+}
+
 class DesktopApp : Application() {
     override fun start(stage: Stage) {
         // Inter (SIL OFL) for the same look on every distro; missing glyphs fall back to system fonts.
@@ -53,14 +66,19 @@ class DesktopApp : Application() {
         }
         com.lagradost.cloudstream3.linux.Settings.migrateToProfiles()
         val window = AppWindow(stage)
-        val scene = Scene(window, 1366.0, 840.0, Color.web(Theme.background))
+        // Sized to the screen: at 150% display scaling a 1080p screen is only 1280×~690 in these units, and the
+        // window used to open at 1366×840, past the screen's edges (issue #89).
+        val screen = javafx.stage.Screen.getPrimary().visualBounds
+        val fit = WindowFit.of(screen.width, screen.height)
+        val scene = Scene(window, fit.width, fit.height, Color.web(Theme.background))
         scene.stylesheets += DesktopApp::class.java.getResource("/ui/theme.css")!!.toExternalForm()
         stage.title = AppInfo.NAME
         // The window icon is the logo in the current theme colour.
         stage.icons.setAll(Logo.image(256.0))
         Theme.onChange { stage.icons.setAll(Logo.image(256.0)) }
-        stage.minWidth = 980.0
-        stage.minHeight = 640.0
+        stage.minWidth = fit.minWidth
+        stage.minHeight = fit.minHeight
+        if (fit.maximized) stage.isMaximized = true
         stage.scene = scene
         stage.fullScreenExitHint = ""
         stage.setOnCloseRequest {

@@ -204,7 +204,7 @@ fun TopBar(modifier: Modifier = Modifier, start: @Composable () -> Unit = {}) {
 val LocalBottomInset = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
 
 /** The pill bars' look: a dark rounded capsule with a faint edge, the chosen tab a lighter pill inside it. */
-private val pillColor: Color get() = Color(0xFF16161B).copy(alpha = 0.94f)
+private val pillColor: Color get() = Palette.bar
 private val pillEdge: Color get() = Color.White.copy(alpha = 0.10f)
 private val chosenColor: Color get() = Color.White.copy(alpha = 0.14f)
 
