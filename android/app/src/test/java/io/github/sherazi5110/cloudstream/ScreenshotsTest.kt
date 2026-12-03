@@ -116,8 +116,9 @@ class AvatarPicturesTest {
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                 ) {
-                    io.github.sherazi5110.cloudstream.ui.Avatars.pictures.forEach { io.github.sherazi5110.cloudstream.ui.Avatar("art:$it", 64.dp) }
-                    io.github.sherazi5110.cloudstream.ui.Avatar("cat:green", 64.dp)
+                    io.github.sherazi5110.cloudstream.ui.Avatars.all.forEach { io.github.sherazi5110.cloudstream.ui.Avatar("avatar:$it", 64.dp) }
+                    // An older profile's picture shows as one of the new avatars.
+                    io.github.sherazi5110.cloudstream.ui.Avatar("art:goat-blue", 64.dp)
                 }
             }
         }

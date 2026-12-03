@@ -66,55 +66,33 @@ import io.github.sherazi5110.cloudstream.Profile
 import io.github.sherazi5110.cloudstream.Profiles
 
 /**
- * Profile pictures, stored the same way as on the desktop: Stream Goat's own pictures ("art:<name>", the goats and
- * animals in assets/avatars, made by scripts/art.py), or the twelve characters (as emoji here) on one of eight
- * colours ("character:color").
+ * Profile pictures: the illustrated and cartoon avatars ("avatar:i01", "avatar:c01", drawables avatar_i01…). Older
+ * profiles' pictures ("art:goat-blue", "smile:blue") show as a fixed new avatar picked from the old one.
  */
 object Avatars {
-    /** The pictures, in the order the profile editor shows them. */
-    val pictures = listOf(
-        "goat-white", "goat-blue", "goat-gold", "goat-green", "goat-pink", "goat-grey", "goat-midnight", "goat-orange", "goat-coral",
-        "goat-king", "goat-dj", "goat-cap", "goat-cowboy", "goat-professor", "goat-party",
-        "cow", "sheep", "pig", "dog", "kitten", "cat", "duck", "chicken", "ram", "rabbit", "horse", "donkey", "llama", "rooster", "bear",
-        "elephant", "gorilla", "giraffe", "raccoon", "penguin", "fox", "red-panda", "owl", "shark", "lion",
-    )
-    private val cache = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+    val illustrated = (1..33).map { "i%02d".format(it) }
+    val cartoon = (1..23).map { "c%02d".format(it) }
+    val all = illustrated + cartoon
 
-    fun picture(name: String): androidx.compose.ui.graphics.ImageBitmap? = cache[name] ?: runCatching {
-        io.github.sherazi5110.cloudstream.App.context.assets.open("avatars/$name.png").use {
-            android.graphics.BitmapFactory.decodeStream(it).asImageBitmap()
-        }
-    }.getOrNull()?.also { cache[name] = it }
+    /** The avatar a profile shows: its own, or for an old picture the same new one every time. */
+    fun idOf(avatar: String): String = avatar.removePrefix("avatar:").takeIf { avatar.startsWith("avatar:") && it in all }
+        ?: all[Math.floorMod(avatar.hashCode(), all.size)]
 
-    val characters = linkedMapOf(
-        "smile" to "😊", "cat" to "🐱", "bear" to "🐻", "panda" to "🐼", "robot" to "🤖", "alien" to "👽",
-        "ghost" to "👻", "fox" to "🦊", "frog" to "🐸", "owl" to "🦉", "monster" to "👾", "astro" to "🧑‍🚀",
-    )
-    val colors = linkedMapOf(
-        "blue" to "#3b82f6", "red" to "#ef4444", "green" to "#10b981", "purple" to "#8b5cf6",
-        "orange" to "#f97316", "pink" to "#ec4899", "teal" to "#14b8a6", "yellow" to "#eab308",
-    )
+    private val ids = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    fun drawable(id: String): Int = ids.getOrPut(id) {
+        val c = io.github.sherazi5110.cloudstream.App.context
+        c.resources.getIdentifier("avatar_$id", "drawable", c.packageName)
+    }
+
+    fun random(): String = "avatar:" + illustrated.random()
 }
 
 @Composable
 fun Avatar(avatar: String, size: Dp, modifier: Modifier = Modifier) {
-    // Stream Goat's pictures are round with horns, ears and food sticking out: shown whole, on no background.
-    if (avatar.startsWith("art:")) {
-        val bitmap = androidx.compose.runtime.remember(avatar) { Avatars.picture(avatar.removePrefix("art:")) }
-        if (bitmap != null) {
-            androidx.compose.foundation.Image(bitmap, contentDescription = null, modifier = modifier.size(size))
-            return
-        }
-    }
-    val (character, color) = avatar.split(':').let { (it.getOrNull(0) ?: "smile") to (it.getOrNull(1) ?: "blue") }
-    val base = colorOf(Avatars.colors[color] ?: Avatars.colors.getValue("blue"))
-    Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.24f))
-            .background(Brush.linearGradient(listOf(base.copy(alpha = 0.85f), base))),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(Avatars.characters[character] ?: "😊", fontSize = (size.value * 0.55f).sp, textAlign = TextAlign.Center)
-    }
+    val res = androidx.compose.runtime.remember(avatar) { Avatars.drawable(Avatars.idOf(avatar)) }
+    if (res != 0) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), contentDescription = null,
+        modifier = modifier.size(size).clip(CircleShape))
+    else Box(modifier.size(size).clip(CircleShape).background(Palette.surfaceHigh))
 }
 
 /** Profile flows that can open from anywhere (top bar, rail, Settings). */
@@ -197,7 +175,7 @@ fun ProfileButton(size: Dp = 36.dp, showName: Boolean = false) {
 fun ProfileOverlays() {
     if (ProfileUi.picker) WhoIsWatching()
     ProfileUi.editing?.let { ProfileEditor(it, isNew = false) { ProfileUi.editing = null } }
-    if (ProfileUi.creating) ProfileEditor(Profile("", "", "art:${Avatars.pictures.take(15).random()}"), isNew = true) { ProfileUi.creating = false }
+    if (ProfileUi.creating) ProfileEditor(Profile("", "", Avatars.random()), isNew = true) { ProfileUi.creating = false }
     ProfileUi.pin?.let { req -> PinDialog(req) { ProfileUi.pin = null } }
 }
 
@@ -315,9 +293,6 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
     var pin by remember { mutableStateOf(initial.pin.orEmpty()) }
     var filter by remember { mutableStateOf(initial.filter) }
     var newParentPin by remember { mutableStateOf("") }
-    // With a picture chosen, the colour dots go back to a character in that colour.
-    val (character, color) = if (avatar.startsWith("art:")) "smile" to "blue"
-        else avatar.split(':').let { (it.getOrNull(0) ?: "smile") to (it.getOrNull(1) ?: "blue") }
     val lastGrownUp = !initial.kids && Profiles.all().count { !it.kids } <= 1 && !isNew
     val needsParentPin = kids && !Profiles.hasParentPin
 
@@ -341,24 +316,14 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
             Avatar(avatar, 72.dp)
             OutlinedTextField(name, { name = it.take(24) }, singleLine = true, placeholder = { Text("Name") }, modifier = Modifier.padding(start = 16.dp).weight(1f))
         }
-        Text("Picture", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Avatars.pictures.forEach { p ->
-                Avatar("art:$p", 48.dp, Modifier.card(CircleShape) { avatar = "art:$p" }
-                    .then(if (avatar == "art:$p") Modifier.border(2.dp, Color.White, CircleShape) else Modifier))
-            }
-        }
-        Text("Or a character", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Avatars.characters.keys.forEach { c ->
-                Avatar("$c:$color", 44.dp, Modifier.card(RoundedCornerShape(11.dp)) { avatar = "$c:$color" }
-                    .then(if (c == character && !avatar.startsWith("art:")) Modifier.border(2.dp, Color.White, RoundedCornerShape(11.dp)) else Modifier))
-            }
-        }
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Avatars.colors.forEach { (k, hex) ->
-                Box(Modifier.size(30.dp).card(CircleShape) { avatar = "$character:$k" }.background(colorOf(hex), CircleShape)
-                    .then(if (k == color && !avatar.startsWith("art:")) Modifier.border(2.dp, Color.White, CircleShape) else Modifier))
+        val chosen = Avatars.idOf(avatar)
+        listOf("Illustrated" to Avatars.illustrated, "Cartoon" to Avatars.cartoon).forEach { (title, ids) ->
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ids.forEach { id ->
+                    Avatar("avatar:$id", 56.dp, Modifier.card(CircleShape, focusScale = 1.1f) { avatar = "avatar:$id" }
+                        .then(if (id == chosen) Modifier.border(3.dp, Palette.focusRing, CircleShape) else Modifier))
+                }
             }
         }
         OutlinedTextField(pin, { v -> pin = v.filter(Char::isDigit).take(8) }, singleLine = true, modifier = Modifier.padding(top = 16.dp),
