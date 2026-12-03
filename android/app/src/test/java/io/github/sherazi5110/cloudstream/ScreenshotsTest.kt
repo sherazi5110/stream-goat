@@ -33,7 +33,11 @@ class ScreenshotsTest {
         ThemeState.load()
         Nav.stack.clear()
         Nav.tab = Tab.HOME
+        // The test device reports no touchscreen, which the app takes for a TV box: these are phones.
+        io.github.sherazi5110.cloudstream.ui.tvForTests = false
     }
+
+    @org.junit.After fun tearDown() { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
 
     private fun shot(name: String) = paparazzi.snapshot(name) { CloudStreamTheme { AppRoot() } }
 
