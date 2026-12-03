@@ -297,7 +297,10 @@ object TextSize {
 fun CloudStreamTheme(content: @Composable () -> Unit) {
     val d = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * TextSize.scale)
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * TextSize.scale),
+        // Urdu (and Arabic) read right to left: the whole app is laid out that way.
+        androidx.compose.ui.platform.LocalLayoutDirection provides
+            if (io.github.sherazi5110.cloudstream.I18n.rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
     ) { ThemedContent(content) }
 }
 

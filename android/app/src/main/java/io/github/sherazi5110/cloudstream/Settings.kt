@@ -73,6 +73,11 @@ object Settings {
         get() = string("subtitle_language", "")
         set(v) = put("subtitle_language", v)
 
+    /** The app's language ("" = the device's; see I18n). */
+    var appLanguage: String
+        get() = string("app_language", "")
+        set(v) = put("app_language", v)
+
     /** YouTube's look: "auto" (phone site on phones and tablets, TV app on TVs), "phone" or "tv". */
     var youtubeLook: String
         get() = string("youtube_look", "auto")

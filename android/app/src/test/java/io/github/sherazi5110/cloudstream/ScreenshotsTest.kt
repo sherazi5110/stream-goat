@@ -43,6 +43,12 @@ class ScreenshotsTest {
 
     @Test fun phoneHome() { shot("phone-home") }
 
+    /** Settings in Urdu: translated and laid out right to left. */
+    @Test fun phoneSettingsUrdu() {
+        I18n.use("ur", java.io.File("src/main/assets/i18n/ur.json").readText())
+        try { Nav.tab = Tab.MORE; shot("phone-settings-urdu") } finally { I18n.use("en", null) }
+    }
+
     @Test fun phoneSettings() { Nav.tab = Tab.MORE; shot("phone-settings") }
 
     @Test fun phoneAbout() { Nav.tab = Tab.MORE; Nav.stack.add(Screen.SettingsPage("ABOUT")); shot("phone-about") }

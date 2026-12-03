@@ -53,7 +53,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -224,6 +223,10 @@ private fun ProfilesSection() {
 private fun AppearanceSection() {
     var intro by remember { mutableStateOf(Settings.startupAnimation) }
     SwitchRow("Startup animation", "The short Stream Goat intro when the app opens (tap to skip).", intro) { intro = it; Settings.startupAnimation = it }
+    Heading("Language")
+    ChoiceChips(io.github.sherazi5110.cloudstream.I18n.languages.keys.toList(), { io.github.sherazi5110.cloudstream.I18n.languages.getValue(it) },
+        { it == Settings.appLanguage }) { io.github.sherazi5110.cloudstream.I18n.change(it) }
+    Hint("The app's own words. Titles, plots and extension names come from the extensions.")
     ThemeSettings()
     Heading("Logo")
     // The goat: a rainbow, or the accent colour.
