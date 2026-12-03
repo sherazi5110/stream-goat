@@ -62,7 +62,12 @@ object Updates {
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: "dev"
     }
 
-    private val osKey get() = when { Os.isWindows -> "windows"; Os.isMac -> "mac"; else -> "linux" }
+    // Intel Macs have their own build (its JavaFX and VLC differ), so their own small updates too.
+    private val osKey get() = when {
+        Os.isWindows -> "windows"
+        Os.isMac -> if (System.getProperty("os.arch").orEmpty().let { it == "x86_64" || it == "amd64" }) "mac-intel" else "mac"
+        else -> "linux"
+    }
 
     /** The newest version if it's newer than [current] (with Test builds: a different, not older, test build). */
     suspend fun check(current: String): Release? = withContext(Dispatchers.IO) {
