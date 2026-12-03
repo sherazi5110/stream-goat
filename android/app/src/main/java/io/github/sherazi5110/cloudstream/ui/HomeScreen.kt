@@ -137,6 +137,7 @@ internal fun PhoneHome(state: HomeState) {
         if (state.continueWatching.isNotEmpty()) item(key = "continue") {
             ContinueRow(state.continueWatching, cardWidth = 200.dp)
         }
+        item(key = "upnext") { UpNextRow(200.dp) }
         uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
             CatalogRow(section, posterWidth = 112.dp)
         }
@@ -219,6 +220,32 @@ fun SourcePicker(state: HomeState, modifier: Modifier = Modifier, plain: Boolean
                 )
             }
         }
+    }
+}
+
+/**
+ * Up next: the next episode of each show whose last episode you finished (newest first); OK plays it. Nothing shows
+ * when there's none.
+ */
+@Composable
+fun UpNextRow(cardWidth: androidx.compose.ui.unit.Dp) {
+    var version by remember { mutableStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(Unit) { val off = Library.onChange { version++ }; onDispose { off() } }
+    val items by androidx.compose.runtime.produceState<List<io.github.sherazi5110.cloudstream.UpNext.Item>>(emptyList(), version) {
+        value = runCatching { io.github.sherazi5110.cloudstream.UpNext.items() }.getOrDefault(value)
+    }
+    if (items.isEmpty()) return
+    val edge = if (isWide) 40.dp else 16.dp
+    Column(Modifier.padding(top = 12.dp)) {
+        SectionTitle("Up next", Modifier.padding(horizontal = edge))
+        TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            uniqueItems(items, key = { "up|${it.api.name}|${it.response.url}" }) { u ->
+                val ep = listOfNotNull(u.next.season?.let { "S$it" }, u.next.episode?.let { "E$it" }).joinToString("").ifBlank { u.next.label }
+                WideCard(u.response.name, listOfNotNull(ep, u.next.name).joinToString(" · "), u.next.posterUrl ?: u.response.backgroundPosterUrl ?: u.response.posterUrl,
+                    0f, cardWidth) { Playback.play(u.api, u.response, u.next) }
+            }
+        } }
     }
 }
 
@@ -338,6 +365,7 @@ internal fun WideHome(state: HomeState) {
                 }) { HeroInfo(state, featured, pager, heroHeight) }
             }
             if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp, onFocus = { browsing = null }) }
+            item(key = "upnext") { UpNextRow(280.dp) }
             uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
                 CatalogRow(section, 140.dp, onFocus = if (isTv) { item -> browsing = item } else null)
             }
