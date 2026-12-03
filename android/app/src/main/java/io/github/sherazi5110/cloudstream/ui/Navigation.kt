@@ -90,8 +90,8 @@ fun TopNav(modifier: Modifier = Modifier) {
                     Modifier.barGlass(RoundedCornerShape(50)).padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Box(Modifier.size(44.dp).card(CircleShape, focusScale = 1.08f) { Nav.select(Tab.HOME) }.background(Color.White, CircleShape),
-                        contentAlignment = Alignment.Center) { Icon(Icons.Filled.Home, "Home", tint = Color(0xFF14181A), modifier = Modifier.size(24.dp)) }
+                    // The app's logo (it also goes Home), not a second Home button next to the Home tab.
+                    Box(Modifier.size(44.dp).card(CircleShape, focusScale = 1.08f) { Nav.select(Tab.HOME) }, contentAlignment = Alignment.Center) { Logo(44.dp) }
                     Wordmark(Modifier.padding(start = 12.dp, end = 14.dp))
                     Row(Modifier.background(Color.Black.copy(alpha = 0.25f), RoundedCornerShape(50)).padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)) {

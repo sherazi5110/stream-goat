@@ -76,7 +76,7 @@ class LiveTvPage : StackPane(), Refreshable, TopBarActions, Disposable {
         reload()
     }
 
-    override fun topBarActions(): List<Node> = listOf(label("Live TV", "topbar-title"), sourceButton, countryButton, guideButton, checkButton, searchField)
+    override fun topBarActions(): List<Node> = listOf(sourceButton, countryButton, guideButton, checkButton, searchField)
     override val hasOwnSearch get() = true
 
     override fun onShow() {

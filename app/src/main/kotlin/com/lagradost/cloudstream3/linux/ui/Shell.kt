@@ -16,24 +16,34 @@ import kotlinx.coroutines.launch
  * Live TV's source and search), then search and the profile. Transparent over a banner,
  * solid once something scrolls beneath it.
  */
-class TopBar(private val window: AppWindow) : StackPane() {
-    private val actions = HBox(10.0).apply { alignment = Pos.CENTER_LEFT }
+class TopBar(private val window: AppWindow) : VBox() {
+    private val actions = HBox(10.0).apply { alignment = Pos.CENTER_LEFT; isPickOnBounds = false }
     private val tabs = HBox(2.0).apply { styleClass += "nav-tabs"; alignment = Pos.CENTER }
     private val round = HBox(10.0).apply { alignment = Pos.CENTER }
     private val clock = label("", "nav-clock")
     private var page: Node? = null
     private var tab = Tab.HOME
+    private val actionRow = hbox(10.0, actions).pad(0.0, 40.0, 0.0, 40.0)
 
     init {
-        styleClass += "topbar"
-        minHeight = HEIGHT; maxHeight = HEIGHT
-        // One floating pill (Home button, "Stream Goat", the tabs), the page's own controls beside it, then the
-        // date and time and round buttons on the right: the new look, as on Android.
-        val home = StackPane(icon(Icons.HOME, 20.0)).apply { styleClass += "nav-home"; onClick { window.show(Tab.HOME) }; tooltip("Home") }
+        // As on Android: one floating pill (Home button, "Stream Goat", the tabs), then the date and time and round
+        // buttons on the right. The page's own controls (Home's extension picker, Live TV's sources and search) sit
+        // on a row of their own under it, so they never squeeze the tabs.
+        // The app's logo (it also goes Home), not a second Home button next to the Home tab.
+        val home = StackPane(Logo(40.0)).apply { styleClass += "nav-logo"; onClick { window.show(Tab.HOME) }; tooltip("Home") }
         val word = hbox(4.0, label("Stream", "nav-word"), label("Goat", "nav-word-accent")).pad(0.0, 10.0, 0.0, 12.0)
-        val pill = hbox(0.0, home, word, tabs).apply { styleClass += "nav-pill"; alignment = Pos.CENTER_LEFT; maxWidth = Region.USE_PREF_SIZE }
-        val row = hbox(14.0, pill, actions, spacer(), clock, round).pad(0.0, 24.0, 0.0, 24.0)
-        children += row
+        val pill = hbox(0.0, home, word, tabs).apply {
+            styleClass += "nav-pill"; alignment = Pos.CENTER_LEFT; maxWidth = Region.USE_PREF_SIZE; maxHeight = Region.USE_PREF_SIZE; minWidth = Region.USE_PREF_SIZE
+        }
+        clock.minWidth = 0.0
+        round.minWidth = Region.USE_PREF_SIZE
+        val row = hbox(14.0, pill, spacer(), clock, round).pad(0.0, 28.0, 0.0, 28.0).apply {
+            alignment = Pos.CENTER_LEFT; minHeight = BAR; maxHeight = BAR; prefHeight = BAR
+        }
+        actionRow.apply { alignment = Pos.CENTER_LEFT; minHeight = ROW; maxHeight = ROW; prefHeight = ROW; isPickOnBounds = false; isVisible = false; styleClass += "topbar-actions" }
+        row.styleClass += "topbar-row"
+        children += listOf(row, actionRow)
+        minHeight = HEIGHT; prefHeight = HEIGHT; maxHeight = HEIGHT
         isPickOnBounds = false
         row.isPickOnBounds = false
         render()
@@ -78,17 +88,24 @@ class TopBar(private val window: AppWindow) : StackPane() {
     fun pageChanged(node: Node, tab: Tab) {
         page = node
         this.tab = tab
-        actions.children.setAll((node as? TopBarActions)?.topBarActions().orEmpty())
+        val list = (node as? TopBarActions)?.topBarActions().orEmpty()
+        actions.children.setAll(list)
+        actionRow.isVisible = list.isNotEmpty()
         render()
     }
 
+    /** The bar (and the controls row when it shows) get a solid background over scrolled content. */
     fun setSolid(solid: Boolean) {
-        styleClass.remove("solid")
-        if (solid) styleClass += "solid"
+        for (n in children) { n.styleClass.remove("solid"); if (solid) n.styleClass += "solid" }
     }
 
     companion object {
-        const val HEIGHT = 80.0
+        /** The bar itself. */
+        const val BAR = 68.0
+        /** The row of page controls under it (Home, Live TV). */
+        const val ROW = 50.0
+        /** Room a page with its own controls leaves at the top (Home's and Live TV's banners start under both). */
+        const val HEIGHT = BAR + ROW
     }
 }
 

@@ -12,24 +12,23 @@ enum class ThemeMode(val label: String) {
 /** Ready-made looks: a mode plus an accent, applied together. */
 enum class ThemePreset(val label: String, val mode: ThemeMode, val accent: String) {
     GOAT_GOLD("Goat Gold", ThemeMode.CINEMA, "#ffcf33"),
-    MATCHDAY("Matchday", ThemeMode.CINEMA, "#ff7a1a"),
     CRIMSON_NIGHT("Crimson Night", ThemeMode.DARK, "#e8194f"),
-    AURORA_GLASS("Aurora Glass", ThemeMode.GLASS, "#8b5cf6"),
+    MATCHDAY("Matchday", ThemeMode.CINEMA, "#ff7a1a"),
     OCEAN_GLASS("Ocean Glass", ThemeMode.GLASS, "#22b8f0"),
+    AURORA_GLASS("Aurora Glass", ThemeMode.GLASS, "#8b5cf6"),
     ROSE_GLASS("Rose Glass", ThemeMode.GLASS, "#f0468c"),
-    PURE_BLACK("Pure Black", ThemeMode.AMOLED, "#10b981"),
+    EMERALD_BLACK("Emerald Black", ThemeMode.AMOLED, "#10b981"),
     DEEP_SEA("Deep Sea", ThemeMode.MIDNIGHT, "#3b82f6"),
-    SUNSET_DUSK("Sunset Dusk", ThemeMode.DARK, "#f97316"),
     PAPER("Paper", ThemeMode.LIGHT, "#e8194f"),
-    MINT_DAY("Mint Day", ThemeMode.LIGHT, "#0f9f75"),
 }
 
+/** The same colours as the Android app's. */
 enum class Accent(val label: String, val hex: String) {
     GOLD("Gold", "#ffcf33"),
     CRIMSON("Crimson", "#e8194f"),
     SUNSET("Sunset", "#f97316"),
-    AMBER("Amber", "#f5b014"),
     EMERALD("Emerald", "#10b981"),
+    TEAL("Teal", "#14b8a6"),
     OCEAN("Ocean", "#3b82f6"),
     VIOLET("Violet", "#8b5cf6"),
     ROSE("Rose", "#ec4899"),
@@ -129,7 +128,7 @@ object Theme {
         return "-cs-bg: ${p.bg}; -cs-rail: ${p.rail}; -cs-surface: ${p.surface}; -cs-surface-2: ${p.surface2}; " +
             "-cs-surface-3: ${p.surface3}; -cs-line: ${p.line}; -cs-text: ${p.text}; -cs-muted: ${p.muted}; " +
             "-cs-faint: ${p.faint}; -cs-scrim: ${p.scrim}; -cs-chip: ${p.chip}; " +
-            "-cs-accent: $a; -cs-on-accent: ${onAccent(a)}; -cs-accent-hover: derive($a, 18%); -cs-accent-soft: ${rgba(a, 0.16)}; -cs-accent-glow: ${rgba(a, 0.55)}; " +
+            "-cs-accent: $a; -cs-on-accent: ${onAccent(a)}; -cs-glass-tint: ${mix("#120e24", a, 0.22, 0.62)}; -cs-accent-hover: derive($a, 18%); -cs-accent-soft: ${rgba(a, 0.16)}; -cs-accent-glow: ${rgba(a, 0.55)}; " +
             "-cs-bg-0: ${rgba(p.bg, 0.0)}; -cs-bg-60: ${rgba(p.bg, 0.6)}; -cs-bg-85: ${rgba(p.bg, 0.85)}; -cs-bg-96: ${rgba(p.bg, 0.96)}; " +
             // -fx-base feeds derive() in modena, so it must be opaque.
             "-fx-base: ${if (isGlass) "#2a2645" else p.surface2}; -fx-control-inner-background: ${if (isGlass) "#1c1838" else p.surface};"
@@ -141,6 +140,14 @@ object Theme {
         fun ch(i: Int) = (c.substring(i, i + 2).toInt(16) / 255.0).let { v -> if (v <= 0.03928) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4) }
         val l = 0.2126 * ch(0) + 0.7152 * ch(2) + 0.0722 * ch(4)
         return if (l > 0.45) "#14181a" else "white"
+    }
+
+    /** [a] mixed with [b] by [t], as rgba with [alpha] (glass: dark ink tinted with the accent). */
+    fun mix(a: String, b: String, t: Double, alpha: Double): String {
+        fun rgb(h: String) = h.removePrefix("#").let { c -> listOf(0, 2, 4).map { c.substring(it, it + 2).toInt(16) } }
+        val x = rgb(a); val y = rgb(b)
+        val m = x.indices.map { (x[it] + (y[it] - x[it]) * t).toInt() }
+        return "rgba(${m[0]},${m[1]},${m[2]},$alpha)"
     }
 
     fun rgba(hex: String, alpha: Double): String {

@@ -193,6 +193,8 @@ object RepositoryManager {
                 val actual = sha256(tmp)
                 check(actual == expectedHash) { "Hash mismatch for ${target.name}: expected $expectedHash, got $actual" }
             }
+            // The old version is read-only (Android 14 needs that to load it): make it replaceable.
+            if (target.exists()) target.setWritable(true)
             Files.move(tmp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING)
         } finally {
             tmp.delete()

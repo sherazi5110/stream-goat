@@ -588,10 +588,13 @@
 .rail-avatar { -fx-cursor: hand; -fx-padding: 10 0 0 0; }
 .rail-avatar:hover { -fx-opacity: 0.85; }
 
-.topbar {
+.topbar, .topbar-row {
     -fx-background-color: linear-gradient(to bottom, -cs-bg-60 0%, -cs-bg-0 100%);
 }
-.topbar.solid {
+.topbar-actions { -fx-background-color: transparent; }
+.topbar-actions.solid { -fx-background-color: -cs-bg-96; -fx-border-color: transparent transparent -cs-line transparent; }
+.glass .topbar-actions.solid { -fx-background-color: rgba(14,10,32,0.80); -fx-border-color: transparent; }
+.topbar.solid, .topbar-row.solid {
     -fx-background-color: -cs-bg-96;
     -fx-border-color: transparent transparent -cs-line transparent;
     -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.25), 16, 0, 0, 4);
@@ -717,7 +720,7 @@
 /* glass versions */
 .glass .rail { -fx-background-color: transparent; }
 .glass .rail-pill { -fx-background-color: rgba(255,255,255,0.08); }
-.glass .topbar.solid { -fx-background-color: rgba(18,12,40,0.78); -fx-border-color: transparent transparent rgba(255,255,255,0.14) transparent; }
+.glass .topbar.solid, .glass .topbar-row.solid { -fx-background-color: rgba(18,12,40,0.78); -fx-border-color: transparent transparent rgba(255,255,255,0.14) transparent; }
 .glass .popover { -fx-background-color: linear-gradient(to bottom, rgba(44,36,88,0.95), rgba(22,16,48,0.96)); -fx-border-color: rgba(255,255,255,0.22); }
 .glass .hero-full { -fx-background-color: transparent; }
 
@@ -861,7 +864,7 @@
 }
 .glass .popover, .glass .sheet { -fx-text-fill: white; }
 /* The top bar over scrolled content fades out instead of ending in a hard line. */
-.glass .topbar.solid {
+.glass .topbar.solid, .glass .topbar-row.solid {
     -fx-background-color: linear-gradient(to bottom, rgba(14,10,32,0.92), rgba(14,10,32,0.70) 70%, rgba(14,10,32,0.0));
     -fx-border-color: transparent;
 }
@@ -870,23 +873,37 @@
 /* ---------- the new look (as on Android): one floating pill with the tabs, round buttons on the right ---------- */
 .nav-pill {
     -fx-background-color: -cs-bg-85; -fx-background-radius: 999; -fx-border-color: rgba(255,255,255,0.12);
-    -fx-border-radius: 999; -fx-padding: 6; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.45), 16, 0.1, 0, 4);
+    -fx-border-radius: 999; -fx-padding: 4; -fx-effect: dropshadow(gaussian, rgba(0,0,0,0.40), 14, 0.1, 0, 3);
 }
-.nav-home { -fx-background-color: white; -fx-background-radius: 999; -fx-min-width: 42; -fx-min-height: 42; -fx-max-width: 42; -fx-max-height: 42; -fx-cursor: hand; }
+.nav-home { -fx-background-color: white; -fx-background-radius: 999; -fx-min-width: 38; -fx-min-height: 38; -fx-max-width: 38; -fx-max-height: 38; -fx-cursor: hand; }
 .nav-home .icon { -fx-background-color: #14181a; }
-.nav-word { -fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: -cs-text; }
-.nav-word-accent { -fx-font-size: 18px; -fx-font-weight: bold; -fx-text-fill: -cs-accent; }
-.nav-tabs { -fx-background-color: rgba(0,0,0,0.25); -fx-background-radius: 999; -fx-padding: 3; }
-.nav-tab { -fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: -cs-muted; -fx-padding: 9 18 9 18; -fx-background-radius: 999; -fx-cursor: hand; }
+.nav-word { -fx-font-size: 17px; -fx-font-weight: bold; -fx-text-fill: -cs-text; }
+.nav-word-accent { -fx-font-size: 17px; -fx-font-weight: bold; -fx-text-fill: -cs-accent; }
+.nav-tabs { -fx-background-color: rgba(0,0,0,0.25); -fx-background-radius: 999; -fx-padding: 2; }
+.nav-tab { -fx-font-size: 14px; -fx-font-weight: bold; -fx-text-fill: -cs-muted; -fx-padding: 7 16 7 16; -fx-background-radius: 999; -fx-cursor: hand; -fx-min-width: -fx-pref-width; }
 .nav-tab:hover { -fx-text-fill: -cs-text; -fx-background-color: rgba(255,255,255,0.07); }
 .nav-tab.active { -fx-background-color: -cs-accent; -fx-text-fill: -cs-on-accent; }
 .nav-round {
     -fx-background-color: -cs-bg-85; -fx-background-radius: 999; -fx-border-color: rgba(255,255,255,0.14); -fx-border-radius: 999;
-    -fx-min-width: 44; -fx-min-height: 44; -fx-max-width: 44; -fx-max-height: 44; -fx-cursor: hand;
+    -fx-min-width: 42; -fx-min-height: 42; -fx-max-width: 42; -fx-max-height: 42; -fx-cursor: hand;
 }
 .nav-round .icon { -fx-background-color: -cs-text; }
 .nav-round:hover { -fx-background-color: -cs-surface-3; }
-.nav-round.active { -fx-background-color: -cs-accent; }
+.nav-round.active { -fx-background-color: -cs-accent; -fx-border-color: transparent; }
 .nav-round.active .icon { -fx-background-color: -cs-on-accent; }
-.nav-clock { -fx-font-size: 14px; -fx-text-fill: -cs-muted; }
+.nav-clock { -fx-font-size: 14px; -fx-text-fill: -cs-muted; -fx-padding: 0 4 0 0; }
+/* Glass: glossy pills tinted with the theme colour, a bright rim and a shine across the top half. */
+.glass .nav-pill, .glass .nav-round {
+    -fx-background-color: linear-gradient(to bottom, rgba(255,255,255,0.20) 0%, rgba(255,255,255,0.06) 48%, rgba(255,255,255,0.0) 52%, rgba(255,255,255,0.04) 100%), -cs-glass-tint;
+    -fx-border-color: linear-gradient(to bottom, rgba(255,255,255,0.50), rgba(255,255,255,0.10) 60%, rgba(255,255,255,0.22));
+}
+.glass .nav-round.active { -fx-background-color: -cs-accent; }
 .nav-avatar { -fx-cursor: hand; }
+
+/* ---------- Settings as on Android: a heading in the theme colour, then rows on the page (no cards) ---------- */
+.settings-heading { -fx-text-fill: -cs-accent; -fx-font-size: 14px; -fx-font-weight: bold; -fx-padding: 10 0 2 0; }
+.settings-rows { -fx-spacing: 2; }
+.settings-rows .card-row { -fx-padding: 10 6 10 6; -fx-background-color: transparent; -fx-border-color: transparent; }
+.settings-rows .card-row .bold { -fx-font-size: 15px; }
+.settings-nav-item { -fx-font-size: 15px; -fx-padding: 12 16 12 16; -fx-background-radius: 14; }
+.nav-logo { -fx-cursor: hand; }

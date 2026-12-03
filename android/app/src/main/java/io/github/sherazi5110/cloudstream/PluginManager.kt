@@ -75,8 +75,8 @@ object PluginManager {
     private suspend fun loadOne(data: PluginData) = withContext(loading) {
         runCatching { android.os.Process.setThreadPriority(LOAD_PRIORITY) }
         try {
-            val file = File(data.filePath)
-            if (file.exists()) loadPlugin(file, data)
+            val file = localFile(data)
+            if (file != null) loadPlugin(file, if (file.absolutePath != data.filePath) data.copy(filePath = file.absolutePath).also { record(it) } else data)
             else {
                 // A restored backup lists extensions without their files: download each one again.
                 runCatching { redownload(data) }
@@ -258,14 +258,29 @@ object PluginManager {
     suspend fun install(wrapper: PluginWrapper): Result<LoadedPlugin> {
         val p = wrapper.plugin
         val target = RepositoryManager.pluginPath(p.internalName, wrapper.repositoryData.url, "cs3")
-        installed().find { it.internalName == p.internalName }?.let { uninstall(it.internalName) }
-        return runCatching {
-            RepositoryManager.download(p.url, target, p.fileHash)
-        }.mapCatching { file ->
-            val data = PluginData(p.internalName, p.url, true, file.absolutePath, p.version, wrapper.repositoryData.url, p.name)
-            record(data)
-            loadPlugin(file, data).getOrThrow()
-        }
+        // The old version stays installed until the new one is downloaded: a failed download (no internet, a busy
+        // server right after an app update) used to leave the extension uninstalled.
+        val old = installed().find { it.internalName == p.internalName }
+        val oldFile = old?.let { localFile(it) }
+        val downloaded = runCatching { RepositoryManager.download(p.url, target, p.fileHash) }
+        if (downloaded.isFailure) return Result.failure(downloaded.exceptionOrNull()!!)
+        val file = downloaded.getOrThrow()
+        oldFile?.let { unloadPlugin(it.absolutePath) }
+        if (oldFile != null && oldFile.absolutePath != file.absolutePath) oldFile.delete()
+        val data = PluginData(p.internalName, p.url, true, file.absolutePath, p.version, wrapper.repositoryData.url, p.name)
+        record(data)
+        return loadPlugin(file, data)
+    }
+
+    /**
+     * Where this extension's file is on this device. The list of extensions is shared between devices by the Google
+     * Drive sync, so a path can be another device's (C:\… from Windows): then it's looked for in this device's own
+     * extensions folder. Null when it isn't on this device.
+     */
+    fun localFile(data: PluginData): File? {
+        File(data.filePath).takeIf { it.isFile }?.let { return it }
+        val repo = data.repositoryUrl ?: return null
+        return RepositoryManager.pluginPath(data.internalName, repo, "cs3").takeIf { it.isFile }
     }
 
     /** Installs a local .cs3 file (e.g. picked from Downloads), like the official app's local plugins. */
@@ -303,7 +318,7 @@ object PluginManager {
             for (w in available) {
                 val p = w.plugin
                 val local = have[p.internalName]
-                val missingFile = local != null && !File(local.filePath).exists()
+                val missingFile = local != null && localFile(local) == null
                 val wanted = local == null && includeNew && p.status != 0 &&
                     (p.tvTypes.orEmpty().none { it.equals("NSFW", true) } || ContentFilter.nsfwAllowed) &&
                     (langs.isEmpty() || p.language == null || p.language!!.lowercase() in langs)

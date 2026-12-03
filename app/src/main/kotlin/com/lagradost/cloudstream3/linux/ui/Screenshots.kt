@@ -97,6 +97,25 @@ object Screenshots {
         if (System.getenv("CS_SCREENSHOT_ONLY") == "art") {
             modeArt(window, prefix)
         }
+        // CS_SCREENSHOT_ONLY=desk: each main page and Settings section in the Android-like look, two themes.
+        if (System.getenv("CS_SCREENSHOT_ONLY") == "desk") {
+            val main = kotlinx.coroutines.Dispatchers.Main
+            for (preset in listOf(ThemePreset.GOAT_GOLD, ThemePreset.ROSE_GLASS)) {
+                val t = preset.name.lowercase()
+                kotlinx.coroutines.withContext(main) { Theme.apply(preset) }
+                for (tab in listOf(Tab.HOME, Tab.LIVE, Tab.LIBRARY, Tab.EXTENSIONS)) {
+                    kotlinx.coroutines.withContext(main) { window.show(tab) }
+                    delay(2500)
+                    kotlinx.coroutines.withContext(main) { capture(window, "$prefix-$t-${tab.name.lowercase()}.png") }
+                }
+                for (c in listOf("storage", "updates", "appearance", "playback")) {
+                    kotlinx.coroutines.withContext(main) { window.openSettings(c) }
+                    delay(1200)
+                    kotlinx.coroutines.withContext(main) { capture(window, "$prefix-$t-settings-$c.png") }
+                }
+            }
+            System.exit(0)
+        }
         if (System.getenv("CS_SCREENSHOT_ONLY") == "settings7") {
             modeSettings7(window, prefix)
         }

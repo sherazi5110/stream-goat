@@ -133,7 +133,7 @@ class AppWindow(val stage: Stage) : StackPane() {
     private val wallpaper = StackPane().apply { isMouseTransparent = true }
     private val content = StackPane()
     private val topBar = TopBar(this)
-    private val main = StackPane(content, topBar).apply { minWidth = 0.0 }
+    private val main = StackPane(content, topBar).apply { minWidth = 0.0; minHeight = 0.0 }
     private val layout = BorderPane(main)
     private val overlay = StackPane().apply { isPickOnBounds = false }
     private val playerLayer = StackPane().apply { isPickOnBounds = false }
@@ -264,7 +264,7 @@ class AppWindow(val stage: Stage) : StackPane() {
             (if (node !== pages[currentTab]) " → ${node.javaClass.simpleName.removeSuffix("Page")}" else "")
         com.lagradost.cloudstream3.linux.Glitch.step("Opened ${com.lagradost.cloudstream3.linux.Glitch.screen}")
         val fullBleed = node is HomePage || node is LiveTvPage
-        content.padding = if (fullBleed) Insets.EMPTY else Insets(TopBar.HEIGHT, 0.0, 0.0, 0.0)
+        content.padding = if (fullBleed) Insets.EMPTY else Insets(TopBar.BAR + 4, 0.0, 0.0, 0.0)
         topBar.setSolid(!fullBleed)
         topBar.pageChanged(node, currentTab)
     }
