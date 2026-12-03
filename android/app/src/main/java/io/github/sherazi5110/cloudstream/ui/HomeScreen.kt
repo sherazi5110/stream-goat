@@ -314,6 +314,11 @@ internal fun WideHome(state: HomeState) {
         }
     }
     val current = featured.getOrNull(pager.currentPage.coerceIn(0, (featured.size - 1).coerceAtLeast(0)))
+    // TV: the poster the remote is on, after a short pause (moving quickly along a row doesn't load each one). Its
+    // artwork, title and plot show at the top while the rows are browsed.
+    var browsing by remember { mutableStateOf<SearchResponse?>(null) }
+    var shown by remember { mutableStateOf<SearchResponse?>(null) }
+    LaunchedEffect(browsing) { if (browsing == null) shown = null else { delay(450); shown = browsing } }
     // The top bar steps aside while the rows scroll up under it.
     val scrolled by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 } }
     LaunchedEffect(scrolled) { TopNavState.hiddenOnHome = scrolled }
@@ -321,24 +326,45 @@ internal fun WideHome(state: HomeState) {
     val scope = rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val heroHeight = (maxHeight * 0.7f).coerceIn(360.dp, 680.dp)
-        Backdrop(current, Modifier.fillMaxWidth().height(maxHeight * 0.92f), dim = scrolled)
-        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides if (isTv) CenterScroll else MinimalScroll) {
+        val browsingInfo = isTv && shown != null && scrolled
+        Backdrop(if (browsingInfo) shown else current, Modifier.fillMaxWidth().height(maxHeight * 0.92f), dim = scrolled && !browsingInfo)
+        androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides if (isTv) LowerScroll else MinimalScroll) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 32.dp + LocalBottomInset.current)) {
             item(key = "banner") {
                 Box(Modifier.onFocusChanged { f ->
                     holding = f.hasFocus
+                    if (f.hasFocus) browsing = null
                     if (f.hasFocus && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)) scope.launch { list.animateScrollToItem(0) }
                 }) { HeroInfo(state, featured, pager, heroHeight) }
             }
-            if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp) }
-            uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section -> CatalogRow(section, 140.dp) }
+            if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp, onFocus = { browsing = null }) }
+            uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
+                CatalogRow(section, 140.dp, onFocus = if (isTv) { item -> browsing = item } else null)
+            }
             if (state.loading && state.sections.isEmpty()) item { Spinner(Modifier.fillMaxWidth().height(200.dp)) }
             if (state.offline && state.sections.isEmpty()) item { OfflineState(Modifier.fillMaxWidth()) { state.catalogVersion++ } }
             if (nothingCame(state)) item { NothingCame(state) }
         }
         }
+        if (browsingInfo) shown?.let { FocusInfo(it, Modifier.align(Alignment.TopStart).fillMaxWidth(0.62f).height(maxHeight * 0.42f)) }
     }
     if (state.editing) HomeEditor(state) { state.editing = false }
+}
+
+/** TV, browsing the rows: the selected poster's title, facts and plot, over its artwork at the top. */
+@Composable
+private fun FocusInfo(item: SearchResponse, modifier: Modifier) {
+    val details = rememberDetails(item.apiName, item.url)
+    val info = rememberMetadata(details)
+    Column(modifier.padding(start = 48.dp, top = 28.dp, end = 24.dp), verticalArrangement = Arrangement.Bottom) {
+        Text(item.apiName.uppercase(), style = MaterialTheme.typography.labelMedium, color = Palette.accent)
+        Text(item.name, style = MaterialTheme.typography.displayMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 6.dp))
+        MetaLine(item, details)
+        (details?.plot?.takeIf { it.isNotBlank() } ?: info?.overview)?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge, color = Palette.text.copy(alpha = 0.8f), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 8.dp))
+        }
+    }
 }
 
 /**

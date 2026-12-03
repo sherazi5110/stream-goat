@@ -156,6 +156,18 @@ internal val RevealScroll = object : androidx.compose.foundation.gestures.BringI
  * Pages of rows on TV, as in the official app (MainActivity.centerView): the selected row is brought to the middle
  * of the screen, so the rows above and below show and nothing sits under the top bar.
  */
+/**
+ * Home on TV while browsing rows: the selected row settles in the lower half, under the selected title's synopsis
+ * at the top (it used to sit in the middle, under it).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+internal val LowerScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
+        size >= containerSize * 0.55f -> offset
+        else -> offset - containerSize * 0.44f
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 internal val CenterScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
@@ -323,12 +335,15 @@ fun PosterCard(
     if (io.github.sherazi5110.cloudstream.Hidden.isHidden(item.url)) return
     var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var selected by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var about by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (about) AboutTitle(item) { about = false }
     Column(modifier.width(width)) {
         Box(
             Modifier.fillMaxWidth().aspectRatio(2f / 3f).onFocusChanged { selected = it.hasFocus }
                 .card(RoundedCornerShape(14.dp), focusScale = 1.08f, onFocus = onFocus, onLongClick = onLongClick ?: { menu = true }, selectFirst = true, onClick = onClick)
         ) {
             androidx.compose.material3.DropdownMenu(menu, { menu = false }, Modifier.freshOkOnly()) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("About this title") }, onClick = { menu = false; about = true })
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Hide this title") }, onClick = {
                     menu = false
                     io.github.sherazi5110.cloudstream.Hidden.hide(item)
@@ -638,4 +653,21 @@ inline fun <T> androidx.compose.foundation.lazy.grid.LazyGridScope.uniqueItems(
 ) {
     val keys = uniqueKeys(items, key)
     items(items.size, key = { keys[it] }) { content(items[it]) }
+}
+
+/** A title's synopsis without opening it (hold a poster → About this title): facts, plot, Play and More info. */
+@Composable
+fun AboutTitle(item: SearchResponse, onClose: () -> Unit) {
+    val details = rememberDetails(item.apiName, item.url)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    SimpleDialog(item.name, onClose, extra = {
+        PillButton("More info", null, primary = false, compact = true) { onClose(); openTitle(item) }
+        Spacer(Modifier.width(8.dp))
+        PillButton("Play", Icons.Filled.PlayArrow, compact = true) { onClose(); Playback.playFrom(scope, item) }
+    }) {
+        MetaLine(item, details)
+        details?.tags?.takeIf { it.isNotEmpty() }?.let { Text(it.take(4).joinToString(", "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
+        Text(details?.plot?.takeIf { it.isNotBlank() } ?: if (details == null) "Loading…" else "No description.", style = MaterialTheme.typography.bodyLarge,
+            color = Palette.text.copy(alpha = 0.85f), modifier = Modifier.padding(top = 10.dp))
+    }
 }
