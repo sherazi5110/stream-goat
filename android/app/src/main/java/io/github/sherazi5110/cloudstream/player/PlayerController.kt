@@ -114,6 +114,8 @@ class PlayerController(
     var playing by mutableStateOf(false)
     /** The playing video's real size, e.g. "3840×2160" (null until it's known). */
     var measured by mutableStateOf<String?>(null)
+    /** The video is taller than wide (a phone-filmed clip, a short): the "As the video" rotation turns to portrait. */
+    var videoTall by mutableStateOf<Boolean?>(null)
     /** Set after the hardware decoder stalled on this title: decode in software from then on. */
     private var softwareDecode = false
     var buffering by mutableStateOf(true)
@@ -219,6 +221,7 @@ class PlayerController(
                 // The real picture size (extensions sometimes label a 4K file as 1080p): shown in the player and
                 // remembered for the source list. With several qualities, Auto starts low: the playlist's best counts.
                 measured = if (width > 0 && height > 0) "$width×$height" else null
+                if (width > 0 && height > 0) videoTall = height > width
                 val best = variants.mapNotNull { it.height }.maxOrNull()
                 current?.let { l ->
                     if (best != null) io.github.sherazi5110.cloudstream.MeasuredQuality.remember(l.url, best * 16 / 9, best)
@@ -632,10 +635,27 @@ class PlayerController(
         }?.let { setAudio(it.id) }
         val subs = Settings.subtitleLanguage.split(',').map { it.trim() }.filter { it.isNotBlank() }
         if (subs.isEmpty() || selectedSubtitle != null) return
-        val embedded = spuTracks().filter { it.id != -1 }.firstOrNull { t -> subs.any { w -> t.name.contains(w, ignoreCase = true) } }
-        if (embedded != null) { setSpu(embedded.id); return }
-        subtitles.firstOrNull { s -> subs.any { w -> io.github.sherazi5110.cloudstream.OnlineSubtitles.matches(s.lang, w) } }?.let { addSubtitle(it) }
+        val OS = io.github.sherazi5110.cloudstream.OnlineSubtitles
+        // Your languages in order: the first one found wins (in the video, else the source's files), then the next.
+        val embeddedTracks = spuTracks().filter { it.id != -1 }
+        for (w in subs) {
+            val name = OS.languageName(w)
+            embeddedTracks.firstOrNull { t -> t.name.contains(w, ignoreCase = true) && w.length > 2 || t.name.contains(name, ignoreCase = true) }
+                ?.let { setSpu(it.id); return }
+            subtitles.firstOrNull { OS.matches(it.lang, w) }?.let { addSubtitle(it); return }
+        }
+        // None of them here: OpenSubtitles (once per playback), again in your order.
+        if (onlineTried || isLive || !Settings.subtitleOnline) return
+        onlineTried = true
+        scope.launch {
+            val found = runCatching { OS.search(OS.query(response, playable.season, playable.episode)) }.getOrNull().orEmpty()
+            if (selectedSubtitle != null) return@launch
+            subs.firstNotNullOfOrNull { w -> found.firstOrNull { OS.matches(it.language, w) } }?.let { addOnlineSubtitle(it) }
+        }
     }
+
+    /** OpenSubtitles was asked already for this playback (auto-load). */
+    private var onlineTried = false
 
     /** A subtitle file downloaded from the internet (OpenSubtitles) or translated. */
     /** Downloads an OpenSubtitles result and shows it (lives as long as the player, not the menu it was picked in). */

@@ -87,10 +87,18 @@ object OnlineSubtitles {
     private fun normalize(s: String) = Normalizer.normalize(s, Normalizer.Form.NFD)
         .replace(Regex("\\p{M}"), "").lowercase().replace(Regex("[^a-z0-9]+"), " ").trim()
 
+    /** OpenSubtitles' older three-letter codes where they differ from Java's ("scc" Serbian, "mac" Macedonian…). */
+    private val BIBLIOGRAPHIC = mapOf("sr" to "scc", "mk" to "mac", "sq" to "alb", "hy" to "arm", "eu" to "baq", "my" to "bur",
+        "zh" to "chi", "cs" to "cze", "nl" to "dut", "fr" to "fre", "ka" to "geo", "de" to "ger", "el" to "gre", "is" to "ice",
+        "ms" to "may", "fa" to "per", "ro" to "rum", "sk" to "slo", "cy" to "wel", "hr" to "hrv", "bs" to "bos")
+
     /** OpenSubtitles uses ISO 639-2 codes ("eng", "pob" for Brazilian Portuguese). */
     fun languageName(code: String): String = when (code.lowercase()) {
         "pob", "pt-br" -> "Portuguese (Brazil)"
-        "scc" -> "Serbian"
+        "scc", "srp" -> "Serbian"
+        "mac", "mkd" -> "Macedonian"
+        "hrv" -> "Croatian"
+        "bos" -> "Bosnian"
         "chi", "zho" -> "Chinese"
         "ze" -> "Chinese (bilingual)"
         else -> Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).takeIf { it.isNotBlank() && it != code }
@@ -105,7 +113,7 @@ object OnlineSubtitles {
         val c = code.trim().lowercase()
         return wanted.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.any { w ->
             val iso3 = runCatching { Locale(w).isO3Language }.getOrNull()
-            c == w || c == iso3 || languageName(c).lowercase() == w
+            c == w || c == iso3 || c == BIBLIOGRAPHIC[w] || languageName(c).lowercase() == w || languageName(c).lowercase() == languageName(w).lowercase()
         }
     }
 }

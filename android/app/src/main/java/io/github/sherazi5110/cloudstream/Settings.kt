@@ -73,6 +73,11 @@ object Settings {
         get() = string("subtitle_language", "")
         set(v) = put("subtitle_language", v)
 
+    /** Subtitles in your languages from OpenSubtitles when the source has none (auto-load). */
+    var subtitleOnline: Boolean
+        get() = string("subtitle_online", "true").toBoolean()
+        set(v) = put("subtitle_online", v)
+
     /** Start the best source automatically once sources have been found. */
     var autoPlay: Boolean
         get() = string("auto_play", "true").toBoolean()
@@ -204,7 +209,7 @@ object Settings {
 
     /** The player's rotation on phones and tablets: LANDSCAPE (either way round), PORTRAIT or AUTO (as the device is held). */
     var playerOrientation: String
-        get() = string("player_orientation", "LANDSCAPE")
+        get() = string("player_orientation", "VIDEO")
         set(v) = put("player_orientation", v)
 
     /** Lower-resolution posters and pictures (null = automatic: on for old or low-memory devices). */

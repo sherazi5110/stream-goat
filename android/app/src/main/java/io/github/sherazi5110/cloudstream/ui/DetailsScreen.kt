@@ -139,7 +139,13 @@ private fun Details(api: MainAPI, r: LoadResponse) {
     }
     // Kept when you play an episode and come back (the player replaces this page meanwhile).
     var season by androidx.compose.runtime.saveable.rememberSaveable(r.url) { mutableStateOf(target?.season ?: seasons.keys.firstOrNull()) }
-    val episodes = seasons[season].orEmpty()
+    val seasonEpisodes = seasons[season].orEmpty()
+    // A long season (One Piece: 1000+ episodes) in ranges of 50, opening on the one with the episode to play next.
+    val ranges = remember(seasonEpisodes) { if (seasonEpisodes.size > EPISODE_RANGE) seasonEpisodes.chunked(EPISODE_RANGE) else emptyList() }
+    var range by androidx.compose.runtime.saveable.rememberSaveable(r.url, season, dub) {
+        mutableStateOf(ranges.indexOfFirst { part -> part.any { it.data == target?.data } }.coerceAtLeast(0))
+    }
+    val episodes = if (ranges.isEmpty()) seasonEpisodes else ranges[range.coerceIn(0, ranges.lastIndex)]
     val bookmarked = remember(libraryVersion, r) { Library.isBookmarked(api.name, r.url) }
     val allWatched = remember(libraryVersion, r) { playables.isNotEmpty() && playables.all { Library.isWatched(api.name, it.data) } }
     val playFocus = remember { FocusRequester() }
@@ -279,6 +285,10 @@ private fun Details(api: MainAPI, r: LoadResponse) {
                         if (keys.size > 1 || keys.firstOrNull() != null) Chips(
                             keys.map { k -> (k?.let { "Season $it" } ?: "Episodes") to seasons[k]!!.size }, keys.indexOf(season), edge,
                         ) { season = keys[it] }
+                        if (ranges.isNotEmpty()) Chips(
+                            ranges.map { part -> "${part.first().episode ?: ""}–${part.last().episode ?: ""}".let { l -> if (l == "–") "${ranges.indexOf(part) * EPISODE_RANGE + 1}–${ranges.indexOf(part) * EPISODE_RANGE + part.size}" else l } to null },
+                            range.coerceIn(0, ranges.lastIndex), edge,
+                        ) { range = it }
                     }
                     if (wide) {
                         uniqueItems(episodes.chunked(columns), key = { row -> "eps|${row.first().dub}|${row.first().data}" }) { row ->
@@ -402,6 +412,9 @@ private fun Chips(labels: List<Pair<String, Int?>>, selected: Int, edge: android
         }
     }
 }
+
+/** Episodes per range chip in a long season. */
+private const val EPISODE_RANGE = 50
 
 private fun Playable.code(): String = listOfNotNull(season?.let { "S$it" }, episode?.let { "EPISODE $it" }).joinToString(" · ")
 

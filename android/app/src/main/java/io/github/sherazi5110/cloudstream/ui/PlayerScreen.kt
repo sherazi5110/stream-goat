@@ -156,7 +156,7 @@ fun PlayerScreen(screen: Screen.Player) {
 
     // Choosing a source keeps the phone as it's held; it turns to landscape once a video plays.
     val turn = !isTv && (c.started || sheet != Sheet.SOURCES)
-    LaunchedEffect(turn) { if (turn) activity?.requestedOrientation = orientationOf(Settings.playerOrientation) }
+    LaunchedEffect(turn, c.videoTall) { if (turn) activity?.requestedOrientation = orientationOf(Settings.playerOrientation, c.videoTall) }
     // Full screen, landscape on phones, screen kept on.
     DisposableEffect(Unit) {
         val window = activity?.window
@@ -523,12 +523,12 @@ private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (
             }
             if (!isTv) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
-                // Rotation: landscape (either way), portrait (vertical videos, shorts) or as the device is held; remembered.
+                // Rotation: as the video (portrait for tall videos), landscape, portrait or as the device is held; remembered.
                 RoundIcon(Icons.Filled.ScreenRotation, "Rotate") {
-                    val next = when (Settings.playerOrientation) { "LANDSCAPE" -> "PORTRAIT"; "PORTRAIT" -> "AUTO"; else -> "LANDSCAPE" }
+                    val next = when (Settings.playerOrientation) { "VIDEO" -> "LANDSCAPE"; "LANDSCAPE" -> "PORTRAIT"; "PORTRAIT" -> "AUTO"; else -> "VIDEO" }
                     Settings.playerOrientation = next
-                    ctx.findActivity()?.requestedOrientation = orientationOf(next)
-                    io.github.sherazi5110.cloudstream.App.toast(when (next) { "PORTRAIT" -> "Portrait"; "AUTO" -> "Rotates with the device"; else -> "Landscape" })
+                    ctx.findActivity()?.requestedOrientation = orientationOf(next, c.videoTall)
+                    io.github.sherazi5110.cloudstream.App.toast(when (next) { "VIDEO" -> "Turns to match the video"; "PORTRAIT" -> "Portrait"; "AUTO" -> "Rotates with the device"; else -> "Landscape" })
                     poke()
                 }
                 // Picture in picture: the video keeps playing in a small window over other apps.
@@ -770,8 +770,10 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
 }
 
 /** Settings.playerOrientation → the activity's requested orientation. */
-internal fun orientationOf(setting: String) = when (setting) {
+internal fun orientationOf(setting: String, videoTall: Boolean? = null) = when (setting) {
     "PORTRAIT" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+    // As the video: a tall video (filmed on a phone) in portrait, everything else in landscape.
+    "VIDEO" -> if (videoTall == true) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     "AUTO" -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 }

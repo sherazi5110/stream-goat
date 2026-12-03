@@ -369,7 +369,12 @@ private fun PlayerSection() {
     LanguageChips(subs) { subs = it; Settings.subtitleLanguage = it }
     OutlinedTextField(subs, { subs = it; Settings.subtitleLanguage = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
         label = { Text("Or type codes, in order, e.g. en or ar,en") })
-    Hint("Turned on by themselves when the source has them. Online subtitles (OpenSubtitles, no account) are in the player's Subtitles menu.")
+    Hint("In your order: the first language found is turned on (in the video, else the source's subtitles), otherwise the next one. " +
+        "Online subtitles (OpenSubtitles, no account) are also in the player's Subtitles menu.")
+    var online by remember { mutableStateOf(Settings.subtitleOnline) }
+    SwitchRow("Find them online when the source has none", "Searches OpenSubtitles for your languages, in the same order.", online) {
+        online = it; Settings.subtitleOnline = it
+    }
     Heading("Sound")
     var level by remember { mutableStateOf(Settings.levelAudio) }
     SwitchRow("Even out loud and quiet sounds", "Quieter music and explosions, clearer voices: good on TVs and at night. Also in the player's Audio menu.", level) {
@@ -379,7 +384,7 @@ private fun PlayerSection() {
     var rotation by remember { mutableStateOf(Settings.playerOrientation) }
     if (!isTv) {
         Text("Rotation", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 4.dp))
-        ChoiceChips(listOf("LANDSCAPE", "PORTRAIT", "AUTO"), { mapOf("LANDSCAPE" to "Landscape", "PORTRAIT" to "Portrait", "AUTO" to "As the device is held")[it]!! }, { it == rotation }) {
+        ChoiceChips(listOf("VIDEO", "LANDSCAPE", "PORTRAIT", "AUTO"), { mapOf("VIDEO" to "As the video", "LANDSCAPE" to "Landscape", "PORTRAIT" to "Portrait", "AUTO" to "As the device is held")[it]!! }, { it == rotation }) {
             rotation = it; Settings.playerOrientation = it
         }
     }
@@ -659,13 +664,18 @@ private fun TorrentSettings() {
 /** Common languages as chips that add or remove their code in a "hi,en" setting (order kept). */
 @Composable
 private fun LanguageChips(value: String, onChange: (String) -> Unit) {
-    val codes = listOf("en", "hi", "ur", "ta", "te", "ml", "bn", "pa", "ja", "ko", "zh", "es", "fr", "de", "ar", "tr", "pt", "ru", "id")
     val chosen = value.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }
+    // The chosen ones first, in your order (numbered), then the rest.
+    val all = listOf("en", "hi", "ur", "ar", "es", "fr", "de", "it", "pt", "tr", "ru", "hr", "sr", "bs", "mk", "sl", "sq", "pl", "cs",
+        "sk", "hu", "ro", "bg", "el", "nl", "sv", "no", "da", "fi", "uk", "fa", "he", "ta", "te", "ml", "bn", "pa", "ja", "ko", "zh",
+        "id", "ms", "vi", "th")
+    val codes = chosen.filter { it in all } + all.filterNot { it in chosen }
     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
         items(codes.size) { i ->
             val code = codes[i]
             val on = code in chosen || io.github.sherazi5110.cloudstream.Engine.languageName(code).lowercase() in chosen
-            Text(io.github.sherazi5110.cloudstream.Engine.languageName(code), style = MaterialTheme.typography.labelLarge, modifier = Modifier
+            val rank = chosen.indexOf(code).takeIf { it >= 0 }?.let { "${it + 1}. " } ?: ""
+            Text(rank + io.github.sherazi5110.cloudstream.Engine.languageName(code), style = MaterialTheme.typography.labelLarge, modifier = Modifier
                 .card(RoundedCornerShape(50)) { onChange((if (on) chosen.filterNot { it == code } else chosen + code).joinToString(",")) }
                 .background(if (on) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
                 .padding(horizontal = 14.dp, vertical = 8.dp))
