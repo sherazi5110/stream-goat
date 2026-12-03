@@ -376,15 +376,19 @@ private fun Backdrop(item: SearchResponse?, modifier: Modifier, dim: Boolean) {
 private fun HeroInfo(state: HomeState, featured: List<SearchResponse>, pager: androidx.compose.foundation.pager.PagerState, height: androidx.compose.ui.unit.Dp) {
     val rowName = state.sections.firstOrNull()?.list?.name
     Box(Modifier.fillMaxWidth().height(height)) {
-        Row(Modifier.statusBarsPadding().padding(start = 48.dp, top = TopNavHeight - 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            SourcePicker(state)
-            EditCatalogsButton(state)
+        // Drawn after the pager (below), so they're on top of it: the pager covered them and took their taps.
+        val pickers: @Composable () -> Unit = {
+            Row(Modifier.statusBarsPadding().padding(start = 48.dp, top = TopNavHeight - 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SourcePicker(state)
+                EditCatalogsButton(state)
+            }
         }
-        if (featured.isEmpty()) return@Box
+        if (featured.isEmpty()) { pickers(); return@Box }
         // A pager with no picture of its own: swiping (tablets) changes the title; the backdrop follows it.
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
             Box(Modifier.fillMaxSize()) { TitleInfo(featured[page], page, rowName, Modifier.align(Alignment.BottomStart), compact = height < 460.dp) }
         }
+        pickers()
         if (featured.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 30.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             repeat(featured.size) { i ->
                 val selected = pager.currentPage == i

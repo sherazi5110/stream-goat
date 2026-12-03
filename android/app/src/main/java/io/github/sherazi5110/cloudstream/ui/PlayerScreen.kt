@@ -217,6 +217,7 @@ fun PlayerScreen(screen: Screen.Player) {
         when {
             liveMenu -> liveMenu = false
             liveList -> liveList = false
+            sheet == Sheet.SOURCES && !c.started && c.current == null -> Nav.back()
             sheet != null -> sheet = null
             countdownLeft > 0 -> countdownCancelled = true
             isTv && controls && c.started -> controls = false
@@ -365,7 +366,8 @@ fun PlayerScreen(screen: Screen.Player) {
         }
 
         sheet?.let { s ->
-            if (s == Sheet.SOURCES) SourcesPanel(c) { sheet = null }
+            // Closed without picking (nothing playing or starting): back to the title page, not the loading screen.
+            if (s == Sheet.SOURCES) SourcesPanel(c) { if (!c.started && c.current == null) Nav.back() else sheet = null }
             else if (s == Sheet.SUB_STYLE) SubtitleStylePanel(c) { sheet = null }
             else if (s == Sheet.SUB_SYNC || s == Sheet.AUDIO_SYNC) SyncPanel(c, audio = s == Sheet.AUDIO_SYNC) { sheet = null }
             else SheetPanel(s, c, Modifier.align(Alignment.CenterEnd), onOpen = { sheet = it }) { sheet = null }

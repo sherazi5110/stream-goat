@@ -20,4 +20,10 @@ class MusicChartsTest {
         assertEquals(listOf("Pasoori"), t.map { it.title })
         assertEquals("ytsearch:Pasoori Ali Sethi", t[0].url)
     }
+
+    @Test fun `a language's playlist must say the language`() {
+        val lists = listOf(org.json.JSONObject("""{"title":"Top Latino","nb_tracks":100}"""), org.json.JSONObject("""{"title":"Top Urdu Songs","nb_tracks":40}"""))
+        assertEquals("Top Urdu Songs", MusicCharts.pickPlaylist(lists, "Urdu")?.optString("title"))
+        assertEquals(null, MusicCharts.pickPlaylist(lists.take(1), "Urdu"))
+    }
 }

@@ -239,8 +239,9 @@ private fun LivePill(text: String, modifier: Modifier = Modifier, small: Boolean
 @Composable
 private fun Crest(side: Sports.Side, size: androidx.compose.ui.unit.Dp) {
     Box(Modifier.size(size).background(Color.White, CircleShape).padding(size * 0.14f), contentAlignment = Alignment.Center) {
+        // The short name under the crest: it shows when there's no crest or it doesn't load.
+        Text(side.short.ifBlank { side.name }.take(3).uppercase(), fontWeight = FontWeight.Black, color = Color(0xFF1A1A1A), fontSize = (size.value * 0.26f).sp)
         if (side.logo != null) NetImage(side.logo, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, placeholder = false)
-        else Text(side.short.take(3), fontWeight = FontWeight.Black, color = Color(0xFF1A1A1A), fontSize = (size.value * 0.26f).sp)
     }
 }
 

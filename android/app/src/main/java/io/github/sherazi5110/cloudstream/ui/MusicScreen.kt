@@ -513,7 +513,7 @@ private fun SongMenu(t: Music.Track) {
     Box(Modifier.fillMaxSize().freshOkOnly().background(Color.Black.copy(alpha = 0.55f))
         .pointerInput(Unit) { detectTapGestures { close() } },
         contentAlignment = Alignment.BottomCenter) {
-        Column(trap.widthIn(max = 900.dp).fillMaxWidth().background(Color(0xFF212121), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+        Column(trap.widthIn(max = 900.dp).fillMaxWidth().background(Palette.panel, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
             .pointerInput(Unit) { detectTapGestures { } }
             .padding(bottom = 12.dp + LocalBottomInset.current)) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -604,7 +604,7 @@ private fun NewPlaylistDialog() {
 private fun FullPlayer() {
     val t = Music.current ?: return
     val wide = isWide
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B2420), Color(0xFF121212)))).statusBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.surface, Palette.accent, 0.28f), Palette.background))).statusBarsPadding()) {
         if (wide) Row(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).padding(24.dp)) { PlayerMain(t, Modifier.weight(1f)) }
             UpNext(Modifier.weight(1f).fillMaxHeight().padding(top = 12.dp, end = 16.dp))
@@ -620,7 +620,7 @@ private fun FullPlayer() {
 private fun DockedPlayer(modifier: Modifier) {
     val t = Music.current ?: return
     Column(modifier.fillMaxHeight().statusBarsPadding().padding(top = 12.dp, end = 16.dp, bottom = 12.dp + LocalBottomInset.current)
-        .clip(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(Color(0xFF2B2420), Color(0xFF141214)))).padding(18.dp)) {
+        .clip(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.surface, Palette.accent, 0.22f), Palette.surface))).padding(18.dp)) {
         PlayerMain(t, Modifier.weight(0.85f), docked = true)
         UpNext(Modifier.weight(1f).fillMaxWidth())
     }
@@ -670,9 +670,9 @@ private fun PlayerMain(t: Music.Track, artModifier: Modifier, docked: Boolean = 
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         IconAction(Icons.Filled.Shuffle, "Shuffle", tint = if (Music.shuffle) Palette.accent else Color.White) { Music.shuffle = !Music.shuffle }
         IconAction(Icons.Filled.SkipPrevious, "Previous") { Music.previous() }
-        Box(Modifier.size(72.dp).focusRequester(playPause).card(CircleShape) { Music.toggle() }.background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
-            if (Music.loading) CircularProgressIndicator(Modifier.size(32.dp), color = Color.Black)
-            else Icon(if (Music.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play/pause", tint = Color.Black, modifier = Modifier.size(40.dp))
+        Box(Modifier.size(72.dp).focusRequester(playPause).card(CircleShape) { Music.toggle() }.background(Palette.accentBrush, CircleShape), contentAlignment = Alignment.Center) {
+            if (Music.loading) CircularProgressIndicator(Modifier.size(32.dp), color = Palette.onAccent)
+            else Icon(if (Music.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play/pause", tint = Palette.onAccent, modifier = Modifier.size(40.dp))
         }
         IconAction(Icons.Filled.SkipNext, "Next") { Music.next() }
         IconAction(if (Music.repeat == 2) Icons.Filled.RepeatOne else Icons.Filled.Repeat, "Repeat",
@@ -714,7 +714,7 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
     // Music lives in its own section: its player shows only there (and it stops when you leave, see AppRoot).
     // Tablet and TV have the docked player instead; phones get this bar.
     if (Nav.tab != Tab.MUSIC || MusicUi.playerOpen || isWide) return
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF212121))) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Palette.surface)) {
         // The buttons sit beside the song (→ from it), not inside the bar's selectable area.
         ActionRow(onClick = { Nav.tab = Tab.MUSIC; MusicUi.playerOpen = true }, modifier = Modifier.fillMaxWidth().padding(4.dp),
             shape = RoundedCornerShape(12.dp), padding = PaddingValues(4.dp), focusScale = 1.01f,

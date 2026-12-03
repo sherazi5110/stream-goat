@@ -48,7 +48,8 @@ object MusicCharts {
     private fun countryName(cc: String) = java.util.Locale("", cc.uppercase()).getDisplayCountry(java.util.Locale.ENGLISH).ifBlank { cc.uppercase() }
 
     private suspend fun cached(key: String, force: Boolean): List<Music.Track> {
-        val f = File(dir, key.replace(Regex("[^a-zA-Z0-9]+"), "_") + ".tsv")
+        // "-2": charts saved by 12.0.0's first test build (a Spanish "Top Urdu") are fetched again.
+        val f = File(dir, key.replace(Regex("[^a-zA-Z0-9]+"), "_") + "-2.tsv")
         if (!force && f.isFile && System.currentTimeMillis() - f.lastModified() < 24 * 3600_000L) return readTsv(f.readText())
         val fresh = runCatching { fetch(key) }.getOrDefault(emptyList())
         if (fresh.isNotEmpty()) { runCatching { f.writeText(toTsv(fresh)) }; return fresh }
@@ -58,8 +59,11 @@ object MusicCharts {
     private suspend fun fetch(key: String): List<Music.Track> = when {
         key.startsWith("country:") -> apple(key.removePrefix("country:"))
         key.startsWith("lang:") -> {
+            // A playlist that's really in the language ("Top Urdu" once gave a Spanish one): Deezer's only when its
+            // name says the language, else YouTube Music's top songs for it, else the chart of a country that speaks it.
             val lang = key.removePrefix("lang:")
-            runCatching { deezerPlaylist("top $lang") }.getOrNull()?.takeIf { it.size >= 10 }
+            runCatching { deezerPlaylist("top $lang", lang) }.getOrNull()?.takeIf { it.size >= 10 }
+                ?: runCatching { Music.search("top $lang songs") }.getOrNull()?.takeIf { it.size >= 8 }?.map { track(it.title, it.artist, it.thumbnail) }
                 ?: apple(languages[lang] ?: "us")
         }
         else -> deezer("https://api.deezer.com/chart/0/tracks?limit=50")
@@ -70,13 +74,16 @@ object MusicCharts {
 
     private suspend fun deezer(url: String): List<Music.Track> = parseDeezerTracks(app.get(url, timeout = 15).text)
 
-    private suspend fun deezerPlaylist(query: String): List<Music.Track> {
-        val found = JSONObject(app.get("https://api.deezer.com/search/playlist?q=" + java.net.URLEncoder.encode(query, "UTF-8") + "&limit=5", timeout = 15).text)
+    private suspend fun deezerPlaylist(query: String, language: String): List<Music.Track> {
+        val found = JSONObject(app.get("https://api.deezer.com/search/playlist?q=" + java.net.URLEncoder.encode(query, "UTF-8") + "&limit=10", timeout = 15).text)
         val lists = found.optJSONArray("data") ?: return emptyList()
-        val best = (0 until lists.length()).map { lists.getJSONObject(it) }.maxByOrNull { it.optInt("nb_tracks") * (if (it.optString("title").contains(query.removePrefix("top "), true)) 2 else 1) }
-            ?: return emptyList()
+        val best = pickPlaylist((0 until lists.length()).map { lists.getJSONObject(it) }, language) ?: return emptyList()
         return deezer("https://api.deezer.com/playlist/${best.getLong("id")}/tracks?limit=50")
     }
+
+    /** The biggest playlist whose name says [language]; none when no name does. */
+    internal fun pickPlaylist(lists: List<JSONObject>, language: String): JSONObject? =
+        lists.filter { it.optString("title").contains(language, ignoreCase = true) }.maxByOrNull { it.optInt("nb_tracks") }
 
     /** A chart song: found on YouTube by its name and artist when it's played. */
     internal fun track(title: String, artist: String, art: String?) =

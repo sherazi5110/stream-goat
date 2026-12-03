@@ -115,7 +115,8 @@ object Sports {
                 Side(
                     name = c.optString("displayName").ifBlank { c.optString("name") },
                     short = c.optString("abbreviation").ifBlank { c.optString("shortDisplayName") },
-                    logo = c.optString("logoDark").ifBlank { c.optString("logo") }.ifBlank { null },
+                    // The light-background logo: the crest sits on a white circle ("logoDark" is white, made for dark ones).
+                    logo = c.optString("logo").ifBlank { c.optString("logoDark") }.ifBlank { null },
                     score = c.optString("score").ifBlank { null },
                     winner = c.optBoolean("winner"),
                     sets = c.optJSONArray("linescores").objects().map { it.optString("displayValue") },
@@ -135,7 +136,8 @@ object Sports {
             group = group, league = league, title = title, state = state, status = status,
             start = parseTime(e.optString("date")), location = e.optString("location").ifBlank { null },
             link = e.optString("link").ifBlank { null }, sides = sides, notes = notes,
-            minute = if (state == "in") minuteOf(e.optJSONObject("fullStatus")?.optString("displayClock") ?: e.optString("clock")) else null,
+            // A minute only for football: cricket's and others' clocks aren't minutes played ("Live 0'").
+            minute = if (state == "in" && sport == "soccer") minuteOf(e.optJSONObject("fullStatus")?.optString("displayClock") ?: e.optString("clock")) else null,
             eventId = e.optString("id").ifBlank { null }, sportPath = sport,
             broadcast = e.optString("broadcast").ifBlank { null },
         )
