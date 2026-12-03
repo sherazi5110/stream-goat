@@ -30,6 +30,8 @@ sealed interface Screen {
     data class Catalog(val apiName: String, val sectionName: String, val title: String) : Screen
     /** A Settings section opened on its own (portrait). */
     data class SettingsPage(val section: String) : Screen
+    /** Discover: browse by genre (Movies or Series, sorted by the add-on's catalogs), and the extensions' sections. */
+    data object Discover : Screen
     data class Repository(val url: String, val name: String) : Screen
     /** Extensions → Add from phone: a QR code; links sent from a phone are added here. */
     data object AddFromPhone : Screen

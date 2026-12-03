@@ -165,6 +165,7 @@ private fun Content(top: Screen?, holder: androidx.compose.runtime.saveable.Save
         is Screen.ProviderTests -> ProviderTestsScreen()
         is Screen.AddFromPhone -> AddFromPhoneScreen()
         is Screen.SettingsPage -> holder.SaveableStateProvider("settings|${top.section}") { SettingsPageScreen(top) }
+        Screen.Discover -> holder.SaveableStateProvider("discover") { DiscoverScreen() }
         is Screen.Player, is Screen.WebPlayer -> Unit
     }
 }

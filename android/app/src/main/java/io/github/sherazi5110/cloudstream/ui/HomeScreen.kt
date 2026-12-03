@@ -51,6 +51,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
@@ -130,6 +131,8 @@ internal fun PhoneHome(state: HomeState) {
                 Text("From", style = MaterialTheme.typography.bodyMedium)
                 SourcePicker(state, plain = true)
                 Spacer(Modifier.weight(1f))
+                DiscoverButton()
+                Spacer(Modifier.width(8.dp))
                 EditCatalogsButton(state)
             }
         }
@@ -435,6 +438,7 @@ private fun HeroInfo(state: HomeState, featured: List<SearchResponse>, pager: an
             Row(Modifier.statusBarsPadding().padding(start = 48.dp, top = TopNavHeight - 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SourcePicker(state)
                 EditCatalogsButton(state)
+                DiscoverButton()
             }
         }
         if (featured.isEmpty()) { pickers(); return@Box }
@@ -506,6 +510,20 @@ private fun ViewAllTile(title: String, width: androidx.compose.ui.unit.Dp, onCli
         }
         Text(title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp, start = 2.dp))
+    }
+}
+
+/** Next to the extension picker: Discover (browse by genre). */
+@Composable
+private fun DiscoverButton() {
+    Row(
+        Modifier.card(RoundedCornerShape(50)) { Nav.open(Screen.Discover) }
+            .background(Palette.bar, RoundedCornerShape(50)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Explore, "Discover", tint = Color.White, modifier = Modifier.size(18.dp))
+        if (isWide) Text("Discover", style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
