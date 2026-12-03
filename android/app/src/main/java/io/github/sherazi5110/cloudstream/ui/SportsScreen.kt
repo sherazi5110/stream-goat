@@ -32,6 +32,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stadium
+import androidx.compose.material.icons.filled.LiveTv
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -94,7 +99,6 @@ private object SportsState {
     }
 }
 
-private val liveRed = Color(0xFFE53935)
 
 /** Sports: live scores for every sport (banner, live now, coming up, results) and sports news. */
 @Composable
@@ -116,43 +120,64 @@ fun SportsScreen() {
     val upcoming = all.filter { it.upcoming && it.start > now - 3 * 3600_000L }.sortedBy { it.start }
     val results = all.filter { it.finished }.sortedByDescending { it.start }
     val edge = if (isWide) 28.dp else 14.dp
-    val cardWidth = if (isWide) 300.dp else 262.dp
+    val cardWidth = if (isWide) 420.dp else 320.dp
+    val zone = java.time.ZoneId.systemDefault()
+    // The schedule's day (the week strip), today at first.
+    var day by remember { mutableStateOf(java.time.LocalDate.now(zone)) }
+    val dayMatches = all.filter { java.time.Instant.ofEpochMilli(it.start).atZone(zone).toLocalDate() == day }.sortedBy { it.start }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + LocalBottomInset.current)) {
         item(key = "top") {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 14.dp)) {
+            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 10.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = edge), verticalAlignment = Alignment.CenterVertically) {
-                    Text("Sports", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    Column(Modifier.weight(1f)) {
+                        Text("Let's get started", style = MaterialTheme.typography.bodyMedium)
+                        Text("CHOOSE THE GAME", fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = if (isWide) 34.sp else 28.sp,
+                            letterSpacing = (-0.5).sp)
+                    }
                     if (s.loading) Text("Updating…", style = MaterialTheme.typography.labelMedium, color = Palette.muted)
                     else PillButton("Refresh", Icons.Filled.Refresh, primary = false, compact = true) { scope.launch { s.refresh(); s.loadNews(force = true) } }
                 }
-                LazyRow(contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                LazyRow(contentPadding = PaddingValues(horizontal = edge, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     items(listOf("All") + Sports.groups) { g ->
-                        val on = g == s.filter
                         val count = if (g == "All") s.matches.count { it.live } else s.matches.count { it.live && it.group == g }
-                        Text(if (count > 0) "$g · $count live" else g,
-                            style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium,
-                            color = if (on) Color.Black else Color.White,
-                            modifier = Modifier.card(RoundedCornerShape(50), focusScale = 1.05f) { s.filter = g }
-                                .background(if (on) Color.White else Palette.card, RoundedCornerShape(50))
-                                .border(1.dp, if (on) Color.Transparent else Palette.outline, RoundedCornerShape(50))
-                                .padding(horizontal = 14.dp, vertical = 8.dp))
+                        SportCard(g, count, g == s.filter) { s.filter = g }
                     }
                 }
             }
         }
-        item(key = "banner") {
-            val featured = live.ifEmpty { upcoming.take(5) }.take(8)
+        item(key = "live") {
+            val featured = live.ifEmpty { upcoming.take(6) }.take(10)
             when {
-                featured.isNotEmpty() -> Banner(featured, Modifier.padding(horizontal = edge))
+                featured.isNotEmpty() -> Column {
+                    SectionTitle(if (live.isNotEmpty()) "Live now (${live.size})" else "Coming up", Modifier.padding(horizontal = edge, vertical = 4.dp))
+                    LazyRow(contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        items(featured, key = { it.id }) { m -> ScoreCard(m, Modifier.width(cardWidth)) { s.openMatch = m } }
+                    }
+                }
                 s.loading && s.matches.isEmpty() -> Spinner(Modifier.fillMaxWidth().height(220.dp))
                 s.failed -> EmptyState("Couldn't load scores", "Check the internet connection, then try again.", button = "Try again") { scope.launch { s.refresh() } }
                 else -> EmptyState("Nothing on right now", "No ${if (s.filter == "All") "" else s.filter + " "}matches today.")
             }
         }
-        if (live.isNotEmpty()) item(key = "live") { MatchRow("Live now", live, edge, cardWidth) }
-        if (upcoming.isNotEmpty()) item(key = "up") { MatchRow("Coming up", upcoming, edge, cardWidth) }
-        if (results.isNotEmpty()) item(key = "res") { MatchRow("Results", results, edge, cardWidth) }
+        item(key = "schedule") {
+            Column(Modifier.padding(horizontal = edge, vertical = 14.dp)) {
+                WeekStrip(day) { day = it }
+                if (dayMatches.isEmpty()) Text("No matches on this day.", color = Palette.muted, modifier = Modifier.padding(top = 14.dp))
+            }
+        }
+        // The day's matches, a list per league.
+        dayMatches.groupBy { it.league }.entries.take(40).forEach { (league, list) ->
+            item(key = "league|$league") { LeagueList(league, list, Modifier.padding(horizontal = edge, vertical = 6.dp)) }
+        }
+        if (results.isNotEmpty() && dayMatches.none { it.finished }) item(key = "res") {
+            Column(Modifier.padding(top = 18.dp)) {
+                SectionTitle("Results (${results.size})", Modifier.padding(horizontal = edge))
+                LazyRow(contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    items(results.take(40), key = { "r|" + it.id }) { m -> ScoreCard(m, Modifier.width(cardWidth)) { s.openMatch = m } }
+                }
+            }
+        }
         item(key = "newsTitle") {
             SectionTitle(if (s.filter == "All") "Sports news" else "${s.filter} news", Modifier.padding(start = edge, end = edge, top = 22.dp, bottom = 8.dp))
         }
@@ -167,152 +192,189 @@ fun SportsScreen() {
     s.reading?.let { (title, url) -> ReaderDialog(title, url) { s.reading = null } }
 }
 
-// ---------------------------------------------------------------- banner
+// ---------------------------------------------------------------- the game
 
-@Composable
-private fun Banner(list: List<Sports.Match>, modifier: Modifier) {
-    val pager = rememberPagerState { list.size }
-    // Slides by itself every 7 seconds.
-    LaunchedEffect(list.size) {
-        while (list.size > 1) { delay(7000); runCatching { pager.animateScrollToPage((pager.currentPage + 1) % list.size) } }
-    }
-    Column(modifier) {
-        HorizontalPager(pager, pageSpacing = 12.dp, modifier = Modifier.fillMaxWidth()) { i ->
-            val m = list.getOrNull(i) ?: return@HorizontalPager
-            BannerCard(m)
-        }
-        if (list.size > 1) Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.Center) {
-            repeat(list.size) { i ->
-                Box(Modifier.padding(3.dp).size(if (i == pager.currentPage) 18.dp else 6.dp, 6.dp).clip(CircleShape)
-                    .background(if (i == pager.currentPage) Color.White else Color.White.copy(alpha = 0.35f)))
-            }
-        }
-    }
-}
-
+/** Each sport's gradient (football the orange-red of the reference). */
 private fun sportColors(group: String): List<Color> = when (group) {
-    "Cricket" -> listOf(Color(0xFF0F3D2E), Color(0xFF1C5A43))
-    "Football" -> listOf(Color(0xFF1B2A57), Color(0xFF2C3E7A))
-    "Basketball" -> listOf(Color(0xFF4A2412), Color(0xFF7A3B17))
-    "American football" -> listOf(Color(0xFF2D1B47), Color(0xFF4A2C70))
-    "Tennis" -> listOf(Color(0xFF2F4A12), Color(0xFF4B6E1B))
-    "Ice hockey" -> listOf(Color(0xFF123A4A), Color(0xFF1D5A70))
-    "MMA" -> listOf(Color(0xFF4A1212), Color(0xFF6E1B1B))
-    "F1" -> listOf(Color(0xFF3A0D0D), Color(0xFF5A1515))
-    else -> listOf(Color(0xFF1E293B), Color(0xFF334155))
+    "Football" -> listOf(Color(0xFFFF7A1A), Color(0xFFE3261B))
+    "Cricket" -> listOf(Color(0xFF22C55E), Color(0xFF0F766E))
+    "Basketball" -> listOf(Color(0xFFF59E0B), Color(0xFFB45309))
+    "American football" -> listOf(Color(0xFF8B5CF6), Color(0xFF4C1D95))
+    "Tennis" -> listOf(Color(0xFFA3E635), Color(0xFF15803D))
+    "Ice hockey" -> listOf(Color(0xFF38BDF8), Color(0xFF1D4ED8))
+    "MMA" -> listOf(Color(0xFFEF4444), Color(0xFF7F1D1D))
+    "F1" -> listOf(Color(0xFFDC2626), Color(0xFF111111))
+    "Baseball" -> listOf(Color(0xFF3B82F6), Color(0xFF1E3A8A))
+    "Golf" -> listOf(Color(0xFF10B981), Color(0xFF065F46))
+    else -> listOf(Palette.accent, Palette.accent2)
 }
 
+private val sportEmoji = mapOf("All" to "🏟️", "Football" to "⚽", "Cricket" to "🏏", "Basketball" to "🏀", "American football" to "🏈", "Tennis" to "🎾",
+    "Ice hockey" to "🏒", "MMA" to "🥊", "Baseball" to "⚾", "F1" to "🏎️", "Golf" to "⛳")
+
+/** "Choose the game": a big gradient card per sport, with how many are live. */
 @Composable
-private fun BannerCard(m: Sports.Match) {
-    val wide = isWide
-    Column(
-        Modifier.fillMaxWidth().heightIn(min = if (wide) 250.dp else 210.dp)
-            .card(RoundedCornerShape(18.dp), focusScale = 1.02f) { SportsState.openMatch = m }
-            .background(Brush.linearGradient(sportColors(m.group)), RoundedCornerShape(18.dp))
-            .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(18.dp))
-            .padding(horizontal = if (wide) 28.dp else 16.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text("${m.league} · ${m.title}", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1,
-            overflow = TextOverflow.Ellipsis, modifier = Modifier.fillMaxWidth())
-        Spacer(Modifier.height(12.dp))
-        if (m.sides.size == 2) Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            BigSide(m.sides[0], Modifier.weight(1f))
-            CenterScore(m, Modifier.weight(if (wide) 1.4f else 1.2f))
-            BigSide(m.sides[1], Modifier.weight(1f))
-        } else Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            StatusLine(m)
+private fun SportCard(group: String, live: Int, selected: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(22.dp)
+    Box(Modifier.size(if (isWide) 190.dp else 150.dp, if (isWide) 112.dp else 92.dp).card(shape, focusScale = 1.06f, onClick = onClick)
+        .clip(shape).background(Brush.linearGradient(sportColors(group)), shape).grain()
+        .then(if (selected) Modifier.border(3.dp, Color.White, shape) else Modifier)) {
+        Text(sportEmoji[group] ?: "🏟️", fontSize = if (isWide) 44.sp else 36.sp, modifier = Modifier.align(Alignment.TopEnd).padding(10.dp))
+        if (live > 0) LivePill("$live live", Modifier.align(Alignment.TopStart).padding(10.dp), small = true)
+        Text(group.uppercase(), fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = if (isWide) 20.sp else 17.sp, color = Color.White,
+            lineHeight = 20.sp, maxLines = 2, modifier = Modifier.align(Alignment.BottomStart).padding(12.dp))
+    }
+}
+
+/** "((•)) Live 67'" */
+@Composable
+private fun LivePill(text: String, modifier: Modifier = Modifier, small: Boolean = false) {
+    Row(modifier.background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(50)).border(1.dp, Color.White.copy(alpha = 0.35f), RoundedCornerShape(50))
+        .padding(horizontal = if (small) 8.dp else 14.dp, vertical = if (small) 3.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("((•))", fontSize = if (small) 9.sp else 12.sp, fontWeight = FontWeight.Black, color = Color.White)
+        Text(text, fontSize = if (small) 11.sp else 14.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 6.dp))
+    }
+}
+
+/** A team's crest in a white circle (its short name when there's no crest). */
+@Composable
+private fun Crest(side: Sports.Side, size: androidx.compose.ui.unit.Dp) {
+    Box(Modifier.size(size).background(Color.White, CircleShape).padding(size * 0.14f), contentAlignment = Alignment.Center) {
+        if (side.logo != null) NetImage(side.logo, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, placeholder = false)
+        else Text(side.short.take(3), fontWeight = FontWeight.Black, color = Color(0xFF1A1A1A), fontSize = (size.value * 0.26f).sp)
+    }
+}
+
+/**
+ * A match as the reference draws it: the sport's gradient, the live pill on top, crests in white circles with the
+ * names under them and a huge "1:2" between; a timeline while it's live (football).
+ */
+@Composable
+private fun ScoreCard(m: Sports.Match, modifier: Modifier, events: List<Sports.Event> = emptyList(), onClick: (() -> Unit)? = null) {
+    val shape = RoundedCornerShape(28.dp)
+    Column(modifier.then(if (onClick != null) Modifier.card(shape, focusScale = 1.03f, onClick = onClick) else Modifier)
+        .clip(shape).background(Brush.linearGradient(sportColors(m.group)), shape).grain().padding(horizontal = 18.dp, vertical = 16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        when {
+            m.live -> LivePill("Live " + (m.minute?.let { "$it'" } ?: m.status))
+            m.upcoming -> LivePill(startText(m.start))
+            else -> Text(m.status, fontWeight = FontWeight.Bold, color = Color.White)
+        }
+        Text(m.league, style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.85f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp))
+        if (m.sides.size == 2) {
+            Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Crest(m.sides[0], 58.dp)
+                    Text(m.sides[0].name, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                }
+                BigScore(m, Modifier.weight(1.2f))
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Crest(m.sides[1], 58.dp)
+                    Text(m.sides[1].name, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                }
+            }
+        } else Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
             m.sides.take(3).forEachIndexed { i, side ->
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("${i + 1}", color = Palette.muted, modifier = Modifier.width(22.dp))
-                    side.logo?.let { NetImage(it, Modifier.size(22.dp), contentScale = ContentScale.Fit, placeholder = false) }
-                    Text(side.name, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp, end = 12.dp))
-                    side.score?.let { Text(it, color = Palette.muted) }
+                    Text("${i + 1}", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.width(22.dp))
+                    Crest(side, 26.dp)
+                    Text(side.name, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(start = 8.dp).weight(1f), maxLines = 1)
+                    side.score?.let { Text(it, color = Color.White) }
                 }
             }
         }
-        m.location?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.65f), modifier = Modifier.padding(top = 10.dp), maxLines = 1) }
+        if ((m.live || m.finished) && m.group == "Football") Timeline(if (m.finished) 90 else m.minute ?: 0, events, Modifier.padding(top = 14.dp))
     }
 }
 
 @Composable
-private fun BigSide(side: Sports.Side, modifier: Modifier) {
+private fun BigScore(m: Sports.Match, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(if (isWide) 84.dp else 56.dp), contentAlignment = Alignment.Center) {
-            if (side.logo != null) NetImage(side.logo, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, placeholder = false)
-            else Text(side.short.take(3), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-        }
-        Text(side.name, style = if (isWide) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
-    }
-}
-
-@Composable
-private fun StatusLine(m: Sports.Match) {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        if (m.live) Text("LIVE", fontWeight = FontWeight.Black, fontSize = 13.sp, color = Color.White,
-            modifier = Modifier.background(liveRed, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 2.dp))
-        Text(if (m.upcoming) startText(m.start) else m.status, fontWeight = FontWeight.SemiBold, maxLines = 2, textAlign = TextAlign.Center,
-            modifier = Modifier.padding(start = if (m.live) 8.dp else 0.dp))
-    }
-}
-
-@Composable
-private fun CenterScore(m: Sports.Match, modifier: Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        StatusLine(m)
-        if (!m.upcoming) {
+        if (m.upcoming) Text("VS", fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = 34.sp, color = Color.White)
+        else {
             val a = m.sides[0].score.orEmpty(); val b = m.sides[1].score.orEmpty()
             // Cricket and tennis scores are long ("265 & 75/1 (22 ov)", "6-3 3-6 1-1"): one line each.
             if (a.length > 4 || b.length > 4) {
-                Text(a, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
-                Text(b, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
-            } else Text("$a  –  $b", fontSize = if (isWide) 40.sp else 30.sp, fontWeight = FontWeight.Black, modifier = Modifier.padding(top = 6.dp))
+                Text(a, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
+                Text(b, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
+            } else Text("$a:$b", fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = if (isWide) 64.sp else 52.sp,
+                letterSpacing = (-3).sp, color = Color.White)
         }
     }
 }
 
-// ---------------------------------------------------------------- rows
-
+/** The match so far: a bar to the minute played, a ⚽ where each goal went in (a red mark for a red card). */
 @Composable
-private fun MatchRow(title: String, list: List<Sports.Match>, edge: androidx.compose.ui.unit.Dp, width: androidx.compose.ui.unit.Dp) {
-    Column(Modifier.padding(top = 18.dp)) {
-        SectionTitle("$title (${list.size})", Modifier.padding(horizontal = edge))
-        LazyRow(contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(list.take(60), key = { it.id }) { m -> MatchCard(m, Modifier.width(width)) }
+private fun Timeline(minute: Int, events: List<Sports.Event>, modifier: Modifier = Modifier) {
+    BoxWithConstraints(modifier.fillMaxWidth().height(22.dp)) {
+        val w = maxWidth
+        fun x(min: Int) = w * (min.coerceIn(0, 90) / 90f)
+        Box(Modifier.align(Alignment.CenterStart).fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.3f), RoundedCornerShape(2.dp)))
+        Box(Modifier.align(Alignment.CenterStart).width(x(minute)).height(4.dp).background(Color.White, RoundedCornerShape(2.dp)))
+        events.forEach { e ->
+            Text(if (e.goal) "⚽" else "🟥", fontSize = 13.sp, modifier = Modifier.align(Alignment.CenterStart).offset(x = (x(e.minute) - 8.dp).coerceAtLeast(0.dp)))
         }
+        if (minute in 1..89) Box(Modifier.align(Alignment.CenterStart).offset(x = (x(minute) - 7.dp).coerceAtLeast(0.dp)).size(14.dp)
+            .background(Color.White, CircleShape).border(3.dp, Color.White.copy(alpha = 0.5f), CircleShape))
     }
 }
 
+/** The match schedule's week: ‹ Month Year ›, then the days with today (or the chosen day) circled. */
 @Composable
-private fun MatchCard(m: Sports.Match, modifier: Modifier) {
-    Column(
-        modifier.card(RoundedCornerShape(14.dp)) { SportsState.openMatch = m }
-            .background(Palette.card, RoundedCornerShape(14.dp)).border(1.dp, Palette.outline, RoundedCornerShape(14.dp))
-            .padding(14.dp),
-    ) {
+private fun WeekStrip(day: java.time.LocalDate, onPick: (java.time.LocalDate) -> Unit) {
+    val start = day.minusDays((day.dayOfWeek.value % 7).toLong())   // the week from Sunday
+    val shape = RoundedCornerShape(26.dp)
+    Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Palette.surface, androidx.compose.ui.graphics.lerp(Palette.surface, Palette.accent, 0.12f))), shape)
+        .border(1.dp, Palette.outline.copy(alpha = 0.6f), shape).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (m.live) Box(Modifier.size(8.dp).background(liveRed, CircleShape))
-            Text(if (m.upcoming) startText(m.start) else m.status, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
-                color = if (m.live) liveRed else Palette.accent, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(start = if (m.live) 6.dp else 0.dp))
+            RoundButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Last week", size = 40.dp) { onPick(day.minusWeeks(1)) }
+            Text(day.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy")), style = MaterialTheme.typography.titleMedium,
+                textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+            RoundButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next week", size = 40.dp) { onPick(day.plusWeeks(1)) }
         }
-        Text("${m.league} · ${m.title}", style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
-        val done = m.finished && m.sides.any { it.winner }
-        m.sides.take(if (m.sides.size > 2) 3 else 2).forEach { side ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-                    if (side.logo != null) NetImage(side.logo, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, placeholder = false)
-                    else Text(side.short.take(3), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Palette.muted)
+        Text("MATCH SCHEDULE", fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        Row(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+            (0 until 7).forEach { i ->
+                val d = start.plusDays(i.toLong())
+                val on = d == day
+                Column(Modifier.weight(1f).card(RoundedCornerShape(50), focusScale = 1.08f) { onPick(d) }
+                    .then(if (on) Modifier.background(Color.White, RoundedCornerShape(50)) else Modifier).padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(d.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()),
+                        style = MaterialTheme.typography.labelMedium, color = if (on) Color(0xFF1A1A1A) else Palette.muted)
+                    Text("${d.dayOfMonth}", style = MaterialTheme.typography.titleMedium, color = if (on) Color(0xFF1A1A1A) else Palette.text)
                 }
-                val dim = done && !side.winner
-                Text(side.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    color = if (dim) Palette.muted else Color.White, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
-                if (!m.upcoming) side.score?.let {
-                    Text(it, fontWeight = FontWeight.Bold, color = if (dim) Palette.muted else Color.White, maxLines = 1,
-                        modifier = Modifier.widthIn(max = 130.dp), overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** A league's matches on the chosen day: crest vs crest, then the time (or the score). */
+@Composable
+private fun LeagueList(league: String, list: List<Sports.Match>, modifier: Modifier) {
+    val shape = RoundedCornerShape(22.dp)
+    Column(modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.surface, sportColors(list.first().group)[1], 0.22f), Palette.surface)), shape)
+        .padding(14.dp)) {
+        Text(league, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(bottom = 6.dp))
+        list.forEach { m ->
+            Row(Modifier.fillMaxWidth().card(RoundedCornerShape(14.dp), focusScale = 1.02f) { SportsState.openMatch = m }.padding(vertical = 8.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                if (m.sides.size >= 2) {
+                    Crest(m.sides[0], 34.dp)
+                    Text("vs", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.padding(horizontal = 8.dp))
+                    Crest(m.sides[1], 34.dp)
+                    Text("${m.sides[0].name}  ·  ${m.sides[1].name}", style = MaterialTheme.typography.bodyMedium, color = Palette.text, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                } else Text(m.title, style = MaterialTheme.typography.bodyMedium, color = Palette.text, maxLines = 1, modifier = Modifier.weight(1f))
+                val right = when {
+                    m.live -> "LIVE " + (m.minute?.let { "$it'" } ?: "")
+                    m.finished && m.sides.size == 2 -> "${m.sides[0].score.orEmpty()} : ${m.sides[1].score.orEmpty()}"
+                    m.finished -> m.status
+                    else -> java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(m.start))
                 }
+                Text(right, fontWeight = FontWeight.Bold, color = if (m.live) Palette.live else Palette.text, maxLines = 1, modifier = Modifier.padding(start = 10.dp))
             }
         }
     }
@@ -338,20 +400,37 @@ private fun NewsRow(n: Sports.News, modifier: Modifier) {
 
 // ---------------------------------------------------------------- pop-ups
 
+/** The match: its big score card with the goals on the timeline, the goals, and Watch on Live TV. */
 @Composable
 private fun MatchDialog(m: Sports.Match, onClose: () -> Unit) {
+    val events by androidx.compose.runtime.produceState<List<Sports.Event>>(emptyList(), m.eventId) { value = Sports.events(m) }
+    val channels by androidx.compose.runtime.produceState<List<String>>(listOfNotNull(m.broadcast), m.eventId) { value = Sports.channels(m) }
     SimpleDialog(m.league, onClose, confirm = if (m.link != null) "Match center" else null, onConfirm = {
         onClose(); m.link?.let { SportsState.reading = "${m.league}: ${m.title}" to it }
+    }, extra = {
+        PillButton("Watch on Live TV", Icons.Filled.LiveTv, primary = false, compact = true) {
+            onClose()
+            LiveTvSearch.pending = channels.firstOrNull() ?: m.league
+            Nav.select(Tab.LIVE)
+        }
     }) {
         Text(m.title, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
         Spacer(Modifier.height(12.dp))
-        Box(Modifier.fillMaxWidth()) { BannerCard(m) }
-        Spacer(Modifier.height(12.dp))
+        ScoreCard(m, Modifier.fillMaxWidth(), events)
+        events.forEach { e ->
+            Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("${e.minute}'", fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
+                Text(if (e.goal) "⚽" else "🟥")
+                Text(e.text, style = MaterialTheme.typography.bodyMedium, color = Palette.text, modifier = Modifier.padding(start = 8.dp))
+            }
+        }
         m.sides.filter { it.sets.isNotEmpty() }.forEach { side ->
-            Text("${side.name}: ${side.sets.joinToString("  ")}", style = MaterialTheme.typography.bodyMedium)
+            Text("${side.name}: ${side.sets.joinToString("  ")}", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 6.dp))
         }
         Text(if (m.upcoming) "Starts " + startText(m.start) else "Started " + startText(m.start), style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.padding(top = 4.dp))
+            modifier = Modifier.padding(top = 10.dp))
+        m.location?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(top = 4.dp)) }
+        if (channels.isNotEmpty()) Text("On " + channels.joinToString(", "), style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(top = 4.dp))
         m.notes.forEach { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(top = 4.dp)) }
     }
 }
@@ -427,5 +506,19 @@ private fun agoText(t: Long): String? {
         min < 60 -> "$min min ago"
         min < 24 * 60 -> "${min / 60} h ago"
         else -> "${min / (24 * 60)} d ago"
+    }
+}
+
+/** The cards with [matches] (screenshot tests): sport cards, a live score card, the week and a league list. */
+@Composable
+internal fun SportsShowcase(matches: List<Sports.Match>, events: List<Sports.Event>) {
+    Column(Modifier.background(Palette.background).padding(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            SportCard("Football", 3, true) {}
+            SportCard("Cricket", 1, false) {}
+        }
+        ScoreCard(matches.first(), Modifier.fillMaxWidth(), events)
+        WeekStrip(java.time.LocalDate.of(2026, 3, 13)) {}
+        LeagueList(matches.first().league, matches, Modifier)
     }
 }

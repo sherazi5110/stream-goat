@@ -136,6 +136,25 @@ class PhoneHomeTest {
     }
 }
 
+/** Sports in the reference's style: a live match with its goals, the week and a league list. */
+class SportsCardsTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, maxPercentDifference = 0.1)
+
+    @Test
+    fun cards() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        fun side(n: String, s: String) = Sports.Side(n, n.take(3).uppercase(), null, s, false)
+        val live = Sports.Match("1", "Football", "LaLiga", "Real Madrid at Barcelona", "in", "67'", 0L, "Camp Nou", null,
+            listOf(side("Real Madrid", "1"), side("Barcelona", "2")), emptyList(), minute = 67)
+        val later = Sports.Match("2", "Football", "LaLiga", "Sevilla at Elche", "pre", "", 1_773_420_000_000L, null, null,
+            listOf(side("Sevilla", ""), side("Elche CF", "")), emptyList())
+        val events = listOf(Sports.Event(23, 1, "Lewandowski · Barcelona", true), Sports.Event(41, 0, "Mbappé · Real Madrid", true), Sports.Event(60, 1, "Yamal · Barcelona", true))
+        paparazzi.snapshot("sports-cards") { CloudStreamTheme { io.github.sherazi5110.cloudstream.ui.SportsShowcase(listOf(live, later), events) } }
+    }
+}
+
 /** Stream Goat's profile pictures, as the profile editor shows them. */
 class AvatarPicturesTest {
     @get:Rule

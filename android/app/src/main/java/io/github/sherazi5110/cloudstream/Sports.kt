@@ -64,6 +64,14 @@ object Sports {
         val sides: List<Side>,
         /** Extra lines for the match's page: toss, close of play, broadcast… */
         val notes: List<String>,
+        /** The match clock in minutes (football's 67'), for the timeline; null when not running or not known. */
+        val minute: Int? = null,
+        /** ESPN's event id (for the match's goals and channels). */
+        val eventId: String? = null,
+        /** The sport's path on ESPN ("soccer"…). */
+        val sportPath: String? = null,
+        /** The TV channel showing it, when the scores feed says. */
+        val broadcast: String? = null,
     ) {
         val live get() = state == "in"
         val upcoming get() = state == "pre"
@@ -92,13 +100,13 @@ object Sports {
                 val league = leagues.getJSONObject(j)
                 val leagueName = league.optString("shortName").ifBlank { league.optString("name") }.ifBlank { league.optString("abbreviation") }
                 val events = league.optJSONArray("events") ?: continue
-                for (k in 0 until events.length()) runCatching { out += match(events.getJSONObject(k), f.group, leagueName) }
+                for (k in 0 until events.length()) runCatching { out += match(events.getJSONObject(k), f.group, leagueName, f.sport) }
             }
         }
         return out
     }
 
-    private fun match(e: JSONObject, group: String, league: String): Match {
+    internal fun match(e: JSONObject, group: String, league: String, sport: String? = null): Match {
         val type = e.optJSONObject("fullStatus")?.optJSONObject("type")
         val state = e.optString("status").ifBlank { type?.optString("state").orEmpty() }
         val sides = e.optJSONArray("competitors").objects().sortedBy { if (it.optString("homeAway") == "away") 0 else 1 }
@@ -127,7 +135,56 @@ object Sports {
             group = group, league = league, title = title, state = state, status = status,
             start = parseTime(e.optString("date")), location = e.optString("location").ifBlank { null },
             link = e.optString("link").ifBlank { null }, sides = sides, notes = notes,
+            minute = if (state == "in") minuteOf(e.optJSONObject("fullStatus")?.optString("displayClock") ?: e.optString("clock")) else null,
+            eventId = e.optString("id").ifBlank { null }, sportPath = sport,
+            broadcast = e.optString("broadcast").ifBlank { null },
         )
+    }
+
+    /** "67'" → 67, "45'+2'" → 45; a plain number of seconds (some feeds) → minutes. */
+    internal fun minuteOf(clock: String?): Int? {
+        val c = clock?.trim().orEmpty()
+        if (c.isEmpty()) return null
+        Regex("^(\\d{1,3})'").find(c)?.let { return it.groupValues[1].toInt() }
+        return c.toDoubleOrNull()?.let { (it / 60).toInt() }?.takeIf { it > 0 }
+    }
+
+    /** A goal (or a red card) in a match, for its timeline. */
+    data class Event(val minute: Int, val side: Int, val text: String, val goal: Boolean)
+
+    /** The match's goals and red cards from ESPN's match page (football); empty when it has none or can't say. */
+    suspend fun events(m: Match): List<Event> = withContext(Dispatchers.IO) {
+        val id = m.eventId ?: return@withContext emptyList()
+        val sport = m.sportPath ?: return@withContext emptyList()
+        runCatching {
+            val json = JSONObject(app.get("https://site.web.api.espn.com/apis/site/v2/sports/$sport/all/summary?event=$id", timeout = 15).text)
+            parseEvents(json, m.sides.map { it.name })
+        }.getOrDefault(emptyList())
+    }
+
+    internal fun parseEvents(json: JSONObject, sides: List<String>): List<Event> =
+        json.optJSONArray("keyEvents").objects().mapNotNull { k ->
+            val type = k.optJSONObject("type")?.optString("text").orEmpty()
+            val goal = k.optBoolean("scoringPlay") || type.contains("goal", ignoreCase = true)
+            val red = type.contains("red card", ignoreCase = true)
+            if (!goal && !red) return@mapNotNull null
+            val minute = minuteOf(k.optJSONObject("clock")?.optString("displayValue")) ?: return@mapNotNull null
+            val team = k.optJSONObject("team")?.optString("displayName").orEmpty()
+            val side = sides.indexOfFirst { it.equals(team, ignoreCase = true) }.coerceAtLeast(0)
+            val who = k.optJSONArray("participants").objects().firstOrNull()?.optJSONObject("athlete")?.optString("displayName")
+            Event(minute, side, listOfNotNull(who, team.ifBlank { null }).joinToString(" · ").ifBlank { type }, goal)
+        }
+
+    /** The TV channels showing the match (ESPN's match page). */
+    suspend fun channels(m: Match): List<String> = withContext(Dispatchers.IO) {
+        val id = m.eventId ?: return@withContext listOfNotNull(m.broadcast)
+        val sport = m.sportPath ?: return@withContext listOfNotNull(m.broadcast)
+        runCatching {
+            val json = JSONObject(app.get("https://site.web.api.espn.com/apis/site/v2/sports/$sport/all/summary?event=$id", timeout = 15).text)
+            json.optJSONArray("broadcasts").objects().mapNotNull { b ->
+                b.optJSONObject("media")?.optString("shortName")?.ifBlank { null } ?: b.optString("station").ifBlank { null }
+            }.distinct()
+        }.getOrDefault(emptyList()).ifEmpty { listOfNotNull(m.broadcast) }
     }
 
     private fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyList() else (0 until length()).mapNotNull { optJSONObject(it) }

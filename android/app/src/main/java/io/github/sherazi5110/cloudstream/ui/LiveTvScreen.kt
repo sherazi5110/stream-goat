@@ -253,6 +253,9 @@ fun LiveTvScreen() {
 
 private var isWideNow = false
 
+/** A search to open Live TV with (Sports: the match's TV channel). */
+object LiveTvSearch { var pending = "" }
+
 /** The channels last shown, for their source: Live TV opens on them at once when coming back. */
 private var shownChannels: Pair<String?, List<LiveTv.Channel>>? = null
 
@@ -280,7 +283,8 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
     // A channel in several groups ("Animation;Kids") is under each of them.
     val groups = remember(all) { all.flatMap { c -> c.groups.ifEmpty { listOf("Other") } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
     var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("All") }
-    var query by remember { mutableStateOf("") }
+    // Sports' "Watch on Live TV" opens here searching for the match's channel.
+    var query by remember { mutableStateOf(LiveTvSearch.pending.also { LiveTvSearch.pending = "" }) }
     // "Check channels": which answer (public lists always have dead links), and hiding the ones that don't.
     var healthVersion by remember { mutableIntStateOf(0) }
     var checking by remember { mutableStateOf<Pair<Int, Int>?>(null) }
