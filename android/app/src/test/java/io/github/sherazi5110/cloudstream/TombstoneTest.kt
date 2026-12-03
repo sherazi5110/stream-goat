@@ -33,4 +33,19 @@ class TombstoneTest {
             CrashReport.tombstoneLines(stone),
         )
     }
+
+    @Test fun `VLC's layout dividing by zero doesn't close the app`() {
+        val e = ArithmeticException("divide by zero").apply {
+            stackTrace = arrayOf(StackTraceElement("org.videolan.libvlc.VideoHelper", "changeMediaPlayerLayout", "VideoHelper.java", 155),
+                StackTraceElement("org.videolan.libvlc.AWindow$1", "run", "AWindow.java", 567))
+        }
+        assertEquals("VLC", CrashReport.survivable(e))
+    }
+
+    @Test fun `open files are grouped by kind`() {
+        assertEquals("socket", CrashReport.openFileKind("socket:[123456]"))
+        assertEquals("eventfd", CrashReport.openFileKind("anon_inode:[eventfd]"))
+        assertEquals("dmabuf (video)", CrashReport.openFileKind("/dmabuf:"))
+        assertEquals("/data/user/0/io.github.sherazi5110.cloudstream", CrashReport.openFileKind("/data/user/0/io.github.sherazi5110.cloudstream/files/x.json"))
+    }
 }

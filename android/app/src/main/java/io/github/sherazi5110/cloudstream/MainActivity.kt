@@ -22,6 +22,9 @@ import io.github.sherazi5110.cloudstream.ui.Tab
  */
 class MainActivity : com.lagradost.cloudstream3.MainActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before super: Android brings back an extension's window (CNCVerse's donation dialog) when the app is
+        // reopened, and couldn't find its class, so the app closed at start.
+        supportFragmentManager.fragmentFactory = ExtensionFragments
         super.onCreate(savedInstanceState)
         // Light icons on dark bars, whatever the system theme.
         enableEdgeToEdge(
@@ -111,5 +114,29 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         if (intent.action != Intent.ACTION_VIEW) return
         PendingRepo.url = data
         Nav.select(Tab.EXTENSIONS)
+    }
+}
+
+/** Windows (fragments) Android brings back: an extension's from its own code, else left out instead of closing the app. */
+object ExtensionFragments : androidx.fragment.app.FragmentFactory() {
+    override fun instantiate(classLoader: ClassLoader, className: String): androidx.fragment.app.Fragment =
+        runCatching { super.instantiate(classLoader, className) }.getOrElse { first ->
+            PluginManager.loaded.values.firstNotNullOfOrNull { p ->
+                runCatching { super.instantiate(p.loader, className) }.getOrNull()
+            } ?: run {
+                android.util.Log.w("MainActivity", "Left out $className (its extension isn't loaded)", first)
+                Gone()
+            }
+        }
+
+    /** Takes the missing window's place and removes itself. */
+    class Gone : androidx.fragment.app.Fragment() {
+        override fun onStart() {
+            super.onStart()
+            view?.post { runCatching { parentFragmentManager.beginTransaction().remove(this).commitAllowingStateLoss() } }
+                ?: android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    runCatching { parentFragmentManager.beginTransaction().remove(this).commitAllowingStateLoss() }
+                }
+        }
     }
 }

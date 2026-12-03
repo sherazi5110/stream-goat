@@ -30,7 +30,11 @@ object CrashReport {
         pending = readPending()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            val extension = runCatching { if (thread !== Looper.getMainLooper().thread) extensionOf(error) else null }.getOrNull()
+            val main = thread === Looper.getMainLooper().thread
+            // On the main thread only an extension's coroutine error is let go: it arrives here from the coroutine
+            // (the screen's loop keeps running), e.g. SimpCity showing a login window after its screen closed.
+            val fromCoroutine = main && Thread.currentThread().stackTrace.any { it.className.startsWith("kotlinx.coroutines.") }
+            val extension = runCatching { if (!main || fromCoroutine) extensionOf(error) else null }.getOrNull()
             if (extension != null) {
                 Log.e(TAG, "$extension failed in a background thread (${thread.name}); the app keeps running", error)
                 runCatching { App.toast("$extension had an error and stopped: ${error.message ?: error.javaClass.simpleName}") }
@@ -39,6 +43,77 @@ object CrashReport {
             runCatching { file.writeText(report("Stream Goat closed because of an error", thread, error)) }
             previous?.uncaughtException(thread, error)
         }
+    }
+
+    /**
+     * The screen's thread, kept running through an error that isn't the app's own and leaves nothing broken: VLC's
+     * layout sums dividing by a stream's zero size, and an extension's code run from a screen event (NordicBytes
+     * looking for the official app's player). Any other error closes the app with a report, as before.
+     */
+    fun guardMainThread() {
+        if (Build.FINGERPRINT == "robolectric") return
+        android.os.Handler(Looper.getMainLooper()).post {
+            while (true) {
+                try { Looper.loop() } catch (e: Throwable) {
+                    val what = survivable(e) ?: throw e
+                    Log.e(TAG, "$what failed on the main thread; the app keeps running", e)
+                    GlitchReport.step("Error kept from closing the app: $what: ${e.javaClass.simpleName}")
+                    lastToast.let { if (System.currentTimeMillis() - it > 10_000) {
+                        lastToast = System.currentTimeMillis()
+                        runCatching { App.toast("$what had an error: ${e.message?.take(80) ?: e.javaClass.simpleName}") }
+                    } }
+                }
+            }
+        }
+    }
+
+    @Volatile private var lastToast = 0L
+
+    /**
+     * Open files and connections, counted every 30 s. Android closes an app with over 1024 open in some native code
+     * ("FD_SET: file descriptor 1470 >= FD_SETSIZE 1024"): past 800, what they are is kept for the next crash report,
+     * to find what leaks them.
+     */
+    fun watchOpenFiles() {
+        if (Build.FINGERPRINT == "robolectric") return
+        prefs.edit().remove("openFiles").apply()
+        Thread({
+            var worst = 0
+            while (true) {
+                runCatching {
+                    val fds = File("/proc/self/fd").listFiles().orEmpty()
+                    if (fds.size > 800 && fds.size > worst + 50) {
+                        worst = fds.size
+                        val kinds = fds.mapNotNull { f -> runCatching { android.system.Os.readlink(f.path) }.getOrNull() }
+                            .groupingBy { openFileKind(it) }.eachCount().entries.sortedByDescending { it.value }
+                        val playing = prefs.getString("playing", null)
+                        prefs.edit().putString("openFiles", "${fds.size} open at ${date(System.currentTimeMillis())}: " +
+                            kinds.joinToString(", ") { "${it.value} ${it.key}" } + (playing?.let { "; playing $it" } ?: "")).apply()
+                    }
+                }
+                Thread.sleep(30_000)
+            }
+        }, "open-files").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    /** "socket", "pipe", "dmabuf (video)", or the folder of a file. */
+    internal fun openFileKind(target: String): String = when {
+        target.startsWith("socket:") -> "socket"
+        target.startsWith("pipe:") -> "pipe"
+        target.startsWith("anon_inode:") -> target.removePrefix("anon_inode:").trim('[', ']')
+        target.startsWith("/dmabuf") || target.contains("dmabuf") -> "dmabuf (video)"
+        target.startsWith("/dev/") -> target
+        else -> target.substringBeforeLast('/').split('/').take(5).joinToString("/")
+    }
+
+    /** Whose error [e] is, when the app can carry on after it; null when it can't. */
+    internal fun survivable(e: Throwable): String? {
+        val frames = e.stackTrace
+        if (frames.take(3).any { it.className.startsWith("org.videolan.libvlc.VideoHelper") }) return "VLC"
+        // Starting a screen that then failed can't be carried on from.
+        if (frames.any { it.methodName == "performLaunchActivity" || it.methodName == "handleLaunchActivity" }) return null
+        if (e is OutOfMemoryError || e is StackOverflowError) return null
+        return runCatching { extensionOf(e) }.getOrNull()
     }
 
     /** What is playing, kept on disk so a crash of the video engine itself (no Java error) can still say it. */
@@ -118,6 +193,7 @@ object CrashReport {
                 if (last.reason == ApplicationExitInfo.REASON_ANR) mainThreadStack(last)?.let { appendLine(); appendLine(it) }
                 // Which library crashed: the readable lines of Android's tombstone (abort message, libraries, functions).
                 if (last.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) nativeStack(last)?.let { appendLine(); appendLine(it) }
+                if (last.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) prefs.getString("openFiles", null)?.let { appendLine(); appendLine("Open files: $it") }
             }
         }.getOrNull()
     }
