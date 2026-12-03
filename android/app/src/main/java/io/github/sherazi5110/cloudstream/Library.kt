@@ -31,6 +31,10 @@ data class Bookmark(
     val addedAt: Long,
 )
 
+/** A list you made (Movies, Anime, To watch with family…): its titles, newest first. */
+@JsonIgnoreProperties(ignoreUnknown = true)
+data class UserList(val id: String, val name: String, val items: List<Bookmark> = emptyList(), val createdAt: Long = 0, val updatedAt: Long = 0)
+
 @JsonIgnoreProperties(ignoreUnknown = true)
 data class Progress(val position: Double, val duration: Double)
 
@@ -140,6 +144,43 @@ object Library {
     fun bookmarks(): List<Bookmark> = read<List<Bookmark>>("bookmarks", emptyList()).sortedByDescending { it.addedAt }
 
     fun isBookmarked(apiName: String, url: String) = bookmarks().any { it.apiName == apiName && it.url == url }
+
+    // ---------- your own lists (issue #90) ----------
+
+    fun lists(): List<UserList> = read<List<UserList>>("lists", emptyList()).sortedBy { it.createdAt }
+
+    @Synchronized
+    fun createList(name: String): UserList {
+        val now = System.currentTimeMillis()
+        val list = UserList(java.util.UUID.randomUUID().toString().take(8), name.trim().ifBlank { "My list ${lists().size + 1}" }, emptyList(), now, now)
+        write("lists", lists() + list)
+        return list
+    }
+
+    @Synchronized
+    fun renameList(id: String, name: String) =
+        write("lists", lists().map { if (it.id == id) it.copy(name = name.trim().ifBlank { it.name }, updatedAt = System.currentTimeMillis()) else it })
+
+    @Synchronized
+    fun deleteList(id: String) = write("lists", lists().filterNot { it.id == id })
+
+    /** Adds the title to the list, or takes it out; true when it's now in the list. */
+    @Synchronized
+    fun toggleInList(id: String, b: Bookmark): Boolean {
+        var added = false
+        write("lists", lists().map { l ->
+            if (l.id != id) l else {
+                val has = l.items.any { it.apiName == b.apiName && it.url == b.url }
+                added = !has
+                l.copy(items = if (has) l.items.filterNot { it.apiName == b.apiName && it.url == b.url } else listOf(b) + l.items,
+                    updatedAt = System.currentTimeMillis())
+            }
+        })
+        return added
+    }
+
+    fun listsWith(apiName: String, url: String): Set<String> =
+        lists().filter { l -> l.items.any { it.apiName == apiName && it.url == url } }.map { it.id }.toSet()
 
     /** Returns true if the title is now bookmarked. */
     @Synchronized

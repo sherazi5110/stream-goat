@@ -217,8 +217,9 @@ fun SearchScreen() {
 fun LibraryScreen() {
     var bookmarks by remember { mutableStateOf(Library.bookmarks()) }
     var history by remember { mutableStateOf(Library.history()) }
+    var lists by remember { mutableStateOf(Library.lists()) }
     androidx.compose.runtime.DisposableEffect(Unit) {
-        val off = Library.onChange { bookmarks = Library.bookmarks(); history = Library.history() }
+        val off = Library.onChange { bookmarks = Library.bookmarks(); history = Library.history(); lists = Library.lists() }
         onDispose { off() }
     }
     // Saved with the tab: playing a download and coming back shows Downloads again, not My list.
@@ -239,11 +240,25 @@ fun LibraryScreen() {
         }
         Box(content.weight(1f)) {
         if (tab == 2) DownloadsTab()
-        else if (tab == 0) {
-            if (bookmarks.isEmpty()) EmptyState("Your list is empty", "Tap + My list on a title page to keep it here.", Modifier.fillMaxWidth())
+        else if (tab == 0) Column {
+            // My list, then your own lists (issue #90): hold a list's chip to rename or delete it.
+            var listId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+            val chosen = lists.firstOrNull { it.id == listId }
+            var editing by remember { mutableStateOf<io.github.sherazi5110.cloudstream.UserList?>(null) }
+            var creating by remember { mutableStateOf(false) }
+            androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "all") { ListChip("My list · ${bookmarks.size}", chosen == null) { listId = null } }
+                uniqueItems(lists, key = { "list|${it.id}" }) { l -> ListChip("${l.name} · ${l.items.size}", chosen?.id == l.id, onLongClick = { editing = l }) { listId = l.id } }
+                item(key = "new") { ListChip("+ New list", false) { creating = true } }
+            }
+            if (creating) NameDialog("New list", "") { name -> creating = false; name?.let { listId = io.github.sherazi5110.cloudstream.Library.createList(it).id } }
+            editing?.let { l -> ListEditDialog(l, onClose = { editing = null }, onDeleted = { if (listId == l.id) listId = null }) }
+            val shown = chosen?.items ?: bookmarks
+            if (shown.isEmpty()) EmptyState(if (chosen == null) "Your list is empty" else "${chosen.name} is empty",
+                if (chosen == null) "Tap + My list on a title page to keep it here." else "Tap Lists on a title page to add it here.", Modifier.fillMaxWidth())
             else LazyVerticalGrid(gridCells, contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + LocalBottomInset.current),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                uniqueItems(bookmarks, key = { "${it.apiName}|${it.url}" }) { b ->
+                uniqueItems(shown, key = { "${it.apiName}|${it.url}" }) { b ->
                     Column {
                         Box(Modifier.fillMaxWidth().height(if (isWide) 210.dp else 160.dp).card { Nav.open(Screen.Details(b.apiName, b.url, b.name, b.posterUrl)) }) {
                             NetImage(b.posterUrl, Modifier.fillMaxSize())
@@ -267,6 +282,58 @@ fun LibraryScreen() {
             }
         }
         }
+    }
+}
+
+@Composable
+private fun ListChip(label: String, on: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+    Text(label, style = MaterialTheme.typography.labelLarge, maxLines = 1, modifier = Modifier
+        .card(RoundedCornerShape(50), onLongClick = onLongClick, onClick = onClick)
+        .background(if (on) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
+        .padding(horizontal = 14.dp, vertical = 8.dp))
+}
+
+/** A name for a list: null when cancelled. */
+@Composable
+internal fun NameDialog(title: String, initial: String, onDone: (String?) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    SimpleDialog(title, { onDone(null) }, confirm = "Save", onConfirm = { onDone(name.trim().ifBlank { null }) }) {
+        androidx.compose.material3.OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name, e.g. Anime or With family") },
+            modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun ListEditDialog(l: io.github.sherazi5110.cloudstream.UserList, onClose: () -> Unit, onDeleted: () -> Unit) {
+    var renaming by remember { mutableStateOf(false) }
+    if (renaming) { NameDialog("Rename list", l.name) { n -> renaming = false; n?.let { Library.renameList(l.id, it) }; onClose() }; return }
+    SimpleDialog(l.name, onClose) {
+        PillButton("Rename", null, primary = false, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { renaming = true }
+        PillButton("Delete list (${l.items.size} titles)", null, primary = false, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Library.deleteList(l.id); onDeleted(); onClose()
+        }
+    }
+}
+
+/** Which of your lists [b] is in: tap a list to add or take it out, or make a new one. */
+@Composable
+internal fun ListsDialog(b: io.github.sherazi5110.cloudstream.Bookmark, onClose: () -> Unit) {
+    var lists by remember { mutableStateOf(Library.lists()) }
+    var inLists by remember { mutableStateOf(Library.listsWith(b.apiName, b.url)) }
+    var creating by remember { mutableStateOf(false) }
+    if (creating) { NameDialog("New list", "") { n -> creating = false
+        n?.let { val l = Library.createList(it); Library.toggleInList(l.id, b); lists = Library.lists(); inLists = Library.listsWith(b.apiName, b.url) } }; return }
+    SimpleDialog("Add ${b.name} to…", onClose, confirm = "Done", onConfirm = onClose) {
+        lists.forEach { l ->
+            val on = l.id in inLists
+            ActionRow(onClick = { Library.toggleInList(l.id, b); inLists = Library.listsWith(b.apiName, b.url) },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                background = if (on) Palette.accent.copy(alpha = 0.25f) else Palette.surfaceHigh, actions = {}) {
+                Text((if (on) "✓  " else "") + l.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text("${l.items.size}", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            }
+        }
+        PillButton("+ New list", null, primary = false, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { creating = true }
     }
 }
 

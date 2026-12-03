@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayCircle
@@ -207,6 +208,10 @@ private fun Details(api: MainAPI, r: LoadResponse) {
             ActionButton(if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, if (bookmarked) "In My list" else "Add to My list") {
                 Library.toggleBookmark(Bookmark(api.name, r.url, r.name, r.posterUrl, r.type.name, System.currentTimeMillis()))
             }
+            // Your own lists (Movies, Anime, With family…): pick which ones this title is in.
+            var listsOpen by remember { mutableStateOf(false) }
+            ActionButton(Icons.AutoMirrored.Filled.PlaylistAdd, "Lists") { listsOpen = true }
+            if (listsOpen) ListsDialog(Bookmark(api.name, r.url, r.name, r.posterUrl, r.type.name, System.currentTimeMillis())) { listsOpen = false }
         }
     }
 
