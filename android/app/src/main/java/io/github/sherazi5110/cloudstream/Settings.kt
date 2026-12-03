@@ -73,6 +73,31 @@ object Settings {
         get() = string("subtitle_language", "")
         set(v) = put("subtitle_language", v)
 
+    /** YouTube's look: "auto" (phone site on phones and tablets, TV app on TVs), "phone" or "tv". */
+    var youtubeLook: String
+        get() = string("youtube_look", "auto")
+        set(v) = put("youtube_look", v)
+
+    /** Music: your country for its charts (two letters; empty = the device's). */
+    var musicCountry: String
+        get() = string("music_country", "")
+        set(v) = put("music_country", v)
+    /** Music: song languages for its charts, in order. */
+    var musicLanguages: List<String>
+        get() = string("music_languages", "").split(',').map { it.trim() }.filter { it.isNotBlank() }
+        set(v) = put("music_languages", v.joinToString(","))
+    /** Music asked for the country and languages already (its first-time setup). */
+    var musicSetupDone: Boolean
+        get() = string("music_setup", "false").toBoolean()
+        set(v) = put("music_setup", v)
+    /** Music keeps playing after leaving the Music tab (it always does with the screen off). */
+    var musicBackground: Boolean
+        get() = string("music_background", "false").toBoolean()
+        set(v) = put("music_background", v)
+    var musicHighQuality: Boolean
+        get() = string("music_hq", "true").toBoolean()
+        set(v) = put("music_hq", v)
+
     /** Subtitles in your languages from OpenSubtitles when the source has none (auto-load). */
     var subtitleOnline: Boolean
         get() = string("subtitle_online", "true").toBoolean()

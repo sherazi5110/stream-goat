@@ -98,7 +98,8 @@ fun AppRoot() {
     BackHandler(enabled = Nav.stack.isNotEmpty() || Nav.tab != Tab.HOME) { Nav.back() }
     // Leaving the Music section stops the music (it keeps playing with the screen off or the app in the background).
     androidx.compose.runtime.LaunchedEffect(Nav.tab) {
-        if (Nav.tab != Tab.MUSIC && io.github.sherazi5110.cloudstream.Music.current != null) io.github.sherazi5110.cloudstream.Music.stop()
+        if (Nav.tab != Tab.MUSIC && io.github.sherazi5110.cloudstream.Music.current != null && !io.github.sherazi5110.cloudstream.Settings.musicBackground)
+            io.github.sherazi5110.cloudstream.Music.stop()
     }
     FocusKeeperRoot { keeper ->
     BoxWithConstraints(keeper.fillMaxSize().background(Palette.background)) {

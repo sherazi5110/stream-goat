@@ -36,8 +36,12 @@ class YouTubeActivity : Activity() {
     private var customView: View? = null
     private var customCallback: WebChromeClient.CustomViewCallback? = null
 
+    /** YouTube's phone site (Settings → YouTube → Look), with ordinary touch; else its TV app. */
+    private val mobile by lazy { Settings.youtubeLook == "phone" || (Settings.youtubeLook == "auto" && !App.isTv) }
+
     companion object {
         const val URL = "https://www.youtube.com/tv"
+        const val MOBILE_URL = "https://m.youtube.com"
         /**
          * YouTube serves its TV app to TV browsers. This is a Samsung (Tizen) TV's, as TizenTube uses: with Cobalt's
          * (YouTube's own TV browser) YouTube expects Cobalt-only features and says "not supported on this device".
@@ -66,7 +70,7 @@ class YouTubeActivity : Activity() {
             settings.mediaPlaybackRequiresUserGesture = false
             settings.useWideViewPort = true
             settings.loadWithOverviewMode = true
-            settings.userAgentString = TV_AGENT
+            if (!mobile) settings.userAgentString = TV_AGENT
             settings.setSupportMultipleWindows(false)
             // YouTube's "Exit YouTube?" → Exit calls window.close(), which a main window ignores: it calls this instead.
             addJavascriptInterface(object {
@@ -108,7 +112,7 @@ class YouTubeActivity : Activity() {
         }
         root.addView(web, FrameLayout.LayoutParams(-1, -1))
         setContentView(root)
-        if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(URL)
+        if (savedInstanceState != null) web.restoreState(savedInstanceState) else web.loadUrl(if (mobile) MOBILE_URL else URL)
         web.requestFocus()
         Music.pauseForVideo()
         // Android 13+ back gesture (with predictive back, Android 16 sends no Back key for it): YouTube's own back.
@@ -124,6 +128,8 @@ class YouTubeActivity : Activity() {
         if (now - lastBack < 350) return
         lastBack = now
         if (customView != null) { customCallback?.onCustomViewHidden(); return }
+        // The phone site: the page before, else leave YouTube.
+        if (mobile) { if (web.canGoBack()) web.goBack() else finish(); return }
         web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_ESCAPE))
         web.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_ESCAPE))
     }
@@ -141,7 +147,7 @@ class YouTubeActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (customView != null || ev.pointerCount > 1) return super.dispatchTouchEvent(ev)
+        if (mobile || customView != null || ev.pointerCount > 1) return super.dispatchTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = ev.x; downY = ev.y; swiping = false }
             MotionEvent.ACTION_MOVE -> {

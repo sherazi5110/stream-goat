@@ -137,6 +137,10 @@ private val PageSide @Composable get() = if (isWide) 40.dp else 16.dp
 @Composable
 fun MusicScreen() {
     val scope = rememberCoroutineScope()
+    // The first time: your country and song languages, for the charts.
+    var setup by remember { mutableStateOf(!io.github.sherazi5110.cloudstream.Settings.musicSetupDone) }
+    if (setup) SimpleDialog("Set up Music", { setup = false; io.github.sherazi5110.cloudstream.Settings.musicSetupDone = true }, confirm = "Done",
+        onConfirm = { setup = false; io.github.sherazi5110.cloudstream.Settings.musicSetupDone = true }) { MusicChoices() }
     // Home's shelves load once when the tab opens (suggestions follow the last song played).
     LaunchedEffect(Unit) {
         runCatching { if (Music.popular.isEmpty()) Music.loadPopular() }
@@ -240,6 +244,12 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 @Composable
 private fun HomePage(openMood: (String) -> Unit) {
     val quick = Music.suggestions.ifEmpty { Music.popular }
+    // The charts for your country, languages and the world (Settings → Music), once a day.
+    var charts by remember { mutableStateOf<List<io.github.sherazi5110.cloudstream.MusicCharts.Chart>>(emptyList()) }
+    val choices = io.github.sherazi5110.cloudstream.Settings.musicCountry + io.github.sherazi5110.cloudstream.Settings.musicLanguages
+    LaunchedEffect(choices, io.github.sherazi5110.cloudstream.Settings.musicSetupDone) {
+        charts = runCatching { io.github.sherazi5110.cloudstream.MusicCharts.load() }.getOrDefault(emptyList())
+    }
     val recent = MusicUi.tracks(WebHistory.songs.items.take(20))
     val liked = MusicUi.tracks(MusicLibrary.favourites.items.take(20))
     val downloads = MusicUi.tracks(MusicLibrary.downloads.items.take(20))
@@ -259,6 +269,7 @@ private fun HomePage(openMood: (String) -> Unit) {
                 items(quick.take(24).size, key = { "q" + quick[it].url }) { i -> SongRow(quick[i], quick, Modifier.width(rowWidth)) }
             }
         }
+        charts.forEach { c -> item(key = "chart|" + c.key) { Shelf(c.title, c.tracks) } }
         if (recent.isNotEmpty()) item { Shelf("Listen again", recent) }
         if (liked.isNotEmpty()) item { Shelf("Your liked songs", liked) }
         if (Music.popular.isNotEmpty()) item { Shelf("Trending", Music.popular) }

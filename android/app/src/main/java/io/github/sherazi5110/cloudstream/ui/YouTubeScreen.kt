@@ -30,7 +30,20 @@ fun YouTubeScreen() {
     val context = LocalContext.current
     fun open() = context.startActivity(Intent(context, YouTubeActivity::class.java))
     // On a TV it opens straight away; on a phone or tablet the note below comes first.
-    LaunchedEffect(Unit) { if (isTv && !YouTubeTab.opened) { YouTubeTab.opened = true; open() } }
+    val look = io.github.sherazi5110.cloudstream.Settings.youtubeLook
+    val mobile = look == "phone" || (look == "auto" && !isTv)
+    // The TV app opens straight away on a TV; the phone site straight away everywhere.
+    LaunchedEffect(Unit) { if ((isTv || mobile) && !YouTubeTab.opened) { YouTubeTab.opened = true; open() } }
+    if (mobile) {
+        Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("YouTube", style = MaterialTheme.typography.headlineMedium)
+            Text("YouTube's phone site, with its ads removed. Settings → YouTube switches to its TV app.", style = MaterialTheme.typography.bodyMedium,
+                color = Palette.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.widthIn(max = 560.dp))
+            PillButton("Open YouTube", Icons.Filled.PlayArrow) { open() }
+        }
+        return
+    }
     Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text("YouTube", style = MaterialTheme.typography.headlineMedium)

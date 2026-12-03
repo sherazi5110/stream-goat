@@ -1,6 +1,8 @@
 package io.github.sherazi5110.cloudstream.ui
 
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
@@ -88,6 +90,8 @@ enum class Section(val title: String, val text: String, val icon: ImageVector) {
     APPEARANCE("Appearance", "Theme, accent colour, layout", Icons.Filled.Palette),
     PLAYER("Player", "Sources, quality, subtitles, audio", Icons.Filled.PlayCircle),
     LIVETV("Live TV", "M3U playlists, Xtream Codes, guides", Icons.Filled.LiveTv),
+    MUSIC("Music", "Charts for your country and languages, background play", Icons.Filled.MusicNote),
+    YOUTUBE("YouTube", "Phone or TV look", Icons.Filled.SmartDisplay),
     WETRAKR("WeTrakr sync", "Mark what you watch on WeTrakr", Icons.Filled.Sync),
     HIDDEN("Hidden content", "Titles you hid, with Restore", Icons.Filled.VisibilityOff),
     METADATA("Metadata & integrations", "TMDB, IMDb ratings, AniList", Icons.Filled.Star),
@@ -158,6 +162,8 @@ private fun SectionContent(s: Section) {
         Section.APPEARANCE -> AppearanceSection()
         Section.PLAYER -> PlayerSection()
         Section.LIVETV -> LiveTvSection()
+        Section.MUSIC -> MusicSettings()
+        Section.YOUTUBE -> YouTubeSettings()
         Section.WETRAKR -> WeTrakrSection()
         Section.METADATA -> MetadataSection()
         Section.NETWORK -> NetworkSection()
@@ -384,6 +390,64 @@ private fun PlayerSection() {
     }
     Hint("The player's resize button switches between Fit, Fill and Stretch with one tap.")
     TorrentSettings()
+}
+
+/** Settings → Music: the charts' country and languages, background play, quality, and the setup again. */
+@Composable
+internal fun MusicSettings() {
+    Heading("Charts")
+    MusicChoices()
+    Heading("Playing")
+    var bg by remember { mutableStateOf(Settings.musicBackground) }
+    SwitchRow("Play in the background", "Music keeps playing after you leave Music (it always does with the screen off). Its notification controls it.", bg) {
+        bg = it; Settings.musicBackground = it
+    }
+    var hq by remember { mutableStateOf(Settings.musicHighQuality) }
+    SwitchRow("High quality", "The best sound YouTube has. Off: up to 160 kbps, less data.", hq) { hq = it; Settings.musicHighQuality = it }
+    PillButton("Run the setup again", null, primary = false, compact = true, modifier = Modifier.padding(top = 10.dp)) {
+        Settings.musicSetupDone = false; Nav.select(Tab.MUSIC)
+    }
+}
+
+/** The country and song languages for Music's charts (Settings → Music, and Music's first-time setup). */
+@Composable
+internal fun MusicChoices() {
+    var country by remember { mutableStateOf(Settings.musicCountry.ifBlank { java.util.Locale.getDefault().country.lowercase() }) }
+    var langs by remember { mutableStateOf(Settings.musicLanguages) }
+    var picking by remember { mutableStateOf(false) }
+    Text("Your country", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
+    Box {
+        Chip("🌍 " + java.util.Locale("", country.uppercase()).getDisplayCountry(java.util.Locale.ENGLISH).ifBlank { country.uppercase() } + " ▾", true) { picking = true }
+        androidx.compose.material3.DropdownMenu(picking, { picking = false }, Modifier.heightIn(max = 420.dp).freshOkOnly()) {
+            java.util.Locale.getISOCountries().map { it to java.util.Locale("", it).getDisplayCountry(java.util.Locale.ENGLISH) }.sortedBy { it.second }.forEach { (cc, name) ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text(name) }, onClick = {
+                    picking = false; country = cc.lowercase(); Settings.musicCountry = country
+                })
+            }
+        }
+    }
+    Text("Song languages (pick one or more)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
+    ChoiceChips(io.github.sherazi5110.cloudstream.MusicCharts.languages.keys.toList(), { l -> langs.indexOf(l).takeIf { it >= 0 }?.let { "${it + 1}. $l" } ?: l }, { it in langs }) { l ->
+        langs = if (l in langs) langs - l else langs + l
+        Settings.musicLanguages = langs
+    }
+    Hint("Music's Home shows the top songs in your country, in each language and worldwide, from free public charts (Apple Music, Deezer). They play from YouTube.")
+}
+
+/** Settings → YouTube: its look on phones and tablets. */
+@Composable
+internal fun YouTubeSettings() {
+    var look by remember { mutableStateOf(Settings.youtubeLook) }
+    Heading("Look")
+    ChoiceChips(listOf("auto", "phone", "tv"), { when (it) { "phone" -> "Phone"; "tv" -> "TV"; else -> "Automatic" } }, { it == look }) {
+        look = it; Settings.youtubeLook = it
+    }
+    Hint("Automatic: YouTube's phone site on phones and tablets (touch), its TV app on TVs (remote). Both without ads.")
+    var yt by remember { mutableStateOf(Settings.showYouTube) }
+    SwitchRow("YouTube tab", "Off hides the tab.", yt) {
+        yt = it; Settings.showYouTube = it
+        if (!it && Nav.tab == Tab.YOUTUBE) Nav.select(Tab.HOME)
+    }
 }
 
 @Composable
