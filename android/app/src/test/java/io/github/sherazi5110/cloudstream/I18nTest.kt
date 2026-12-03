@@ -18,8 +18,16 @@ class I18nTest {
     }
 
     @Test fun `every language file reads, and has the same entries`() {
-        val ur = java.io.File("src/main/assets/i18n/ur.json").readText().let { org.json.JSONObject(it).keys().asSequence().toSet() }
-        val hi = java.io.File("src/main/assets/i18n/hi.json").readText().let { org.json.JSONObject(it).keys().asSequence().toSet() }
-        assertEquals(ur, hi)
+        val dir = java.io.File("src/main/assets/i18n")
+        val ur = org.json.JSONObject(java.io.File(dir, "ur.json").readText()).keys().asSequence().toSet()
+        for (code in I18n.languages.keys.filter { it.isNotBlank() && it != "en" }) {
+            val keys = org.json.JSONObject(java.io.File(dir, "$code.json").readText()).keys().asSequence().toSet()
+            assertEquals("$code.json", ur, keys)
+        }
+    }
+
+    @Test fun `Arabic and Turkish put the parts in their own order`() {
+        val ar = java.io.File("src/main/assets/i18n/tr.json").readText().let(I18n::parse)
+        assertEquals("Popular listesinde 1 numara", I18n.translate("#1 in Popular", ar.first, ar.second))
     }
 }

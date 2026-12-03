@@ -13,7 +13,9 @@ import org.json.JSONObject
  */
 object I18n {
     /** The languages offered: code to its own name. */
-    val languages = linkedMapOf("" to "System default", "en" to "English", "ur" to "اردو (Urdu)", "hi" to "हिन्दी (Hindi)")
+    val languages = linkedMapOf("" to "System default", "en" to "English", "ur" to "اردو (Urdu)", "hi" to "हिन्दी (Hindi)",
+        "ar" to "العربية (Arabic)", "es" to "Español (Spanish)", "fr" to "Français (French)", "pt" to "Português (Portuguese)",
+        "tr" to "Türkçe (Turkish)", "id" to "Bahasa Indonesia (Indonesian)")
 
     /** The language in use ("en" when none of ours matches the system's). */
     var current by mutableStateOf("en")
