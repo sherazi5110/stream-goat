@@ -72,6 +72,7 @@ import io.github.sherazi5110.cloudstream.App
 import io.github.sherazi5110.cloudstream.DnsProvider
 import io.github.sherazi5110.cloudstream.LiveTv
 import io.github.sherazi5110.cloudstream.Metadata
+import io.github.sherazi5110.cloudstream.MdbList
 import io.github.sherazi5110.cloudstream.Network
 import io.github.sherazi5110.cloudstream.PluginManager
 import io.github.sherazi5110.cloudstream.Profiles
@@ -614,6 +615,15 @@ private fun MetadataSection() {
         label = { Text("Public lists, one link per line") }, placeholder = { Text("https://mdblist.com/lists/user/list-name") },
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
     Hint("Each list becomes a row on Home; its titles open through Cinemeta (Extensions → Stremio add-ons).")
+    val checkScope = rememberCoroutineScope()
+    var report by remember { mutableStateOf<List<String>?>(null) }
+    PillButton("Check lists", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
+        report = listOf("Checking…")
+        checkScope.launch {
+            report = MdbList.check().map { r -> if (r.row != null) "✓ ${r.name}: ${r.row.items.size} titles" else "✗ ${r.name}: ${r.problem}" }
+        }
+    }
+    report?.forEach { Hint(it) }
     val scope = rememberCoroutineScope()
     var key by remember { mutableStateOf(Metadata.tmdbKey) }
     var status by remember { mutableStateOf<String?>(null) }

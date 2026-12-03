@@ -19,29 +19,57 @@ object MdbList {
     data class Row(val title: String, val items: List<SearchResponse>)
     data class Item(val title: String, val imdb: String, val series: Boolean, val year: Int?)
 
-    private var cache: Pair<Long, List<Row>>? = null
+    /** The rows, the settings they were loaded for and when: new settings (a link just added) load again at once. */
+    private var cache: Triple<String, Long, List<Row>>? = null
+
+    /** One list's outcome, for Settings' check: its row, or why it gave none. */
+    data class Result(val name: String, val row: Row?, val problem: String?)
 
     suspend fun rows(force: Boolean = false): List<Row> = withContext(Dispatchers.IO) {
-        cache?.takeIf { !force && System.currentTimeMillis() - it.first < 3600_000 }?.let { return@withContext it.second }
-        val cinemeta = Engine.providers().filterIsInstance<StremioApi>().firstOrNull { it.name.contains("Cinemeta", true) }
-            ?: return@withContext emptyList()
+        val config = Settings.mdblistKey.trim() + "|" + Settings.mdblistLinks.joinToString("|")
+        cache?.takeIf { !force && it.first == config && System.currentTimeMillis() - it.second < 3600_000 }?.let { return@withContext it.third }
+        val rows = check().mapNotNull { it.row }
+        // Nothing found isn't kept: the next visit to Home tries again.
+        if (rows.isNotEmpty()) cache = Triple(config, System.currentTimeMillis(), rows)
+        rows
+    }
+
+    /** Every list in the settings, loaded, with the reason when one gives no titles. */
+    suspend fun check(): List<Result> = withContext(Dispatchers.IO) {
+        val links = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() }
         val key = Settings.mdblistKey.trim()
+        if (links.isEmpty() && key.isEmpty()) return@withContext listOf(Result("MDBList", null, "No list link or API key added yet."))
+        val cinemeta = Engine.providers().filterIsInstance<StremioApi>().firstOrNull { it.name.contains("Cinemeta", true) }
+            ?: return@withContext listOf(Result("MDBList", null, "Cinemeta isn't installed: add it in Extensions → Stremio add-ons (the lists' titles open through it)."))
+        val bad = mutableListOf<Result>()
         val lists = buildList {
-            Settings.mdblistLinks.forEach { url -> publicJson(url)?.let { add(nameOf(url) to it) } }
+            links.forEach { url ->
+                val json = publicJson(url)
+                if (json == null) bad += Result(url, null, "Not a list link: it should look like https://mdblist.com/lists/user/list-name")
+                else add(nameOf(url) to json)
+            }
             if (key.isNotEmpty()) runCatching {
-                val mine = JSONArray(app.get("https://api.mdblist.com/lists/user?apikey=$key", timeout = 15).text)
+                val res = app.get("https://api.mdblist.com/lists/user?apikey=$key", timeout = 15)
+                if (!res.isSuccessful) error("MDBList answered ${res.code}" + if (res.code == 401 || res.code == 403) " (check the API key)" else "")
+                val mine = JSONArray(res.text)
+                if (mine.length() == 0) bad += Result("Your lists", null, "Your MDBList account has no lists yet.")
                 (0 until mine.length()).mapNotNull { mine.optJSONObject(it) }.forEach { l ->
                     add(l.optString("name", "MDBList") to "https://api.mdblist.com/lists/${l.optLong("id")}/items?apikey=$key")
                 }
-            }
+            }.onFailure { bad += Result("Your lists (API key)", null, it.message ?: it.toString()) }
         }
-        val rows = coroutineScope {
-            lists.map { (name, url) -> async { runCatching {
-                Row(name, parseItems(app.get(url, timeout = 20).text).take(60).map { cinemeta.titleFor(it.imdb, it.series, it.title, it.year) })
-            }.getOrNull() } }.awaitAll().filterNotNull().filter { it.items.isNotEmpty() }
+        val loaded = coroutineScope {
+            lists.map { (name, url) -> async {
+                runCatching {
+                    val res = app.get(url, timeout = 20)
+                    if (!res.isSuccessful) error("MDBList answered ${res.code}" + if (res.code == 404) " (no such list, or it's private)" else "")
+                    val items = parseItems(res.text)
+                    if (items.isEmpty()) Result(name, null, "The list has no movies or shows with IMDb ids.")
+                    else Result(name, Row(name, items.take(60).map { cinemeta.titleFor(it.imdb, it.series, it.title, it.year) }), null)
+                }.getOrElse { Result(name, null, "Couldn't load it: " + (it.message ?: it.javaClass.simpleName)) }
+            } }.awaitAll()
         }
-        cache = System.currentTimeMillis() to rows
-        rows
+        loaded + bad
     }
 
     /** A list's page → its JSON address ("…/lists/user/name" → "…/lists/user/name/json"). */
