@@ -73,6 +73,15 @@ object Settings {
         get() = string("subtitle_language", "")
         set(v) = put("subtitle_language", v)
 
+    /** Your MDBList API key (mdblist.com → Preferences), for your own lists on Home. Kept on this device only. */
+    var mdblistKey: String
+        get() = string("mdblist_key", "")
+        set(v) = put("mdblist_key", v)
+    /** Public MDBList lists shown on Home, by their links. */
+    var mdblistLinks: List<String>
+        get() = string("mdblist_links", "").lines().map { it.trim() }.filter { it.isNotBlank() }
+        set(v) = put("mdblist_links", v.joinToString("\n"))
+
     /** The app's language ("" = the device's; see I18n). */
     var appLanguage: String
         get() = string("app_language", "")

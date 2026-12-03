@@ -603,6 +603,17 @@ private fun LiveTvSection() {
 
 @Composable
 private fun MetadataSection() {
+    Heading("MDBList")
+    var mdbKey by remember { mutableStateOf(Settings.mdblistKey) }
+    androidx.compose.material3.OutlinedTextField(mdbKey, { mdbKey = it.trim(); Settings.mdblistKey = it.trim() }, singleLine = true,
+        label = { Text("API key (optional)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+        modifier = Modifier.fillMaxWidth())
+    Hint("With your free key (mdblist.com → Preferences → API key), all your lists show on Home. Kept on this device only.")
+    var links by remember { mutableStateOf(Settings.mdblistLinks.joinToString("\n")) }
+    androidx.compose.material3.OutlinedTextField(links, { links = it; Settings.mdblistLinks = it.lines() }, minLines = 2,
+        label = { Text("Public lists, one link per line") }, placeholder = { Text("https://mdblist.com/lists/user/list-name") },
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+    Hint("Each list becomes a row on Home; its titles open through Cinemeta (Extensions → Stremio add-ons).")
     val scope = rememberCoroutineScope()
     var key by remember { mutableStateOf(Metadata.tmdbKey) }
     var status by remember { mutableStateOf<String?>(null) }

@@ -141,6 +141,7 @@ internal fun PhoneHome(state: HomeState) {
             ContinueRow(state.continueWatching, cardWidth = 200.dp)
         }
         item(key = "upnext") { UpNextRow(200.dp) }
+        item(key = "mdblist") { MdbListRows(112.dp) }
         uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
             CatalogRow(section, posterWidth = 112.dp)
         }
@@ -249,6 +250,27 @@ fun UpNextRow(cardWidth: androidx.compose.ui.unit.Dp) {
                     0f, cardWidth) { Playback.play(u.api, u.response, u.next) }
             }
         } }
+    }
+}
+
+/** Your MDBList lists (Settings → Metadata & integrations), a row each. */
+@Composable
+fun MdbListRows(posterWidth: androidx.compose.ui.unit.Dp) {
+    val key = io.github.sherazi5110.cloudstream.Settings.mdblistKey + io.github.sherazi5110.cloudstream.Settings.mdblistLinks
+    val rows by androidx.compose.runtime.produceState<List<io.github.sherazi5110.cloudstream.MdbList.Row>>(emptyList(), key) {
+        value = runCatching { io.github.sherazi5110.cloudstream.MdbList.rows() }.getOrDefault(emptyList())
+    }
+    val edge = if (isWide) 40.dp else 16.dp
+    Column {
+        rows.forEach { row ->
+            Column(Modifier.padding(top = 12.dp)) {
+                SectionTitle(row.title, Modifier.padding(horizontal = edge))
+                TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp)) {
+                    uniqueItems(row.items, key = { "mdb|${row.title}|${it.url}" }) { item -> PosterCard(item, posterWidth) { openTitle(item) } }
+                } }
+            }
+        }
     }
 }
 
@@ -369,6 +391,7 @@ internal fun WideHome(state: HomeState) {
             }
             if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp, onFocus = { browsing = null }) }
             item(key = "upnext") { UpNextRow(280.dp) }
+            item(key = "mdblist") { MdbListRows(140.dp) }
             uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
                 CatalogRow(section, 140.dp, onFocus = if (isTv) { item -> browsing = item } else null)
             }

@@ -268,6 +268,15 @@ class StremioApi(private val addon: StremioAddons.Addon) : MainAPI() {
         return newHomePageResponse(request.name, items, hasNext = items.isNotEmpty() && page < 50)
     }
 
+    /** A title by its IMDb id (MDBList rows), opened through this add-on; the poster from Stremio's image service. */
+    fun titleFor(imdb: String, series: Boolean, name: String, year: Int?): SearchResponse {
+        val type = if (series) "series" else "movie"
+        return newMovieSearchResponse(name.ifBlank { imdb }, "${addon.base}/meta/$type/$imdb", StremioAddons.tvType(type)) {
+            posterUrl = "https://images.metahub.space/poster/medium/$imdb/img"
+            this.year = year
+        }
+    }
+
     /** Discover: this add-on's catalogs that filter by genre ("Popular · Movies"…). */
     val genreCatalogs: List<StremioAddons.Catalog> get() = catalogs.filter { it.genres.isNotEmpty() }
 
