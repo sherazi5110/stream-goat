@@ -50,6 +50,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -67,6 +69,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.request.allowHardware
 import com.lagradost.cloudstream3.SearchResponse
 import io.github.sherazi5110.cloudstream.App
 import io.github.sherazi5110.cloudstream.R
@@ -272,6 +275,8 @@ fun NetImage(
     alignment: Alignment = Alignment.Center,
     /** A grey box behind the image (posters); off for logos drawn over artwork. */
     placeholder: Boolean = true,
+    /** The loaded picture (for its colours: "Colours from artwork"). */
+    onImage: ((coil3.Image) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     if (url.isNullOrBlank()) {
@@ -281,9 +286,11 @@ fun NetImage(
     val request = remember(url, headers) {
         ImageRequest.Builder(context).data(io.github.sherazi5110.cloudstream.Images.sized(url)).crossfade(!isTv).apply {
             if (!headers.isNullOrEmpty()) httpHeaders(NetworkHeaders.Builder().apply { headers.forEach { (k, v) -> set(k, v) } }.build())
+            if (onImage != null) allowHardware(false)
         }.build()
     }
     AsyncImage(model = request, contentDescription = null, contentScale = contentScale, alignment = alignment,
+        onSuccess = onImage?.let { cb -> { st: coil3.compose.AsyncImagePainter.State.Success -> cb(st.result.image) } },
         modifier = if (placeholder) modifier.background(Palette.surfaceHigh) else modifier)
 }
 
@@ -316,10 +323,11 @@ fun PosterCard(
     // Hidden titles (long-press → Hide) don't show anywhere a poster is listed.
     if (io.github.sherazi5110.cloudstream.Hidden.isHidden(item.url)) return
     var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var selected by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     Column(modifier.width(width)) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-                .card(onFocus = onFocus, onLongClick = onLongClick ?: { menu = true }, selectFirst = true, onClick = onClick)
+            Modifier.fillMaxWidth().aspectRatio(2f / 3f).onFocusChanged { selected = it.hasFocus }
+                .card(RoundedCornerShape(14.dp), focusScale = 1.08f, onFocus = onFocus, onLongClick = onLongClick ?: { menu = true }, selectFirst = true, onClick = onClick)
         ) {
             androidx.compose.material3.DropdownMenu(menu, { menu = false }, Modifier.freshOkOnly()) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Hide this title") }, onClick = {
@@ -332,10 +340,17 @@ fun PosterCard(
             item.scoreText()?.let { ScoreBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             WatchedStamp(item)
             PosterRating(item, Modifier.align(Alignment.BottomStart).padding(6.dp))
+            // The remote's selection: an accent ▶ in the middle (OK opens the title).
+            if (selected && isTv) Box(Modifier.align(Alignment.Center).size(width * 0.36f).shadow(10.dp, CircleShape).background(Palette.accentBrush, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PlayArrow, null, tint = Palette.onAccent, modifier = Modifier.size(width * 0.2f))
+            }
         }
         Text(
             item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
+            color = if (selected) Palette.text else Palette.text.copy(alpha = 0.72f),
+            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null,
+            modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
         )
     }
 }

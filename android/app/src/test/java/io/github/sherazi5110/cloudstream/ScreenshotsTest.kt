@@ -96,7 +96,43 @@ class TvHomeBannerTest {
             sections += Engine.HomeSection(0, api, com.lagradost.cloudstream3.MainPageData("Trending", ""),
                 com.lagradost.cloudstream3.HomePageList("Trending", items))
         }
-        paparazzi.snapshot("tv-home-banner") { CloudStreamTheme { io.github.sherazi5110.cloudstream.ui.WideHome(state) } }
+        paparazzi.snapshot("tv-home-banner") {
+            CloudStreamTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                    io.github.sherazi5110.cloudstream.ui.WideHome(state)
+                    io.github.sherazi5110.cloudstream.ui.TopNav()
+                }
+            }
+        }
+    }
+}
+
+/** The phone's Home: greeting, section chips, "From …", the hero card and the floating bar. */
+class PhoneHomeTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, maxPercentDifference = 0.1)
+
+    @Test
+    fun home() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        Nav.stack.clear(); Nav.tab = Tab.HOME
+        val api = object : com.lagradost.cloudstream3.MainAPI() { override var name = "MovieBox"; override val hasMainPage = true }
+        val items = (1..6).map { i ->
+            kotlinx.coroutines.runBlocking { api.newMovieSearchResponse("The Odyssey $i", "https://x/$i", com.lagradost.cloudstream3.TvType.Movie) { year = 2026 } }
+        }
+        val state = io.github.sherazi5110.cloudstream.ui.HomeState().apply {
+            providers = listOf(api); this.api = api
+            sections += Engine.HomeSection(0, api, com.lagradost.cloudstream3.MainPageData("Popular", ""), com.lagradost.cloudstream3.HomePageList("Popular", items))
+        }
+        paparazzi.snapshot("phone-home-new") {
+            CloudStreamTheme {
+                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { io.github.sherazi5110.cloudstream.ui.PhoneHome(state) }
+                    io.github.sherazi5110.cloudstream.ui.FloatingBar()
+                }
+            }
+        }
     }
 }
 

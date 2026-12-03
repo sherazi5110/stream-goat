@@ -189,7 +189,6 @@ fun MusicScreen() {
                         else -> "Delete" to { MusicLibrary.deletePlaylist(open); MusicUi.openList = null }
                     })
                 else -> {
-                    TopBar()
                     when (MusicUi.page) {
                         "explore" -> ExplorePage(::openMood)
                         "library" -> LibraryPage()

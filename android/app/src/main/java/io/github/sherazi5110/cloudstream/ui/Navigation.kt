@@ -1,0 +1,224 @@
+package io.github.sherazi5110.cloudstream.ui
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+/** The space the floating top bar takes on TV and tablets (pages other than Home start below it). */
+val TopNavHeight = 84.dp
+
+/** Home hides the top bar while its rows are scrolled up under it. */
+object TopNavState {
+    var hiddenOnHome by mutableStateOf(false)
+}
+
+/** The tabs in the top bar's pill (TV, tablet) and the phone's section chips, as this profile sees them. */
+internal fun sectionTabs(): List<Tab> = visibleTabs(listOf(Tab.HOME, Tab.LIVE, Tab.SPORTS, Tab.MUSIC, Tab.YOUTUBE))
+
+/** Tabs this profile sees: no Live TV for kids unless allowed, no Extensions for kids; the Settings switches. */
+internal fun visibleTabs(tabs: List<Tab>): List<Tab> = tabs.filter { t ->
+    when (t) {
+        Tab.LIVE -> io.github.sherazi5110.cloudstream.LiveTv.availableToProfile && io.github.sherazi5110.cloudstream.Settings.showLiveTv
+        Tab.MUSIC -> io.github.sherazi5110.cloudstream.Settings.showMusic
+        Tab.EXTENSIONS, Tab.MORE -> !ProfileUi.current.kids
+        Tab.YOUTUBE -> !ProfileUi.current.kids && io.github.sherazi5110.cloudstream.Settings.showYouTube
+        else -> true
+    }
+}
+
+// ---------------------------------------------------------------- TV and tablet
+
+/**
+ * The TV and tablet top bar (instead of the side rail): one pill with the logo and the tabs (Home · Live TV · Sports ·
+ * My list · Music · YouTube), then the date, Search, Extensions, Settings and the profile picture. ↑ from a page
+ * reaches it; it floats over Home's artwork and hides while Home's rows scroll under it.
+ */
+@Composable
+fun TopNav(modifier: Modifier = Modifier) {
+    val visible = !(Nav.tab == Tab.HOME && TopNavState.hiddenOnHome)
+    AnimatedVisibility(visible, modifier, enter = fadeIn() + slideInVertically { -it }, exit = fadeOut() + slideOutVertically { -it }) {
+        NavArea("top bar", listOf(androidx.compose.ui.focus.FocusDirection.Up)) { nav ->
+            androidx.compose.foundation.layout.BoxWithConstraints(nav.fillMaxWidth()) {
+            val roomy = maxWidth > 1150.dp
+            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 28.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    Modifier.shadow(14.dp, RoundedCornerShape(50)).background(Palette.bar, RoundedCornerShape(50))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50)).padding(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.size(44.dp).card(CircleShape, focusScale = 1.08f) { Nav.select(Tab.HOME) }.background(Color.White, CircleShape),
+                        contentAlignment = Alignment.Center) { Icon(Icons.Filled.Home, "Home", tint = Color(0xFF14181A), modifier = Modifier.size(24.dp)) }
+                    Wordmark(Modifier.padding(start = 12.dp, end = 14.dp))
+                    Row(Modifier.background(Color.Black.copy(alpha = 0.25f), RoundedCornerShape(50)).padding(3.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        visibleTabs(listOf(Tab.HOME, Tab.LIVE, Tab.SPORTS, Tab.LIBRARY, Tab.MUSIC, Tab.YOUTUBE)).forEach { TopTab(it) }
+                    }
+                }
+                Spacer(Modifier.weight(1f))
+                if (roomy) Clock(Modifier.padding(end = 14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    RoundButton(Icons.Filled.Search, "Search", selected = Nav.tab == Tab.SEARCH && Nav.stack.isEmpty()) { Nav.select(Tab.SEARCH) }
+                    if (Tab.EXTENSIONS in visibleTabs(listOf(Tab.EXTENSIONS)))
+                        RoundButton(Icons.Filled.Extension, "Extensions", selected = Nav.tab == Tab.EXTENSIONS && Nav.stack.isEmpty()) { Nav.select(Tab.EXTENSIONS) }
+                    if (Tab.MORE in visibleTabs(listOf(Tab.MORE)))
+                        RoundButton(Icons.Filled.Settings, "Settings", selected = Nav.tab == Tab.MORE && Nav.stack.isEmpty()) { Nav.select(Tab.MORE) }
+                    ProfileButton(46.dp)
+                }
+            }
+            }
+        }
+    }
+}
+
+/** "Stream Goat" with the goat word in the accent. */
+@Composable
+private fun Wordmark(modifier: Modifier = Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text("Stream", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.text, fontFamily = Inter)
+        Text("Goat", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.accent, fontFamily = Inter, modifier = Modifier.padding(start = 4.dp))
+    }
+}
+
+@Composable
+private fun TopTab(tab: Tab) {
+    val selected = Nav.tab == tab && Nav.stack.isEmpty()
+    val shape = RoundedCornerShape(50)
+    Text(tab.label, style = MaterialTheme.typography.labelLarge, color = if (selected) Palette.onAccent else Palette.text.copy(alpha = 0.82f),
+        maxLines = 1, modifier = Modifier.card(shape, focusScale = 1.06f) { Nav.select(tab) }
+            .then(if (selected) Modifier.background(Palette.accentBrush, shape) else Modifier)
+            .padding(horizontal = 18.dp, vertical = 10.dp))
+}
+
+/** "Thursday, December 3 · 12:28" (TV: the clock is the only one on screen). */
+@Composable
+private fun Clock(modifier: Modifier = Modifier) {
+    val text by produceState("") {
+        val day = java.text.SimpleDateFormat("EEEE, MMMM d", java.util.Locale.getDefault())
+        val time = android.text.format.DateFormat.getTimeFormat(io.github.sherazi5110.cloudstream.App.context)
+        while (true) {
+            val now = java.util.Date()
+            value = day.format(now) + "  ·  " + time.format(now)
+            kotlinx.coroutines.delay(20_000)
+        }
+    }
+    Text(text, style = MaterialTheme.typography.titleMedium, color = Palette.text.copy(alpha = 0.86f), maxLines = 1, modifier = modifier)
+}
+
+// ---------------------------------------------------------------- phone
+
+/**
+ * The phone's section chips: Home · Live TV · Sports · Music · YouTube, the open one in the accent. At the top of
+ * those five pages, so you can move between them anywhere.
+ */
+@Composable
+fun SectionChips(modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        sectionTabs().forEach { t -> Chip(t.label, Nav.tab == t) { Nav.select(t) } }
+    }
+}
+
+/** The phone's greeting: the profile picture (switches profile) and "Hello, name", with Downloads on the right. */
+@Composable
+fun PhoneHeader(modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        ProfileButton(46.dp)
+        Column(Modifier.padding(start = 6.dp).weight(1f)) {
+            Text("Profile ▾", style = MaterialTheme.typography.bodySmall, maxLines = 1)
+            Text("Hello, ${ProfileUi.current.name}", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Row(Modifier.background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(50)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(4.dp)) {
+            RoundButton(Icons.Filled.Download, "Downloads", size = 42.dp) { openLibraryDownloads = true; Nav.select(Tab.LIBRARY) }
+        }
+    }
+}
+
+/**
+ * The phone's floating bar: Home · Search · My list · Extensions · Settings. The open one grows into a white pill
+ * with its name.
+ */
+@Composable
+fun FloatingBar() {
+    val items = visibleTabs(listOf(Tab.HOME, Tab.SEARCH, Tab.LIBRARY, Tab.EXTENSIONS, Tab.MORE))
+    // Live TV, Sports, Music and YouTube are sections of Home here: their chips show Home's bar item as open.
+    val open = if (Nav.tab in sectionTabs()) Tab.HOME else Nav.tab
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 6.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
+        NavArea("bottom bar", listOf(androidx.compose.ui.focus.FocusDirection.Down)) { nav ->
+            Row(nav.shadow(16.dp, RoundedCornerShape(50)).background(Palette.bar, RoundedCornerShape(50))
+                .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(50)).padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                items.forEach { t -> BarItem(t, open == t && Nav.stack.isEmpty()) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BarItem(tab: Tab, selected: Boolean) {
+    val shape = RoundedCornerShape(50)
+    Row(Modifier.card(shape, focusScale = 1.08f) { Nav.select(tab) }.animateContentSize()
+        .background(if (selected) Color.White else Color.White.copy(alpha = 0.07f), shape)
+        .height(48.dp).padding(horizontal = if (selected) 18.dp else 13.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Icon(barIcon(tab), tab.label, tint = if (selected) Color(0xFF14181A) else Palette.text, modifier = Modifier.size(22.dp))
+        if (selected) Text(tab.label, style = MaterialTheme.typography.labelLarge, color = Color(0xFF14181A), maxLines = 1,
+            modifier = Modifier.padding(start = 8.dp))
+    }
+}
+
+private fun barIcon(tab: Tab): ImageVector = when (tab) {
+    Tab.HOME -> Icons.Filled.Home
+    Tab.SEARCH -> Icons.Filled.Search
+    Tab.LIBRARY -> Icons.Filled.VideoLibrary
+    Tab.EXTENSIONS -> Icons.Filled.Extension
+    else -> Icons.Filled.Settings
+}
+
+/** Space under a page for the floating bar when the page runs under it. */
+val PhoneBarSpace = PaddingValues(bottom = 84.dp)

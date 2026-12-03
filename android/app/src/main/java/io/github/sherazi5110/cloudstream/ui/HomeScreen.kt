@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PlayArrow
@@ -121,8 +122,18 @@ private fun NoExtensions() {
 // ---------------------------------------------------------------- phone
 
 @Composable
-private fun PhoneHome(state: HomeState) {
+internal fun PhoneHome(state: HomeState) {
     LazyColumn(Modifier.fillMaxSize(), state = state.phoneList, contentPadding = PaddingValues(bottom = 24.dp + LocalBottomInset.current)) {
+        item(key = "header") { PhoneHeader() }
+        item(key = "chips") { SectionChips() }
+        item(key = "from") {
+            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("From", style = MaterialTheme.typography.bodyMedium)
+                SourcePicker(state, plain = true)
+                Spacer(Modifier.weight(1f))
+                EditCatalogsButton(state)
+            }
+        }
         item(key = "hero") { PhoneHero(state) }
         if (state.continueWatching.isNotEmpty()) item(key = "continue") {
             ContinueRow(state.continueWatching, cardWidth = 200.dp)
@@ -136,56 +147,37 @@ private fun PhoneHome(state: HomeState) {
     }
 }
 
+/** The phone's hero: a large rounded poster card per top title (swipe for the next), its name and Watch now. */
 @Composable
 private fun PhoneHero(state: HomeState) {
     val featured = state.featured
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState { featured.size.coerceAtLeast(1) }
-    Box(Modifier.fillMaxWidth().height(560.dp)) {
-        if (featured.isEmpty()) Box(Modifier.fillMaxSize().background(Palette.surface))
-        else HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+    val rowName = state.sections.firstOrNull()?.list?.name
+    Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
+        if (featured.isEmpty()) { Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(440.dp).background(Palette.surface, RoundedCornerShape(30.dp))); return@Column }
+        HorizontalPager(pager, Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 12.dp) { page ->
             val item = featured[page]
             val details = rememberDetails(item.apiName, item.url)
-            Box(Modifier.fillMaxSize()) {
-                NetImage(details?.backgroundPosterUrl ?: details?.posterUrl ?: item.posterUrl, Modifier.fillMaxSize(),
-                    details?.posterHeaders ?: item.posterHeaders)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 0.55f), 0.25f to Color.Transparent, 0.55f to Color.Transparent, 1f to Palette.background)))
-                Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp).padding(bottom = 30.dp)) {
-                    state.sections.firstOrNull()?.let {
-                        Text("#${page + 1} in ${it.list.name}", style = MaterialTheme.typography.labelMedium)
-                    }
-                    Text(item.name, style = MaterialTheme.typography.displayLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(vertical = 6.dp))
-                    MetaLine(item, details)
-                    Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        PillButton("Play", Icons.Filled.PlayArrow, Modifier.weight(1f)) { Playback.playFrom(scope, item) }
-                        PillButton("More Info", Icons.Filled.Info, Modifier.weight(1f), primary = false) { openTitle(item) }
-                    }
+            Box(Modifier.fillMaxWidth().height(460.dp).shadow(20.dp, RoundedCornerShape(30.dp)).clip(RoundedCornerShape(30.dp)).card(RoundedCornerShape(30.dp), focusScale = 1f) { openTitle(item) }) {
+                NetImage(details?.posterUrl ?: item.posterUrl, Modifier.fillMaxSize(), details?.posterHeaders ?: item.posterHeaders)
+                Box(Modifier.fillMaxSize().grain().background(Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.92f))))
+                Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(item.name.uppercase(), style = MaterialTheme.typography.displayMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, letterSpacing = androidx.compose.ui.unit.TextUnit(2f, androidx.compose.ui.unit.TextUnitType.Sp))
+                    val facts = listOfNotNull(details?.year?.toString(), details?.duration?.takeIf { it > 0 }?.let { formatMinutes(it) },
+                        (details?.score?.toString(10) ?: item.scoreText())?.takeIf { it != "0" }?.let { "★ $it" }, rowName?.let { "#${page + 1} in $it" })
+                    if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f),
+                        modifier = Modifier.padding(top = 4.dp), maxLines = 1)
+                    PillButton("Watch now", Icons.Filled.PlayArrow, Modifier.padding(top = 14.dp)) { Playback.playFrom(scope, item) }
                 }
             }
         }
-        // Top bar over the banner: logo, extension picker, search.
-        Row(
-            Modifier.statusBarsPadding().padding(horizontal = 16.dp, vertical = 8.dp).fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Logo(34.dp)
-            SourcePicker(state)
-            EditCatalogsButton(state)
-            Spacer(Modifier.weight(1f))
-            Icon(Icons.Filled.Search, "Search", tint = Color.White,
-                modifier = Modifier.size(40.dp).card(CircleShape) { Nav.searchHome() }.padding(8.dp))
-        }
-        if (featured.size > 1) Row(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
+        if (featured.size > 1) Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             repeat(featured.size) { i ->
                 val selected = pager.currentPage == i
                 Box(Modifier.size(width = if (selected) 18.dp else 6.dp, height = 6.dp)
-                    .background(if (selected) Palette.accent else Color.White.copy(alpha = 0.4f), CircleShape))
+                    .background(if (selected) Palette.accent else Color.White.copy(alpha = 0.35f), CircleShape))
             }
         }
     }
@@ -206,13 +198,13 @@ fun MetaLine(item: SearchResponse?, details: LoadResponse?, modifier: Modifier =
 
 /** The extension Home shows, as a dropdown chip. */
 @Composable
-fun SourcePicker(state: HomeState, modifier: Modifier = Modifier) {
+fun SourcePicker(state: HomeState, modifier: Modifier = Modifier, plain: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     Box(modifier) {
         Row(
             Modifier.card(RoundedCornerShape(50)) { open = true }
-                .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50))
-                .padding(start = 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+                .then(if (plain) Modifier else Modifier.background(Palette.bar, RoundedCornerShape(50)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50)))
+                .padding(start = if (plain) 6.dp else 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(state.api?.name ?: "Source", style = MaterialTheme.typography.labelLarge, maxLines = 1,
@@ -305,150 +297,135 @@ fun CatalogRow(
 // ---------------------------------------------------------------- wide (landscape, TV)
 
 /**
- * The Linux app's Home: a full-width banner with the title on the left (extension, logo or name, facts,
- * "#1 in …", plot, Play / More Info) and dots on the right, then Continue Watching and the catalogs.
- * The banner slides by itself and can be swiped; on TV it follows the focused card.
+ * TV and tablet Home: the title's artwork fills the screen (under the floating top bar), its details over it (what
+ * it's #1 in, title or logo, facts, plot, Play · More info · + My list), the extension picker and Catalogs under the
+ * bar, then Continue watching and the catalog rows. The title slides by itself every 9 seconds.
  */
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal fun WideHome(state: HomeState) {
-    var focused by remember { mutableStateOf<SearchResponse?>(null) }
     val list = state.wideList
-    // Liquid glass: what scrolls under the top bar is blurred and fades out, with no hard edge (Apple's scroll edge).
-    val topHaze = dev.chrisbanes.haze.rememberHazeState()
-    BoxWithConstraints(Modifier.fillMaxSize()) {
-        // The banner is a rounded card below the top bar (nothing drawn over it), so a little shorter than full-bleed.
-        val bannerHeight = (maxHeight * 0.62f).coerceIn(300.dp, 560.dp)
-        val scope = rememberCoroutineScope()
-        // On a TV, Compose scrolls a list so the focused item sits a third of the way down (the TV "pivot"). With the
-        // remote on the banner's Play button that pushed the banner's top (logo, title) up under the top bar. Here
-        // the list only scrolls as far as needed, and the banner always shows whole when it has the focus.
-        // Moving down from the banner with the remote: the list used to scroll only as far as the row needed, leaving
-        // the banner's bottom strip (Play, More Info) under the see-through top bar. Now the banner goes all the way
-        // under the bar, and the row sits just below it.
-        val density = androidx.compose.ui.platform.LocalDensity.current
-        val barPx = with(density) { (androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp).toPx() }
-        fun hideBannerUnderBar() {
-            scope.launch {
-                kotlinx.coroutines.delay(60)   // after the focus scroll
-                val banner = list.layoutInfo.visibleItemsInfo.firstOrNull { it.key == "banner" } ?: return@launch
-                val bottom = banner.offset + banner.size
-                if (bottom > barPx) list.animateScrollBy(bottom - barPx)
-            }
+    val featured = if (io.github.sherazi5110.cloudstream.Settings.heroSlider) state.featured else state.featured.take(1)
+    val pager = rememberPagerState { featured.size.coerceAtLeast(1) }
+    var holding by remember { mutableStateOf(false) }
+    LaunchedEffect(featured.size, holding) {
+        while (featured.size > 1 && !holding) {
+            delay(9_000)
+            pager.animateScrollToPage((pager.currentPage + 1) % featured.size)
         }
+    }
+    val current = featured.getOrNull(pager.currentPage.coerceIn(0, (featured.size - 1).coerceAtLeast(0)))
+    // The top bar steps aside while the rows scroll up under it.
+    val scrolled by androidx.compose.runtime.remember { androidx.compose.runtime.derivedStateOf { list.firstVisibleItemIndex > 0 } }
+    LaunchedEffect(scrolled) { TopNavState.hiddenOnHome = scrolled }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { TopNavState.hiddenOnHome = false } }
+    val scope = rememberCoroutineScope()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val heroHeight = (maxHeight * 0.7f).coerceIn(360.dp, 680.dp)
+        Backdrop(current, Modifier.fillMaxWidth().height(maxHeight * 0.92f), dim = scrolled)
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides if (isTv) CenterScroll else MinimalScroll) {
-        LazyColumn(Modifier.fillMaxSize().then(if (Palette.isGlass) Modifier.hazeSource(topHaze) else Modifier), state = list, contentPadding = PaddingValues(bottom = 32.dp + LocalBottomInset.current)) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 32.dp + LocalBottomInset.current)) {
             item(key = "banner") {
                 Box(Modifier.onFocusChanged { f ->
+                    holding = f.hasFocus
                     if (f.hasFocus && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)) scope.launch { list.animateScrollToItem(0) }
-                }) { WideBanner(state, focused, bannerHeight) }
+                }) { HeroInfo(state, featured, pager, heroHeight) }
             }
-            if (state.continueWatching.isNotEmpty()) item(key = "continue") {
-                Box(Modifier.onFocusChanged { if (it.hasFocus) hideBannerUnderBar() }) { ContinueRow(state.continueWatching, 280.dp) }
-            }
-            uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
-                Box(Modifier.onFocusChanged { if (it.hasFocus) hideBannerUnderBar() }) {
-                    CatalogRow(section, 140.dp)
-                }
-            }
+            if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp) }
+            uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section -> CatalogRow(section, 140.dp) }
             if (state.loading && state.sections.isEmpty()) item { Spinner(Modifier.fillMaxWidth().height(200.dp)) }
             if (state.offline && state.sections.isEmpty()) item { OfflineState(Modifier.fillMaxWidth()) { state.catalogVersion++ } }
             if (nothingCame(state)) item { NothingCame(state) }
         }
         }
-        // Fixed top bar; it gets a backdrop as soon as the page scrolls, so nothing shows through it.
-        val scrolled = list.firstVisibleItemIndex > 0 || list.firstVisibleItemScrollOffset > 0
-        TopBar(
-            when {
-                !scrolled -> Modifier
-                Palette.isGlass && Glass.canBlur -> Modifier.hazeEffect(topHaze, HazeStyle(Color.Transparent, HazeTint(Palette.background.copy(alpha = 0.55f)), 24.dp, 0f)) {
-                    progressive = dev.chrisbanes.haze.HazeProgressive.verticalGradient(startIntensity = 1f, endIntensity = 0f)
-                }
-                Palette.isGlass -> Modifier.background(Brush.verticalGradient(listOf(Palette.background.copy(alpha = 0.92f), Palette.background.copy(alpha = 0.7f), Color.Transparent)))
-                else -> Modifier.background(Palette.background.copy(alpha = 0.94f))
-            },
-        ) {
-            SourcePicker(state)
-            Spacer(Modifier.width(10.dp))
-            EditCatalogsButton(state)
-        }
     }
     if (state.editing) HomeEditor(state) { state.editing = false }
 }
 
+/**
+ * The selected title's artwork behind Home: it fills the screen and fades into the page on the left and at the
+ * bottom (film grain over it). Dims while the rows are scrolled up. With "Colours from artwork" on, its colour
+ * becomes the accent.
+ */
 @Composable
-private fun WideBanner(state: HomeState, focused: SearchResponse?, height: androidx.compose.ui.unit.Dp) {
-    val featured = if (io.github.sherazi5110.cloudstream.Settings.heroSlider) state.featured else state.featured.take(1)
-    val pager = rememberPagerState { featured.size.coerceAtLeast(1) }
-    // Slides every 9 seconds (unless a card on TV holds the banner).
-    LaunchedEffect(featured.size, focused) {
-        while (featured.size > 1 && focused == null) {
-            delay(9_000)
-            pager.animateScrollToPage((pager.currentPage + 1) % featured.size)
+private fun Backdrop(item: SearchResponse?, modifier: Modifier, dim: Boolean) {
+    val shade by androidx.compose.animation.core.animateFloatAsState(if (dim) 0.72f else 0f, label = "dim")
+    androidx.compose.animation.Crossfade(item, modifier, label = "backdrop") { it ->
+        Box(Modifier.fillMaxSize()) {
+            if (it != null) {
+                val details = rememberDetails(it.apiName, it.url)
+                val info = rememberMetadata(details)
+                val art = io.github.sherazi5110.cloudstream.Metadata.artwork
+                val url = info?.backdrop?.takeIf { art } ?: details?.backgroundPosterUrl ?: details?.posterUrl ?: it.posterUrl
+                NetImage(url, Modifier.fillMaxSize(), details?.posterHeaders ?: it.posterHeaders, alignment = Alignment.TopCenter, placeholder = false,
+                    onImage = if (ThemeState.fromArtwork) { img -> ArtworkColour.of(url ?: "", img)?.let { c -> ThemeState.artwork = c } } else null)
+            }
+            Box(Modifier.fillMaxSize().grain().background(Brush.horizontalGradient(
+                0f to Palette.background, 0.30f to Palette.background.copy(alpha = 0.88f), 0.55f to Palette.background.copy(alpha = 0.35f),
+                0.8f to Color.Transparent)))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to Palette.background.copy(alpha = 0.5f), 0.18f to Color.Transparent, 0.5f to Color.Transparent, 0.78f to Palette.background.copy(alpha = 0.9f),
+                1f to Palette.background)))
+            if (shade > 0f) Box(Modifier.fillMaxSize().background(Palette.background.copy(alpha = shade)))
         }
     }
+}
+
+/** Over the backdrop: the extension picker and Catalogs (under the bar), then the title's details and buttons. */
+@Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun HeroInfo(state: HomeState, featured: List<SearchResponse>, pager: androidx.compose.foundation.pager.PagerState, height: androidx.compose.ui.unit.Dp) {
     val rowName = state.sections.firstOrNull()?.list?.name
-    // At least [height] tall, taller when the title, plot and buttons need it: on a short screen (a 1080p TV is
-    // only 540 units tall to the app) the text used to run off the top of the banner.
-    // A card with rounded corners that starts below the top bar (extension picker, Catalogs, Search, profile), lined
-    // up with it, so the bar never covers the picture and every corner looks the same.
-    val topBarSpace = androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 66.dp
-    val cardShape = RoundedCornerShape(24.dp)
-    Box(Modifier.fillMaxWidth().padding(start = 24.dp, end = 24.dp, top = topBarSpace)
-        .shadow(18.dp, cardShape, clip = false).clip(cardShape).heightIn(min = height)) {
-        if (featured.isEmpty()) Box(Modifier.fillMaxWidth().height(height).background(Palette.surface))
-        else if (focused != null) BannerPage(focused, featured.indexOfFirst { it.url == focused.url }.takeIf { it >= 0 }, rowName, height)
-        else HorizontalPager(pager, Modifier.fillMaxWidth()) { page -> BannerPage(featured[page], page, rowName, height) }
-        if (featured.size > 1 && focused == null) Row(
-            Modifier.align(Alignment.BottomEnd).padding(end = 40.dp, bottom = 28.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
+    Box(Modifier.fillMaxWidth().height(height)) {
+        Row(Modifier.statusBarsPadding().padding(start = 48.dp, top = TopNavHeight - 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SourcePicker(state)
+            EditCatalogsButton(state)
+        }
+        if (featured.isEmpty()) return@Box
+        // A pager with no picture of its own: swiping (tablets) changes the title; the backdrop follows it.
+        HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
+            Box(Modifier.fillMaxSize()) { TitleInfo(featured[page], page, rowName, Modifier.align(Alignment.BottomStart), compact = height < 460.dp) }
+        }
+        if (featured.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 30.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
             repeat(featured.size) { i ->
                 val selected = pager.currentPage == i
-                Box(Modifier.size(width = if (selected) 22.dp else 7.dp, height = 7.dp)
-                    .background(if (selected) Palette.accent else Color.White.copy(alpha = 0.4f), CircleShape))
+                Box(Modifier.size(width = if (selected) 30.dp else 9.dp, height = 9.dp)
+                    .background(if (selected) Palette.text else Color.White.copy(alpha = 0.35f), CircleShape))
             }
         }
     }
 }
 
 @Composable
-private fun BannerPage(item: SearchResponse, rank: Int?, rowName: String?, height: androidx.compose.ui.unit.Dp) {
-    val compact = height < 460.dp
+private fun TitleInfo(item: SearchResponse, rank: Int, rowName: String?, modifier: Modifier, compact: Boolean) {
     val details = rememberDetails(item.apiName, item.url)
     val info = rememberMetadata(details)
     val art = io.github.sherazi5110.cloudstream.Metadata.artwork
     val scope = rememberCoroutineScope()
     val playFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) { if (isTv && rank == 0 && !FocusKeeper.returning) runCatching { playFocus.requestFocus() } }
-    Box(Modifier.fillMaxWidth().heightIn(min = height)) {
-        NetImage(info?.backdrop?.takeIf { art } ?: details?.backgroundPosterUrl ?: details?.posterUrl ?: item.posterUrl, Modifier.matchParentSize(),
-            details?.posterHeaders ?: item.posterHeaders)
-        Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
-            0f to Palette.background.copy(alpha = 0.95f), 0.45f to Palette.background.copy(alpha = 0.55f), 0.75f to Color.Transparent)))
-        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
-            0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.55f))))
-        Column(Modifier.align(Alignment.BottomStart).padding(start = 36.dp, top = 24.dp, bottom = if (compact) 20.dp else 28.dp).widthIn(max = 560.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Logo(18.dp)
-                Text(item.apiName.uppercase(), style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(start = 8.dp))
-            }
-            val logo = details?.logoUrl ?: info?.logo?.takeIf { art }
-            if (logo != null) NetImage(logo, Modifier.padding(vertical = if (compact) 8.dp else 12.dp).height(if (compact) 64.dp else 96.dp).widthIn(max = 460.dp).fillMaxWidth(),
-                contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, placeholder = false)
-            else Text(item.name, style = MaterialTheme.typography.displayLarge, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(vertical = 10.dp))
-            MetaLine(item, details)
-            if (rank != null && rowName != null) Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Tv, null, tint = Color.White, modifier = Modifier.size(20.dp))
-                Text("#${rank + 1} in $rowName", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = 8.dp))
-            }
-            (details?.plot?.takeIf { it.isNotBlank() } ?: info?.overview)?.let {
-                Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = if (compact) 2 else 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 10.dp))
-            }
-            Row(Modifier.padding(top = if (compact) 12.dp else 18.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                PillButton("Play", Icons.Filled.PlayArrow, Modifier.focusRequester(playFocus), compact = true) { Playback.playFrom(scope, item) }
-                PillButton("More Info", Icons.Filled.Info, primary = false, compact = true) { openTitle(item) }
+    var bookmarked by remember(item.url) { mutableStateOf(Library.isBookmarked(item.apiName, item.url)) }
+    Column(modifier.padding(start = 48.dp, bottom = if (compact) 16.dp else 28.dp, end = 24.dp).widthIn(max = if (compact) 600.dp else 720.dp)) {
+        val kicker = listOfNotNull(rowName?.let { "#${rank + 1} in $it" }, details?.tags?.take(3)?.takeIf { it.isNotEmpty() }?.joinToString(", "))
+        if (kicker.isNotEmpty()) Text(kicker.joinToString("  ·  "), style = MaterialTheme.typography.titleMedium, color = Palette.accent.copy(alpha = 0.95f), maxLines = 1)
+        val logo = details?.logoUrl ?: info?.logo?.takeIf { art }
+        if (logo != null) NetImage(logo, Modifier.padding(vertical = if (compact) 6.dp else 12.dp).height(if (compact) 64.dp else 110.dp).widthIn(max = 520.dp).fillMaxWidth(),
+            contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, placeholder = false)
+        else Text(item.name, style = MaterialTheme.typography.displayLarge.copy(
+            fontSize = androidx.compose.ui.unit.TextUnit(if (compact) 34f else 52f, androidx.compose.ui.unit.TextUnitType.Sp),
+            lineHeight = androidx.compose.ui.unit.TextUnit(if (compact) 38f else 56f, androidx.compose.ui.unit.TextUnitType.Sp)),
+            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = if (compact) 6.dp else 10.dp))
+        MetaLine(item, details)
+        (details?.plot?.takeIf { it.isNotBlank() } ?: info?.overview)?.let {
+            Text(it, style = MaterialTheme.typography.bodyLarge, color = Palette.text.copy(alpha = 0.78f), maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = if (compact) 6.dp else 12.dp))
+        }
+        Row(Modifier.padding(top = if (compact) 12.dp else 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PillButton("Play", Icons.Filled.PlayArrow, Modifier.focusRequester(playFocus), compact = compact) { Playback.playFrom(scope, item) }
+            PillButton("More info", Icons.Filled.Info, primary = false, compact = compact) { openTitle(item) }
+            PillButton(if (bookmarked) "In My list" else "My list", if (bookmarked) Icons.Filled.Check else Icons.Filled.Add, primary = false, compact = compact) {
+                bookmarked = Library.toggleBookmark(io.github.sherazi5110.cloudstream.Bookmark(item.apiName, item.url, item.name, item.posterUrl,
+                    item.type?.name, System.currentTimeMillis()))
             }
         }
     }
@@ -480,7 +457,7 @@ private fun ViewAllTile(title: String, width: androidx.compose.ui.unit.Dp, onCli
 private fun EditCatalogsButton(state: HomeState) {
     Row(
         Modifier.card(RoundedCornerShape(50)) { state.editing = true }
-            .background(Color.Black.copy(alpha = 0.45f), RoundedCornerShape(50))
+            .background(Palette.bar, RoundedCornerShape(50)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
