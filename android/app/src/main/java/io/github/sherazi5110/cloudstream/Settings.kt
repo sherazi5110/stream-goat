@@ -339,6 +339,11 @@ object Settings {
         get() = string("layout", "auto")
         set(v) = put("layout", v)
 
+    /** Extensions pinned to the top of Home's extension picker (hold one to pin it), in pin order. */
+    var pinnedProviders: List<String>
+        get() = string("pinned_providers", "").split('\n').filter { it.isNotBlank() }
+        set(v) = put("pinned_providers", v.joinToString("\n"))
+
     var lastHomeProvider: String?
         get() = string("last_home_provider", "").ifBlank { null }
         set(v) = put("last_home_provider", v ?: "")

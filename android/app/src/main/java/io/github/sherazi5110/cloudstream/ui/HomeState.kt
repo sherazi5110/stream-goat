@@ -68,8 +68,8 @@ fun rememberHomeState(): HomeState {
     val state = remember { sharedHome }
     val version by PluginManager.version.collectAsState()
     LaunchedEffect(version) {
-        val list = Engine.providers().filter { it.hasMainPage }
-        state.providers = list
+        state.providers = Engine.providers().filter { it.hasMainPage }.let(::pinnedFirst)
+        val list = state.providers
         val keep = state.api?.name ?: Settings.lastHomeProvider
         state.api = list.firstOrNull { it.name == keep } ?: list.firstOrNull()
     }
@@ -127,4 +127,17 @@ fun openTitle(e: WatchEntry) = Nav.open(Screen.Details(e.apiName, e.url, e.name,
 fun WatchEntry.leftText(): String {
     val left = ((duration - position) / 60).toInt().coerceAtLeast(1)
     return listOfNotNull(episodeLabel?.substringBefore(" · ")?.takeIf { it.isNotBlank() && it != name }, "$left min left").joinToString(" · ")
+}
+
+/** Pinned extensions first (in the order they were pinned), then the rest by name. */
+internal fun pinnedFirst(list: List<MainAPI>): List<MainAPI> {
+    val pins = Settings.pinnedProviders
+    return list.filter { it.name in pins }.sortedBy { pins.indexOf(it.name) } + list.filter { it.name !in pins }
+}
+
+/** Pins [api] to the top of Home's extension picker, or unpins it. */
+fun HomeState.togglePin(api: MainAPI) {
+    val pins = Settings.pinnedProviders
+    Settings.pinnedProviders = if (api.name in pins) pins - api.name else pins + api.name
+    providers = pinnedFirst(providers)
 }

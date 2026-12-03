@@ -50,6 +50,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Explore
 import androidx.compose.material.icons.filled.Close
@@ -237,13 +238,18 @@ fun SourcePicker(state: HomeState, modifier: Modifier = Modifier, plain: Boolean
             Icon(Icons.Filled.ArrowDropDown, null, tint = Color.White)
         }
         DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.freshOkOnly()) {
+            val pins = io.github.sherazi5110.cloudstream.Settings.pinnedProviders
             state.providers.forEach { api ->
-                DropdownMenuItem(
-                    text = { Text(api.name) },
-                    leadingIcon = { if (api == state.api) Icon(Icons.Filled.Check, null, tint = Palette.accent) },
-                    onClick = { open = false; state.choose(api) },
-                )
+                // Tap: show it on Home. Hold (or hold OK on a remote): pin it to the top of this list, or unpin it.
+                val pinned = api.name in pins
+                Row(Modifier.widthIn(min = 220.dp).card(RoundedCornerShape(8.dp), focusScale = 1.02f, onLongClick = { state.togglePin(api) }) { open = false; state.choose(api) }
+                    .padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(22.dp)) { if (api == state.api) Icon(Icons.Filled.Check, null, tint = Palette.accent) }
+                    Text(api.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false))
+                    if (pinned) Icon(Icons.Filled.Star, "Pinned", tint = Palette.accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
+                }
             }
+            Text("Hold an extension to pin it to the top", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
         }
     }
 }

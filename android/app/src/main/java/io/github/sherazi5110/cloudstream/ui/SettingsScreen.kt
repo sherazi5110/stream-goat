@@ -619,10 +619,35 @@ private fun MetadataSection() {
         val next = if (link in now) now - link else now + link
         Settings.mdblistLinks = next; links = next.joinToString("\n")
     }
-    androidx.compose.material3.OutlinedTextField(links, { links = it; Settings.mdblistLinks = it.lines() }, minLines = 2,
-        label = { Text("Lists added (or paste a list's link, one per line)") }, placeholder = { Text("https://mdblist.com/lists/user/list-name") },
-        modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
-    Hint("Each list becomes a row on Home; its titles open through Cinemeta (Extensions → Stremio add-ons).")
+    // One list at a time: paste its link, Add; each added list has its own delete button.
+    var newLink by remember { mutableStateOf("") }
+    var linkError by remember { mutableStateOf<String?>(null) }
+    fun addLink() {
+        val found = Regex("(?:https?://)?(?:www\\.)?mdblist\\.com/lists/[^\\s]+").findAll(newLink).map { it.value.trim().trimEnd('/') }.toList()
+        if (found.isEmpty()) { linkError = "That isn't a list link: it looks like https://mdblist.com/lists/user/list-name"; return }
+        val now = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() }
+        val next = now + found.map { if (it.startsWith("http")) it else "https://$it" }.filter { it !in now }
+        Settings.mdblistLinks = next; links = next.joinToString("\n"); newLink = ""; linkError = null
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.OutlinedTextField(newLink, { newLink = it; linkError = null }, singleLine = true,
+            label = { Text("Paste a list's link") }, placeholder = { Text("https://mdblist.com/lists/user/list-name") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { addLink() }), modifier = Modifier.weight(1f))
+        PillButton("Add", Icons.Filled.Add, compact = true, modifier = Modifier.padding(start = 10.dp)) { addLink() }
+    }
+    linkError?.let { Hint(it) }
+    links.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { link ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(link.substringAfter("/lists/").replace('/', ' ').replace('-', ' '), style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            IconAction(Icons.Filled.Delete, "Remove") {
+                val next = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() && it != link }
+                Settings.mdblistLinks = next; links = next.joinToString("\n")
+            }
+        }
+    }
+    Hint("Pick MDBList in Home's extension picker to see your lists, a row each. Opening a title searches all your extensions for it.")
     val checkScope = rememberCoroutineScope()
     var report by remember { mutableStateOf<List<String>?>(null) }
     PillButton("Check lists", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
