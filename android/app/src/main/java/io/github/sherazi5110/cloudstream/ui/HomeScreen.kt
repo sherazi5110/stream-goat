@@ -106,6 +106,28 @@ private fun NoExtensions() {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (progress.running) Spinner()
         else androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // Installed, but none can fill Home: say why instead of welcoming (GitHub #99).
+            val installed = io.github.sherazi5110.cloudstream.PluginManager.installed()
+            if (installed.isNotEmpty()) {
+                val failed = io.github.sherazi5110.cloudstream.PluginManager.failures
+                val loaded = io.github.sherazi5110.cloudstream.Engine.allProviders().filter { it.hasMainPage }
+                val hidden = loaded.filter { !io.github.sherazi5110.cloudstream.ContentFilter.allows(it) }
+                val why = buildList {
+                    if (failed.isNotEmpty()) add("${failed.size} couldn't load: " + failed.entries.take(3).joinToString("; ") { (n, e) -> "$n (${e.message ?: e.javaClass.simpleName})".take(120) })
+                    if (hidden.isNotEmpty()) add("${hidden.size} are hidden by your extension languages or preferred media (Settings → Providers), or by this profile.")
+                    if (failed.isEmpty() && hidden.isEmpty()) add("None of them has a Home page of its own (some extensions only search).")
+                }
+                EmptyState("${installed.size} extensions installed, none on Home", why.joinToString("\n"), button = "Extensions") { Nav.select(Tab.EXTENSIONS) }
+                if (hidden.isNotEmpty()) PillButton("Show all languages and media", null, primary = false) {
+                    io.github.sherazi5110.cloudstream.Settings.extensionLanguages = emptySet()
+                    io.github.sherazi5110.cloudstream.Settings.mediaTypes = emptySet()
+                    io.github.sherazi5110.cloudstream.PluginManager.bumpVersion()
+                }
+                if (failed.isNotEmpty()) PillButton("Try loading them again", null, primary = false, modifier = Modifier.padding(top = 8.dp)) {
+                    kotlinx.coroutines.GlobalScope.launch { runCatching { io.github.sherazi5110.cloudstream.PluginManager.loadAll() }; io.github.sherazi5110.cloudstream.PluginManager.bumpVersion() }
+                }
+                return@Column
+            }
             EmptyState(
                 "Welcome to Stream Goat",
                 "Add a repository and install an extension to fill Home. Extensions are the same ones the official app uses.",

@@ -182,6 +182,8 @@ fun MusicScreen() {
         Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding()) {
             val mood = MusicUi.mood
             val open = MusicUi.openList
+            // Home · Explore · Library and Search (it went missing in 12.0.0's first builds).
+            if (!MusicUi.searching && mood == null && open == null) TopBar()
             when {
                 MusicUi.searching -> SearchPage(::search)
                 mood != null -> TrackListPage(mood.first, mood.second, onBack = { MusicUi.mood = null })

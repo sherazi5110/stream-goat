@@ -5,6 +5,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.memory.MemoryCache
+import coil3.request.allowHardware
 import coil3.request.allowRgb565
 import okio.Path.Companion.toOkioPath
 
@@ -37,6 +38,9 @@ object Images {
                     } else diskCache(null)
                 }
                 .allowRgb565(low)
+                // No hardware bitmaps: each one holds a graphics buffer (a dmabuf file) for as long as it's cached, and
+                // with hundreds of posters the app ran past Android's 1024 open files and closed (GitHub #85, #100).
+                .allowHardware(false)
                 .build()
         }
     }
