@@ -19,6 +19,7 @@ import io.github.sherazi5110.cloudstream.Settings
 import io.github.sherazi5110.cloudstream.Titles
 import io.github.sherazi5110.cloudstream.WatchEntry
 import kotlinx.coroutines.flow.collect
+import kotlinx.coroutines.launch
 
 /** What Home shows: the chosen extension's catalogs (as they arrive) and Continue Watching. */
 class HomeState {
@@ -40,6 +41,36 @@ class HomeState {
 
     /** Banner titles: the first few of the first row. */
     val featured: List<SearchResponse> get() = sections.firstOrNull()?.list?.list.orEmpty().filterNot { io.github.sherazi5110.cloudstream.Hidden.isHidden(it.url) }.take(6)
+
+    private var job: kotlinx.coroutines.Job? = null
+    private var loadingFor: Any? = null
+
+    /**
+     * Loads Home's rows for the chosen extension, once: the loading runs on its own (not on the screen), so opening a
+     * title while slow rows are still coming and going back doesn't start again from an empty page at the top.
+     */
+    fun load() {
+        val api = api ?: run { sections.clear(); return }
+        val key = listOf(api.name, catalogVersion, io.github.sherazi5110.cloudstream.ContentFilter.nsfwAllowed)
+        if (loadingFor == key && (job?.isActive == true || sections.isNotEmpty())) return
+        loadingFor = key
+        job?.cancel()
+        sections.clear()
+        Nav.homeProvider = api.name
+        // Next start, this extension loads before the others so Home shows sooner (as in the official app).
+        api.sourcePlugin?.let { if (it != Settings.homePluginFile) Settings.homePluginFile = it }
+        loading = true
+        offline = false
+        job = io.github.sherazi5110.cloudstream.App.scope.launch(kotlinx.coroutines.Dispatchers.Main) {
+            Engine.home(listOf(api)).collect { section ->
+                val i = sections.indexOfFirst { it.order > section.order }.let { if (it == -1) sections.size else it }
+                sections.add(i, section)
+            }
+            loading = false
+            offline = sections.isEmpty() && !io.github.sherazi5110.cloudstream.App.online()
+            if (sections.isEmpty()) loadingFor = null
+        }
+    }
 
     fun choose(api: MainAPI) {
         Settings.lastHomeProvider = api.name
@@ -71,27 +102,10 @@ fun rememberHomeState(): HomeState {
         state.providers = Engine.providers().filter { it.hasMainPage }.let(::pinnedFirst)
         val list = state.providers
         val keep = state.api?.name ?: Settings.lastHomeProvider
-        state.api = list.firstOrNull { it.name == keep } ?: list.firstOrNull()
+        // The same extension stays the same: replacing it with a new copy used to load Home again.
+        if (state.api == null || list.none { it.name == state.api?.name }) state.api = list.firstOrNull { it.name == keep } ?: list.firstOrNull()
     }
-    LaunchedEffect(state.api, state.catalogVersion) {
-        val api = state.api ?: run { state.sections.clear(); return@LaunchedEffect }
-        val key = listOf(api.name, System.identityHashCode(api), state.catalogVersion, io.github.sherazi5110.cloudstream.ContentFilter.nsfwAllowed)
-        if (state.loadedFor == key && state.sections.isNotEmpty()) return@LaunchedEffect
-        state.loadedFor = null
-        state.sections.clear()
-        Nav.homeProvider = api.name
-        // Next start, this extension loads before the others so Home shows sooner (as in the official app).
-        api.sourcePlugin?.let { if (it != Settings.homePluginFile) Settings.homePluginFile = it }
-        state.loading = true
-        state.offline = false
-        Engine.home(listOf(api)).collect { section ->
-            val i = state.sections.indexOfFirst { it.order > section.order }.let { if (it == -1) state.sections.size else it }
-            state.sections.add(i, section)
-        }
-        state.loading = false
-        state.offline = state.sections.isEmpty() && !io.github.sherazi5110.cloudstream.App.online()
-        if (state.sections.isNotEmpty()) state.loadedFor = key
-    }
+    LaunchedEffect(state.api?.name, state.catalogVersion) { state.load() }
     DisposableEffect(Unit) {
         state.continueWatching = Library.continueWatching()
         val off = Library.onChange { state.continueWatching = Library.continueWatching() }

@@ -76,17 +76,20 @@ private val gridCells @Composable get() = if (isWide) GridCells.Adaptive(140.dp)
 fun CatalogScreen(screen: Screen.Catalog) {
     val api = remember(screen) { Engine.provider(screen.apiName) }
     val section = remember(api) { api?.let { Catalogs.all(it).firstOrNull { e -> e.section.name == screen.sectionName }?.section } }
-    val items = remember(screen) { mutableStateListOf<SearchResponse>() }
-    var page by remember(screen) { mutableStateOf(0) }
-    var hasNext by remember(screen) { mutableStateOf(true) }
-    var loading by remember(screen) { mutableStateOf(false) }
-    val grid = rememberLazyGridState()
+    // Kept while a title opened from here is on screen: back comes to the same titles at the same place.
+    val kept = remember(screen) { CatalogMemory.of(screen) }
+    val items = kept.items
+    var page by kept.page
+    var hasNext by kept.hasNext
+    var loading by kept.loading
+    val grid = kept.grid
     val nearEnd by remember { derivedStateOf { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 >= items.size - 12 } }
 
     // One loop per screen: wait until the user nears the end, load the next page, repeat until the
     // extension says there are no more. (Keying an effect on `loading` would cancel its own request.)
     LaunchedEffect(screen) {
         if (api == null || section == null) { hasNext = false; return@LaunchedEffect }
+        loading = false   // a load stopped by leaving the page starts again
         while (hasNext) {
             snapshotFlow { nearEnd }.first { it }
             loading = true
@@ -364,4 +367,19 @@ internal fun RecentSearches(
             }
         }
     }
+}
+
+/** "View all" pages you opened lately: their titles, pages loaded and scroll position (the last 6). */
+internal object CatalogMemory {
+    class Page {
+        val items = mutableStateListOf<SearchResponse>()
+        val page = mutableStateOf(0)
+        val hasNext = mutableStateOf(true)
+        val loading = mutableStateOf(false)
+        val grid = androidx.compose.foundation.lazy.grid.LazyGridState()
+    }
+    private val pages = object : LinkedHashMap<String, Page>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Page>) = size > 6
+    }
+    fun of(s: Screen.Catalog): Page = pages.getOrPut("${s.apiName}|${s.sectionName}|${s.title}") { Page() }
 }
