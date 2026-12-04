@@ -740,6 +740,7 @@ private fun AboutSection() {
         }
     }
     Hint("GPL-3.0. Extensions and their content come from third parties; this app hosts nothing.")
+    Hint("Profile avatars from DiceBear (dicebear.com): Adventurer and Lorelei by Lisa Wischofsky, Big Smile by Ashley Seo, Micah by Micah Lanier, Personas by Draftbit (CC BY 4.0; Lorelei CC0), Notionists by Zoish (CC0), Avataaars by Pablo Stanley (free for any use).")
 }
 
 /** Settings → Player → Torrents: off until the person has read what it means. */

@@ -210,6 +210,7 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
     private val preview = StackPane()
     private val pictures = FlowPane(10.0, 10.0)
     private val characters = FlowPane(10.0, 10.0)
+    private val styles = Avatars.dicebear.associate { it.first to FlowPane(10.0, 10.0) }
     private val colors = hbox(10.0)
     private val kidsBox = VBox(14.0)
     private val pin = PasswordField().apply {
@@ -240,6 +241,7 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
         }).toTypedArray())
         val body = vbox(20.0,
             hbox(24.0, preview, vbox(10.0, label("Name", "bold"), name, error, picture)).apply { alignment = Pos.CENTER_LEFT },
+            *styles.map { (name, pane) -> vbox(10.0, label(name, "bold"), pane) }.toTypedArray(),
             vbox(10.0, label("Illustrated", "bold"), pictures),
             vbox(10.0, label("Cartoon", "bold"), characters),
             vbox(10.0, label("Background", "bold"), colors),
@@ -285,6 +287,7 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
         }
         pictures.children.setAll(choices(Avatars.illustrated))
         characters.children.setAll(choices(Avatars.cartoon))
+        Avatars.dicebear.forEach { (name, ids) -> styles[name]?.children?.setAll(choices(ids)) }
         // The colour behind the picture: none (see-through), a ready one, or any colour.
         val current = Avatars.colourOf(avatar)
         val none = label("None", "chip").apply { if (current == null) styleClass += "selected"; onClick { avatar = Avatars.withColour(avatar, null); renderAvatar() } }

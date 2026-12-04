@@ -71,7 +71,12 @@ import io.github.sherazi5110.cloudstream.Profiles
 object Avatars {
     val illustrated = (1..33).map { "i%02d".format(it) }
     val cartoon = (1..23).map { "c%02d".format(it) }
-    val all = illustrated + cartoon
+    /** DiceBear's styles (dicebear.com): drawn without a background, so the colour behind them is yours to pick. */
+    val dicebear = listOf("Adventurer" to "adv", "Avataaars" to "ava", "Big Smile" to "big", "Lorelei" to "lor", "Micah" to "mic",
+        "Notionists" to "not", "Personas" to "per").map { (name, p) -> name to (1..12).map { "$p%02d".format(it) } }
+    /** The picker's groups, in order. */
+    val groups = dicebear + listOf("Illustrated" to illustrated, "Cartoon" to cartoon)
+    val all = illustrated + cartoon + dicebear.flatMap { it.second }
 
     /** The avatar a profile shows: its own, or for an old picture the same new one every time. */
     fun idOf(avatar: String): String = avatar.substringBefore('|').let { a -> a.removePrefix("avatar:").takeIf { a.startsWith("avatar:") && it in all }
@@ -322,7 +327,7 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
             OutlinedTextField(name, { name = it.take(24) }, singleLine = true, placeholder = { Text("Name") }, modifier = Modifier.padding(start = 16.dp).weight(1f))
         }
         val chosen = Avatars.idOf(avatar)
-        listOf("Illustrated" to Avatars.illustrated, "Cartoon" to Avatars.cartoon).forEach { (title, ids) ->
+        Avatars.groups.forEach { (title, ids) ->
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ids.forEach { id ->

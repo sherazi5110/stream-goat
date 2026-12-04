@@ -29,7 +29,10 @@ import java.io.File
 object Avatars {
     val illustrated = (1..33).map { "i%02d".format(it) }
     val cartoon = (1..23).map { "c%02d".format(it) }
-    val all = illustrated + cartoon
+    /** DiceBear's styles (dicebear.com): drawn without a background, so the colour behind them is yours to pick. */
+    val dicebear = listOf("Adventurer" to "adv", "Avataaars" to "ava", "Big Smile" to "big", "Lorelei" to "lor", "Micah" to "mic",
+        "Notionists" to "not", "Personas" to "per").map { (name, p) -> name to (1..12).map { "$p%02d".format(it) } }
+    val all = illustrated + cartoon + dicebear.flatMap { it.second }
 
     /** The avatar [avatar] shows: its own, or for an old picture the same new one every time. */
     fun idOf(avatar: String): String = avatar.substringBefore('|').let { a -> a.removePrefix("avatar:").takeIf { a.startsWith("avatar:") && it in all }
