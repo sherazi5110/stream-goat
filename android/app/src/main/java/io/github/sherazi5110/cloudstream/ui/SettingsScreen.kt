@@ -46,6 +46,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Backup
@@ -691,10 +693,20 @@ private fun MetadataSection() {
         PillButton("Add", Icons.Filled.Add, compact = true, modifier = Modifier.padding(start = 10.dp)) { addLink() }
     }
     linkError?.let { Hint(it) }
-    links.lines().map { it.trim() }.filter { it.isNotEmpty() }.forEach { link ->
+    val shownLinks = links.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    // Up and down change the order of the rows on Home.
+    fun move(from: Int, to: Int) {
+        val next = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+        if (from !in next.indices || to !in next.indices) return
+        next.add(to, next.removeAt(from))
+        Settings.mdblistLinks = next; links = next.joinToString("\n")
+    }
+    shownLinks.forEachIndexed { index, link ->
         Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(link.substringAfter("/lists/").replace('/', ' ').replace('-', ' '), style = MaterialTheme.typography.bodyLarge,
                 maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (index > 0) IconAction(Icons.Filled.KeyboardArrowUp, "Move up") { move(index, index - 1) }
+            if (index < shownLinks.lastIndex) IconAction(Icons.Filled.KeyboardArrowDown, "Move down") { move(index, index + 1) }
             IconAction(Icons.Filled.Delete, "Remove") {
                 val next = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() && it != link }
                 Settings.mdblistLinks = next; links = next.joinToString("\n")
