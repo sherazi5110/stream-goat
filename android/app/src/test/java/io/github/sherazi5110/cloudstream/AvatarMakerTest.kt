@@ -4,18 +4,27 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** Made-your-own avatars: the recipe survives saving (with a background colour), and "None" parts are switched off. */
+/** Avatars drawn from DiceBear's parts: recipes survive saving, every style draws, older pictures map to a ready-made one. */
 class AvatarMakerTest {
-    @Test fun `recipe round trip and address`() {
-        val r = AvatarMaker.start("avataaars", "woman")
-        val saved = AvatarMaker.encode(r) + "|#ff3366"
-        val back = AvatarMaker.parse(saved)!!
-        assertEquals(r.style, back.style)
-        assertEquals(r.opts.filterValues { it.isNotEmpty() }, back.opts.filterValues { it.isNotEmpty() })
-        val url = AvatarMaker.url(back)
-        assertTrue(url, url.startsWith("https://api.dicebear.com/9.x/avataaars/png?"))
-        assertTrue(url, "accessoriesProbability=0" in url && "facialHairProbability=0" in url && "top=longButNotTooLong" in url)
-        assertEquals(null, AvatarMaker.parse("avatar:i05"))
-        assertEquals(null, AvatarMaker.parse("dicebear:unknown?top=x"))
+    init { AvatarMaker.source = { java.io.File("src/main/assets/avatars.json").readText() } }
+
+    @Test fun `every style draws`() {
+        for (style in AvatarMaker.styles.keys) {
+            val presets = AvatarMaker.presets(style)
+            assertEquals(12, presets.size)
+            val svg = AvatarMaker.svg(presets[0])
+            assertTrue(style, svg.startsWith("<svg") && !svg.contains("{{") && svg.length > 1000)
+            assertTrue(style, AvatarMaker.tabs(style).isNotEmpty())
+            assertTrue(style, !AvatarMaker.svg(AvatarMaker.surprise(style)).contains("{{"))
+        }
+    }
+
+    @Test fun `recipe round trip`() {
+        val r = AvatarMaker.presets("lorelei")[3]
+        val back = AvatarMaker.parse(AvatarMaker.encode(r) + "|#ff3366")!!
+        assertEquals(r.opts.filterValues { it.isNotEmpty() }, back.opts)
+        assertEquals("lorelei", back.style)
+        // An older picture ("avatar:i05") becomes a ready-made one, the same every time.
+        assertEquals(AvatarMaker.resolve("avatar:i05"), AvatarMaker.resolve("avatar:i05"))
     }
 }

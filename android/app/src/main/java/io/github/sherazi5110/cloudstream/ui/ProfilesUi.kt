@@ -1,5 +1,7 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import io.github.sherazi5110.cloudstream.AvatarMaker
+
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -65,50 +67,29 @@ import io.github.sherazi5110.cloudstream.Profile
 import io.github.sherazi5110.cloudstream.Profiles
 
 /**
- * Profile pictures: the illustrated and cartoon avatars ("avatar:i01", "avatar:c01", drawables avatar_i01…). Older
+ * Profile pictures: DiceBear avatars drawn from their recipe (see AvatarMaker). Older
  * profiles' pictures ("art:goat-blue", "smile:blue") show as a fixed new avatar picked from the old one.
  */
 object Avatars {
-    val illustrated = (1..33).map { "i%02d".format(it) }
-    val cartoon = (1..23).map { "c%02d".format(it) }
-    /** DiceBear's styles (dicebear.com): drawn without a background, so the colour behind them is yours to pick. */
-    val dicebear = listOf("Adventurer" to "adv", "Avataaars" to "ava", "Big Smile" to "big", "Lorelei" to "lor", "Micah" to "mic",
-        "Notionists" to "not", "Personas" to "per").map { (name, p) -> name to (1..12).map { "$p%02d".format(it) } }
-    /** The picker's groups, in order. */
-    val groups = dicebear + listOf("Illustrated" to illustrated, "Cartoon" to cartoon)
-    val all = illustrated + cartoon + dicebear.flatMap { it.second }
+    /** The picker's groups: each style's ready-made avatars (each editable in Create your own). */
+    val groups: List<Pair<String, List<String>>> get() = AvatarMaker.styles.map { (id, name) -> name to AvatarMaker.presets(id).map { AvatarMaker.encode(it) } }
 
-    /** The avatar a profile shows: its own, or for an old picture the same new one every time. */
-    fun idOf(avatar: String): String = avatar.substringBefore('|').let { a -> a.removePrefix("avatar:").takeIf { a.startsWith("avatar:") && it in all }
-        ?: all[Math.floorMod(a.hashCode(), all.size)] }
-
-    /** The colour behind the avatar ("avatar:i05|#ff3366"); none = see-through. */
+    /** The colour behind the avatar ("…|#ff3366"); none = see-through. */
     fun colourOf(avatar: String): String? = avatar.substringAfter('|', "").takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
 
     fun withColour(avatar: String, colour: String?): String = avatar.substringBefore('|') + (colour?.let { "|$it" } ?: "")
 
-    private val ids = java.util.concurrent.ConcurrentHashMap<String, Int>()
-    fun drawable(id: String): Int = ids.getOrPut(id) {
-        val c = io.github.sherazi5110.cloudstream.App.context
-        c.resources.getIdentifier("avatar_$id", "drawable", c.packageName)
-    }
-
-    fun random(): String = "avatar:" + illustrated.random()
+    fun random(): String = AvatarMaker.encode(AvatarMaker.presets().random())
 }
 
 @Composable
 fun Avatar(avatar: String, size: Dp, modifier: Modifier = Modifier) {
     val colour = Avatars.colourOf(avatar)
-    io.github.sherazi5110.cloudstream.AvatarMaker.parse(avatar)?.let { r ->
-        Box(modifier.size(size).clip(CircleShape).then(if (colour != null) Modifier.background(colorOf(colour)) else Modifier)) {
-            NetImage(io.github.sherazi5110.cloudstream.AvatarMaker.url(r, 256), Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit, placeholder = false)
-        }
-        return
+    val recipe = androidx.compose.runtime.remember(avatar) { AvatarMaker.resolve(avatar) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Box(modifier.size(size).clip(CircleShape).then(if (colour != null) Modifier.background(colorOf(colour)) else Modifier)) {
+        AvatarImage(recipe, with(density) { size.roundToPx() }.coerceIn(48, 512), Modifier.fillMaxSize())
     }
-    val res = androidx.compose.runtime.remember(avatar) { Avatars.drawable(Avatars.idOf(avatar)) }
-    if (res != 0) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), contentDescription = null,
-        modifier = modifier.size(size).clip(CircleShape).then(if (colour != null) Modifier.background(colorOf(colour), CircleShape) else Modifier))
-    else Box(modifier.size(size).clip(CircleShape).background(Palette.surfaceHigh))
 }
 
 /** Profile flows that can open from anywhere (top bar, rail, Settings). */
@@ -332,14 +313,14 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
             Avatar(avatar, 72.dp)
             OutlinedTextField(name, { name = it.take(24) }, singleLine = true, placeholder = { Text("Name") }, modifier = Modifier.padding(start = 16.dp).weight(1f))
         }
-        val chosen = if (io.github.sherazi5110.cloudstream.AvatarMaker.parse(avatar) != null) null else Avatars.idOf(avatar)
+        val chosen = avatar.substringBefore('|')
         var making by remember { mutableStateOf(false) }
         if (making) AvatarEditor(avatar, onSave = { avatar = it }) { making = false }
         Row(Modifier.padding(top = 16.dp).fillMaxWidth().card(RoundedCornerShape(16.dp), focusScale = 1.02f) { making = true }
             .background(Palette.accent.copy(alpha = 0.14f), RoundedCornerShape(16.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("✨", style = MaterialTheme.typography.headlineSmall)
             Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text(if (chosen == null) "Edit your avatar" else "Create your own", style = MaterialTheme.typography.titleMedium)
+                Text("Customise this avatar", style = MaterialTheme.typography.titleMedium)
                 Text("Hair, face, expression, glasses and hats, clothes and colours", style = MaterialTheme.typography.bodySmall)
             }
         }
@@ -347,7 +328,7 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ids.forEach { id ->
-                    Avatar("avatar:$id", 56.dp, Modifier.card(CircleShape, focusScale = 1.1f) { avatar = Avatars.withColour("avatar:$id", Avatars.colourOf(avatar)) }
+                    Avatar(Avatars.withColour(id, Avatars.colourOf(avatar)), 56.dp, Modifier.card(CircleShape, focusScale = 1.1f) { avatar = Avatars.withColour(id, Avatars.colourOf(avatar)) }
                         .then(if (id == chosen) Modifier.border(3.dp, Palette.focusRing, CircleShape) else Modifier))
                 }
             }

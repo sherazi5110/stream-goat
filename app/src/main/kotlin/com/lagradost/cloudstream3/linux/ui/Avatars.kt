@@ -1,5 +1,7 @@
 package com.lagradost.cloudstream3.linux.ui
 
+import com.lagradost.cloudstream3.linux.AvatarMaker
+
 import javafx.scene.Group
 import javafx.scene.Node
 import javafx.scene.image.Image
@@ -22,33 +24,35 @@ import javafx.scene.transform.Scale
 import java.io.File
 
 /**
- * Profile pictures (the same as on Android): illustrated and cartoon avatars ("avatar:i01", "avatar:c01", in
- * /ui/avatars), or a picture file ("file:<path>"). Older pictures ("art:goat-blue", "smile:blue") show as a fixed new
- * avatar, the same one Android picks for them.
+ * Profile pictures (the same as on Android): DiceBear avatars drawn on this computer from their recipe (see
+ * AvatarMaker), or a picture file ("file:<path>"). Older pictures show as a ready-made avatar, the same one Android
+ * picks for them. A colour behind the picture is "…|#rrggbb".
  */
 object Avatars {
-    val illustrated = (1..33).map { "i%02d".format(it) }
-    val cartoon = (1..23).map { "c%02d".format(it) }
-    /** DiceBear's styles (dicebear.com): drawn without a background, so the colour behind them is yours to pick. */
-    val dicebear = listOf("Adventurer" to "adv", "Avataaars" to "ava", "Big Smile" to "big", "Lorelei" to "lor", "Micah" to "mic",
-        "Notionists" to "not", "Personas" to "per").map { (name, p) -> name to (1..12).map { "$p%02d".format(it) } }
-    val all = illustrated + cartoon + dicebear.flatMap { it.second }
+    /** The picker's groups: each style's ready-made avatars (each editable in Create your own). */
+    val groups: List<Pair<String, List<String>>> get() = AvatarMaker.styles.map { (id, name) -> name to AvatarMaker.presets(id).map { AvatarMaker.encode(it) } }
 
-    /** The avatar [avatar] shows: its own, or for an old picture the same new one every time. */
-    fun idOf(avatar: String): String = avatar.substringBefore('|').let { a -> a.removePrefix("avatar:").takeIf { a.startsWith("avatar:") && it in all }
-        ?: all[Math.floorMod(a.hashCode(), all.size)] }
-
-    /** The colour behind the avatar ("avatar:i05|#ff3366", set on any device); none = see-through. */
     fun colourOf(avatar: String): String? = avatar.substringAfter('|', "").takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
-
     fun withColour(avatar: String, colour: String?): String = avatar.substringBefore('|') + (colour?.let { "|$it" } ?: "")
+    fun random(): String = AvatarMaker.encode(AvatarMaker.presets().random())
 
-    fun random(): String = "avatar:" + illustrated.random()
+    private val cache = object : java.util.LinkedHashMap<String, Image>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Image>) = size > 300
+    }
 
-    private val cache = java.util.concurrent.ConcurrentHashMap<String, Image>()
-
-    private fun picture(id: String): Image? = cache[id] ?: Avatars::class.java.getResource("/ui/avatars/$id.png")
-        ?.let { Image(it.toExternalForm(), 192.0, 192.0, true, true, false) }?.also { cache[id] = it }
+    /** The recipe drawn at [px] pixels (JSVG), kept for the next time. */
+    fun picture(r: AvatarMaker.Recipe, px: Int): Image? = synchronized(cache) { cache[AvatarMaker.encode(r) + "@" + px] } ?: runCatching {
+        val doc = com.github.weisj.jsvg.parser.SVGLoader().load(java.io.ByteArrayInputStream(AvatarMaker.svg(r).toByteArray())) ?: return null
+        val img = java.awt.image.BufferedImage(px, px, java.awt.image.BufferedImage.TYPE_INT_ARGB)
+        val g = img.createGraphics()
+        g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_ON)
+        g.setRenderingHint(java.awt.RenderingHints.KEY_STROKE_CONTROL, java.awt.RenderingHints.VALUE_STROKE_PURE)
+        doc.render(null, g, com.github.weisj.jsvg.attributes.ViewBox(0f, 0f, px.toFloat(), px.toFloat()))
+        g.dispose()
+        val out = javafx.scene.image.WritableImage(px, px)
+        out.pixelWriter.setPixels(0, 0, px, px, javafx.scene.image.PixelFormat.getIntArgbInstance(), img.getRGB(0, 0, px, px, null, 0, px), 0, px)
+        out
+    }.getOrNull()?.also { synchronized(cache) { cache[AvatarMaker.encode(r) + "@" + px] = it } }
 
     fun node(avatar: String, size: Double, round: Boolean = true): Node {
         val pane = Pane().apply {
@@ -57,13 +61,9 @@ object Avatars {
             clip = javafx.scene.shape.Circle(size / 2, size / 2, size / 2)
             colourOf(avatar)?.let { style = "-fx-background-color: $it;" }
         }
-        val file = avatar.removePrefix("file:").takeIf { avatar.startsWith("file:") }?.let(::File)?.takeIf { it.isFile }
-        val made = com.lagradost.cloudstream3.linux.AvatarMaker.parse(avatar)
-        val image = when {
-            made != null -> Image(com.lagradost.cloudstream3.linux.AvatarMaker.url(made, 256), size * 2, size * 2, true, true, true)
-            file != null -> Image(file.toURI().toString(), size * 2, size * 2, false, true, true)
-            else -> picture(idOf(avatar))
-        }
+        val file = avatar.removePrefix("file:").takeIf { avatar.startsWith("file:") }?.substringBefore('|')?.let(::File)?.takeIf { it.isFile }
+        val px = (size * 2).toInt().coerceIn(64, 512)
+        val image = if (file != null) Image(file.toURI().toString(), size * 2, size * 2, false, true, true) else picture(AvatarMaker.resolve(avatar), px)
         if (image != null) pane.children += ImageView(image).apply { fitWidth = size; fitHeight = size; isSmooth = true }
         return pane
     }

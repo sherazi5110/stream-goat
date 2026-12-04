@@ -208,9 +208,7 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
     private var kids = existing?.kids ?: false
     private var filter = existing?.filter ?: KidsFilter()
     private val preview = StackPane()
-    private val pictures = FlowPane(10.0, 10.0)
-    private val characters = FlowPane(10.0, 10.0)
-    private val styles = Avatars.dicebear.associate { it.first to FlowPane(10.0, 10.0) }
+    private val styles = Avatars.groups.associate { it.first to FlowPane(10.0, 10.0) }
     private val colors = hbox(10.0)
     private var maker: AvatarMakerPane? = null
     private val makerHolder = VBox()
@@ -242,13 +240,11 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
             button("Remove PIN", Icons.DELETE, "btn-ghost", "btn-small") { removePin = true; pin.clear(); pin.promptText = "No PIN" }
         }).toTypedArray())
         val body = vbox(20.0,
-            hbox(24.0, preview, vbox(10.0, label("Name", "bold"), name, error, hbox(10.0, picture, button("Create your own", null, "btn-accent", "btn-small") {
+            hbox(24.0, preview, vbox(10.0, label("Name", "bold"), name, error, hbox(10.0, picture, button("Customise", null, "btn-accent", "btn-small") {
                 if (maker == null) maker = AvatarMakerPane(avatar) { avatar = it; renderAvatar() }.also { makerHolder.children.setAll(it) }
             }))).apply { alignment = Pos.CENTER_LEFT },
             makerHolder,
             *styles.map { (name, pane) -> vbox(10.0, label(name, "bold"), pane) }.toTypedArray(),
-            vbox(10.0, label("Illustrated", "bold"), pictures),
-            vbox(10.0, label("Cartoon", "bold"), characters),
             vbox(10.0, label("Background", "bold"), colors),
             hbox(12.0, vbox(2.0, label("Kids profile", "bold"),
                 label("Only the extensions and content you allow below. No Settings or Extensions pages.", "faint", "small")), spacer(), kidsSwitch).apply { styleClass += "card-row" },
@@ -282,17 +278,15 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
 
     private fun renderAvatar() {
         preview.children.setAll(Avatars.node(avatar, 112.0))
-        val chosen = if (avatar.startsWith("file:")) null else Avatars.idOf(avatar)
+        val chosen = avatar.substringBefore('|')
         fun choices(ids: List<String>) = ids.map { id ->
-            StackPane(Avatars.node("avatar:$id", 54.0)).apply {
+            StackPane(Avatars.node(id, 54.0)).apply {
                 styleClass += "avatar-choice"
                 if (id == chosen) styleClass += "selected"
-                onClick { avatar = Avatars.withColour("avatar:$id", Avatars.colourOf(avatar)); renderAvatar() }
+                onClick { avatar = Avatars.withColour(id, Avatars.colourOf(avatar)); maker?.reset(avatar); renderAvatar() }
             }
         }
-        pictures.children.setAll(choices(Avatars.illustrated))
-        characters.children.setAll(choices(Avatars.cartoon))
-        Avatars.dicebear.forEach { (name, ids) -> styles[name]?.children?.setAll(choices(ids)) }
+        Avatars.groups.forEach { (name, ids) -> styles[name]?.children?.setAll(choices(ids)) }
         // The colour behind the picture: none (see-through), a ready one, or any colour.
         val current = Avatars.colourOf(avatar)
         val none = label("None", "chip").apply { if (current == null) styleClass += "selected"; onClick { avatar = Avatars.withColour(avatar, null); maker?.backgroundChanged(null); renderAvatar() } }

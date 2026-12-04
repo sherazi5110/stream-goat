@@ -44,7 +44,7 @@ import io.github.sherazi5110.cloudstream.AvatarMaker
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AvatarEditor(initial: String, onSave: (String) -> Unit, onClose: () -> Unit) {
-    var recipe by remember { mutableStateOf(AvatarMaker.parse(initial) ?: AvatarMaker.start("avataaars", "neutral")) }
+    var recipe by remember { mutableStateOf(AvatarMaker.resolve(initial)) }
     var background by remember { mutableStateOf(Avatars.colourOf(initial)) }
     val history = remember { mutableStateListOf<Pair<AvatarMaker.Recipe, String?>>() }
     var tab by remember { mutableStateOf(0) }
@@ -71,21 +71,14 @@ fun AvatarEditor(initial: String, onSave: (String) -> Unit, onClose: () -> Unit)
                 Column(m, horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(Modifier.size(if (isWide) 220.dp else 150.dp).clip(CircleShape)
                         .then(if (background != null) Modifier.background(colorOf(background!!)) else Modifier.background(Color.White.copy(alpha = 0.06f)))) {
-                        NetImage(AvatarMaker.url(recipe, 512), Modifier.fillMaxSize(), contentScale = ContentScale.Fit, placeholder = false)
+                        AvatarImage(recipe, 512, Modifier.fillMaxSize())
                     }
                     Text("Style", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AvatarMaker.styles.forEach { (id, name) ->
-                            Chip(name, recipe.style == id, compact = true) { if (recipe.style != id) { change(AvatarMaker.start(id, "neutral")); tab = 0 } }
+                            Chip(name, recipe.style == id, compact = true) { if (recipe.style != id) { change(AvatarMaker.presets(id).first()); tab = 0 } }
                         }
                     }
-                    Text("Start from", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("man" to "Man", "woman" to "Woman", "neutral" to "Neutral").forEach { (id, name) ->
-                            Chip(name, false, compact = true) { change(AvatarMaker.start(recipe.style, id)) }
-                        }
-                    }
-                    Text("A starting look only: every choice is open to everyone.", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
                 }
             }
             val choices: @Composable (Modifier) -> Unit = { m ->
@@ -107,18 +100,6 @@ fun AvatarEditor(initial: String, onSave: (String) -> Unit, onClose: () -> Unit)
                             }
                             if (customColour) ColourPicker(background ?: ThemeState.accentHex) { change(bg = it) }
                         } else {
-                            if (t.label == "Expression" && recipe.style == "avataaars") {
-                                Text("Quick moods", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 10.dp, bottom = 8.dp))
-                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    listOf(
-                                        "😀 Happy" to mapOf("eyes" to "happy", "eyebrows" to "defaultNatural", "mouth" to "smile"),
-                                        "😎 Cool" to mapOf("eyes" to "default", "eyebrows" to "flatNatural", "mouth" to "twinkle", "accessories" to "sunglasses"),
-                                        "😐 Calm" to mapOf("eyes" to "default", "eyebrows" to "defaultNatural", "mouth" to "default"),
-                                        "😜 Silly" to mapOf("eyes" to "winkWacky", "eyebrows" to "raisedExcitedNatural", "mouth" to "tongue"),
-                                        "😮 Surprised" to mapOf("eyes" to "surprised", "eyebrows" to "raisedExcited", "mouth" to "disbelief"),
-                                    ).forEach { (name, o) -> Chip(name, false, compact = true) { change(recipe.copy(opts = recipe.opts + o)) } }
-                                }
-                            }
                             t.parts.forEach { part ->
                                 Text(part.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -129,8 +110,7 @@ fun AvatarEditor(initial: String, onSave: (String) -> Unit, onClose: () -> Unit)
                                             Box(Modifier.size(72.dp).card(RoundedCornerShape(16.dp), focusScale = 1.08f) { change(recipe.copy(opts = recipe.opts + (part.key to value))) }
                                                 .background(Color.White.copy(alpha = 0.06f), RoundedCornerShape(16.dp))
                                                 .then(if (selected) Modifier.border(3.dp, Palette.accent, RoundedCornerShape(16.dp)) else Modifier)) {
-                                                NetImage(AvatarMaker.url(recipe.copy(opts = recipe.opts + (part.key to value)), 144), Modifier.fillMaxSize().padding(4.dp),
-                                                    contentScale = ContentScale.Fit, placeholder = false)
+                                                AvatarImage(recipe.copy(opts = recipe.opts + (part.key to value)), 144, Modifier.fillMaxSize().padding(4.dp))
                                             }
                                             if (value.isEmpty()) Text("None", style = MaterialTheme.typography.labelSmall, modifier = Modifier.padding(top = 2.dp))
                                         }
@@ -149,7 +129,7 @@ fun AvatarEditor(initial: String, onSave: (String) -> Unit, onClose: () -> Unit)
                 choices(Modifier.weight(1f))
             }
             Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.End) {
-                Text("Drawn by DiceBear: needs the internet while you make it; your avatar is kept on the device.",
+                Text("Avatars by DiceBear (dicebear.com), drawn on this device.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f).align(Alignment.CenterVertically))
                 PillButton("Cancel", null, primary = false, compact = true) { onClose() }
                 PillButton("Save", Icons.Filled.Check, compact = true, modifier = Modifier.padding(start = 10.dp)) {

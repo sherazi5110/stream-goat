@@ -139,6 +139,8 @@ dependencies {
     // Posters and backdrops (OkHttp, so the app's DNS/cookie settings apply; WebP is native on Android).
     // Liquid glass: real blur of the page behind bars and panels (Android 12+; a tinted fallback below).
     implementation("dev.chrisbanes.haze:haze:1.6.10")
+    // Profile avatars drawn on the device from DiceBear's parts (SVG), Apache 2.0.
+    implementation("com.caverock:androidsvg-aar:1.4")
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
 
