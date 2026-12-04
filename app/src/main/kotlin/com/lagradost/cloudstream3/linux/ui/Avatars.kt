@@ -32,8 +32,13 @@ object Avatars {
     val all = illustrated + cartoon
 
     /** The avatar [avatar] shows: its own, or for an old picture the same new one every time. */
-    fun idOf(avatar: String): String = avatar.removePrefix("avatar:").takeIf { avatar.startsWith("avatar:") && it in all }
-        ?: all[Math.floorMod(avatar.hashCode(), all.size)]
+    fun idOf(avatar: String): String = avatar.substringBefore('|').let { a -> a.removePrefix("avatar:").takeIf { a.startsWith("avatar:") && it in all }
+        ?: all[Math.floorMod(a.hashCode(), all.size)] }
+
+    /** The colour behind the avatar ("avatar:i05|#ff3366", set on any device); none = see-through. */
+    fun colourOf(avatar: String): String? = avatar.substringAfter('|', "").takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
+
+    fun withColour(avatar: String, colour: String?): String = avatar.substringBefore('|') + (colour?.let { "|$it" } ?: "")
 
     fun random(): String = "avatar:" + illustrated.random()
 
@@ -47,6 +52,7 @@ object Avatars {
             setMinSize(size, size); setPrefSize(size, size); setMaxSize(size, size)
             isPickOnBounds = false
             clip = javafx.scene.shape.Circle(size / 2, size / 2, size / 2)
+            colourOf(avatar)?.let { style = "-fx-background-color: $it;" }
         }
         val file = avatar.removePrefix("file:").takeIf { avatar.startsWith("file:") }?.let(::File)?.takeIf { it.isFile }
         val image = if (file != null) Image(file.toURI().toString(), size * 2, size * 2, false, true, true) else picture(idOf(avatar))

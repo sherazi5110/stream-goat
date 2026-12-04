@@ -242,7 +242,7 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
             hbox(24.0, preview, vbox(10.0, label("Name", "bold"), name, error, picture)).apply { alignment = Pos.CENTER_LEFT },
             vbox(10.0, label("Illustrated", "bold"), pictures),
             vbox(10.0, label("Cartoon", "bold"), characters),
-            vbox(10.0, label("Character colour", "bold"), colors),
+            vbox(10.0, label("Background", "bold"), colors),
             hbox(12.0, vbox(2.0, label("Kids profile", "bold"),
                 label("Only the extensions and content you allow below. No Settings or Extensions pages.", "faint", "small")), spacer(), kidsSwitch).apply { styleClass += "card-row" },
             kidsBox,
@@ -280,12 +280,32 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
             StackPane(Avatars.node("avatar:$id", 54.0)).apply {
                 styleClass += "avatar-choice"
                 if (id == chosen) styleClass += "selected"
-                onClick { avatar = "avatar:$id"; renderAvatar() }
+                onClick { avatar = Avatars.withColour("avatar:$id", Avatars.colourOf(avatar)); renderAvatar() }
             }
         }
         pictures.children.setAll(choices(Avatars.illustrated))
         characters.children.setAll(choices(Avatars.cartoon))
-        colors.children.clear()
+        // The colour behind the picture: none (see-through), a ready one, or any colour.
+        val current = Avatars.colourOf(avatar)
+        val none = label("None", "chip").apply { if (current == null) styleClass += "selected"; onClick { avatar = Avatars.withColour(avatar, null); renderAvatar() } }
+        val swatches = (Accent.entries.map { it.hex } + listOf("#ffffff", "#1f2937")).map { hex ->
+            Region().apply {
+                setMinSize(30.0, 30.0); setMaxSize(30.0, 30.0)
+                style = "-fx-background-color: $hex; -fx-background-radius: 999; -fx-border-radius: 999; -fx-cursor: hand; " +
+                    "-fx-border-width: ${if (hex.equals(current, true)) 3 else 1}; -fx-border-color: ${if (hex.equals(current, true)) "white" else "rgba(255,255,255,0.25)"};"
+                onClick { avatar = Avatars.withColour(avatar, hex); renderAvatar() }
+            }
+        }
+        val custom = javafx.scene.control.ColorPicker(current?.let { javafx.scene.paint.Color.web(it) } ?: javafx.scene.paint.Color.web(Theme.accent)).apply {
+            styleClass += "button"; promptText = "Custom"
+            setOnAction {
+                val c = value
+                avatar = Avatars.withColour(avatar, "#%02x%02x%02x".format((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()))
+                renderAvatar()
+            }
+        }
+        colors.alignment = javafx.geometry.Pos.CENTER_LEFT
+        colors.children.setAll(listOf(none) + swatches + custom)
     }
 
     private fun renderKids() {

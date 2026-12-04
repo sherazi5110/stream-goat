@@ -74,8 +74,13 @@ object Avatars {
     val all = illustrated + cartoon
 
     /** The avatar a profile shows: its own, or for an old picture the same new one every time. */
-    fun idOf(avatar: String): String = avatar.removePrefix("avatar:").takeIf { avatar.startsWith("avatar:") && it in all }
-        ?: all[Math.floorMod(avatar.hashCode(), all.size)]
+    fun idOf(avatar: String): String = avatar.substringBefore('|').let { a -> a.removePrefix("avatar:").takeIf { a.startsWith("avatar:") && it in all }
+        ?: all[Math.floorMod(a.hashCode(), all.size)] }
+
+    /** The colour behind the avatar ("avatar:i05|#ff3366"); none = see-through. */
+    fun colourOf(avatar: String): String? = avatar.substringAfter('|', "").takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
+
+    fun withColour(avatar: String, colour: String?): String = avatar.substringBefore('|') + (colour?.let { "|$it" } ?: "")
 
     private val ids = java.util.concurrent.ConcurrentHashMap<String, Int>()
     fun drawable(id: String): Int = ids.getOrPut(id) {
@@ -89,8 +94,9 @@ object Avatars {
 @Composable
 fun Avatar(avatar: String, size: Dp, modifier: Modifier = Modifier) {
     val res = androidx.compose.runtime.remember(avatar) { Avatars.drawable(Avatars.idOf(avatar)) }
+    val colour = Avatars.colourOf(avatar)
     if (res != 0) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), contentDescription = null,
-        modifier = modifier.size(size).clip(CircleShape))
+        modifier = modifier.size(size).clip(CircleShape).then(if (colour != null) Modifier.background(colorOf(colour), CircleShape) else Modifier))
     else Box(modifier.size(size).clip(CircleShape).background(Palette.surfaceHigh))
 }
 
@@ -320,11 +326,25 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 ids.forEach { id ->
-                    Avatar("avatar:$id", 56.dp, Modifier.card(CircleShape, focusScale = 1.1f) { avatar = "avatar:$id" }
+                    Avatar("avatar:$id", 56.dp, Modifier.card(CircleShape, focusScale = 1.1f) { avatar = Avatars.withColour("avatar:$id", Avatars.colourOf(avatar)) }
                         .then(if (id == chosen) Modifier.border(3.dp, Palette.focusRing, CircleShape) else Modifier))
                 }
             }
         }
+        // The colour behind the picture: none (see-through), a ready one, or any colour.
+        Text("Background", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+        var customColour by remember { mutableStateOf(false) }
+        val current = Avatars.colourOf(avatar)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Chip("None", current == null, compact = true) { avatar = Avatars.withColour(avatar, null) }
+            (Accent.entries.map { it.hex } + listOf("#ffffff", "#1f2937")).forEach { hex ->
+                Box(Modifier.size(36.dp).card(CircleShape, focusScale = 1.12f) { avatar = Avatars.withColour(avatar, hex) }
+                    .background(colorOf(hex), CircleShape)
+                    .then(if (current.equals(hex, true)) Modifier.border(3.dp, Palette.focusRing, CircleShape) else Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)))
+            }
+            Chip("Custom…", current != null && Accent.entries.none { it.hex.equals(current, true) } && current !in listOf("#ffffff", "#1f2937"), compact = true) { customColour = !customColour }
+        }
+        if (customColour) ColourPicker(current ?: ThemeState.accentHex) { avatar = Avatars.withColour(avatar, it) }
         OutlinedTextField(pin, { v -> pin = v.filter(Char::isDigit).take(8) }, singleLine = true, modifier = Modifier.padding(top = 16.dp),
             label = { Text("PIN (optional, 4+ digits)") }, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
