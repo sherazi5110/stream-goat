@@ -250,13 +250,29 @@ object AdultTitles {
     private const val E = "(?![\\p{L}\\p{N}])"
     private val strong = Regex(B + "(porn\\w*|hentai|milfs?|puss(y|ies)|fuck\\w*|blowjobs?|cumshots?|creampies?|gangbangs?|bukkake|" +
         "deepthroat\\w*|handjobs?|footjobs?|onlyfans|camgirls?|18 ?yo|bdsm|dildos?|masturbat\\w*|squirt\\w*|boobs|titties|busty|" +
-        "horny|sluts?|slutty|nsfw|uncensored|ecchi|erotica|r-?18|jav|hentai\\w*|oppai|futanari|ahegao|lewd)" + E + "|" +
+        "horny|sluts?|slutty|nsfw|uncensored|ecchi|erotica|r-?18|jav|hentai\\w*|oppai|futanari|ahegao|lewd|" +
+        // Romanised Japanese words adult anime titles use.
+        "netorare|netori|ntr|bakunyuu?|kyonyuu?|hitozuma|inran|chikan|hamedori|nakadashi|ryoujoku|choukyou|seieki|shasei|" +
+        "oyakodon|sennou|saimin|mesuochi|onaho|ochinchin|paizuri)" + E + "|" +
         // Japanese, Chinese and Korean words for adult / erotic / hentai.
         "(エロ|変態|成人向け|アダルト|無修正|成人|色情|情色|无码|無碼|성인|야동|19금)", RegexOption.IGNORE_CASE)
     // "xxx" alone is mild: xXx (Vin Diesel) and MaXXXine are ordinary films.
     private val mild = Regex(B + "(\\p{L}*x{3,}\\p{L}*|sex|sexy|naked|nude|teens?|step-?(sis|sister|bro|brother|son|daughter|dad|mom|mother)s?|teases?|teasing|" +
         "stockings|lingerie|erotic\\w*|seduc\\w*|pleasure|hardcore|lesbians?|compilation|stripper|strip|affair|wife|wives|virgin|" +
         "bed|massage|cheating|threesome|kinky|orgy|shower)" + E, RegexOption.IGNORE_CASE)
+
+    private val romajiWord = Regex("^((ky|gy|sh|ch|ts|ny|hy|my|ry|by|py|j|[kgsztdnhbpmyrw])?[aiueo]|n)+$")
+
+    /**
+     * A title that reads as romanised Japanese ("Yuugao", "Tonari no Kanojo", "Anehame: Ore no Hatsukoi…"): checked
+     * on AniList and MyAnimeList when adult content is off, whatever row it's in.
+     */
+    fun romaji(title: String?): Boolean {
+        val words = title.orEmpty().lowercase().replace(Regex("[^a-z ]"), " ").split(' ').filter { it.length >= 2 }
+        if (words.isEmpty()) return false
+        val hits = words.count { romajiWord.matches(it) }
+        return hits * 10 >= words.size * 6 && words.any { it.length >= 4 && romajiWord.matches(it) }
+    }
 
     fun explicit(title: String?): Boolean {
         if (title.isNullOrBlank()) return false

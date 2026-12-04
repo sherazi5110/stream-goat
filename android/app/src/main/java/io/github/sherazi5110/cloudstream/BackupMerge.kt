@@ -186,8 +186,13 @@ object BackupMerge {
         if (items.isEmpty() || items.any { it !is JSONObject }) null
         else timeKeys.firstOrNull { k -> items.all { (it as JSONObject).opt(k) is Number } }
 
-    /** An entry whose fields are all plain values (one progress, one bookmark): taken whole, never mixed. */
-    private fun isRecord(o: JSONObject) = o.keys().asSequence().all { val v = o.opt(it); v !is JSONObject && v !is JSONArray }
+    /**
+     * One entry (a progress, a bookmark) with a time stamp: taken whole from the side that changed it last. A map
+     * without one (title → progress, title → watched) is merged entry by entry: it used to be taken whole too, so
+     * one device's progress replaced the other's (a film watched on the tablet lost its place after the TV synced).
+     */
+    private fun isRecord(o: JSONObject) = o.keys().asSequence().all { val v = o.opt(it); v !is JSONObject && v !is JSONArray } &&
+        timeKeys.any { o.opt(it) is Number }
 
     private fun newer(l: JSONObject, r: JSONObject): JSONObject {
         val k = timeKeys.firstOrNull { l.opt(it) is Number && r.opt(it) is Number } ?: return l

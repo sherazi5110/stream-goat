@@ -170,8 +170,10 @@ object Engine {
         return coroutineScope {
             items.map { item ->
                 async {
-                    val check = wholeRow || item.type in animeTypes
-                    item.takeUnless { check && (withTimeoutOrNull(8_000) { Metadata.adultOnAniList(item) } == true) }
+                    val check = wholeRow || item.type in animeTypes || AdultTitles.romaji(item.name)
+                    item.takeUnless {
+                        check && (withTimeoutOrNull(8_000) { Metadata.adultOnAniList(item) || Metadata.adultOnMal(item.name) } == true)
+                    }
                 }
             }.awaitAll().filterNotNull()
         }

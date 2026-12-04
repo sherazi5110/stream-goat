@@ -18,3 +18,29 @@ class AdultFilterWordsTest {
         assertFalse(AdultTitles.adultTag("Romance"))
     }
 }
+
+/** Titles from the TV screenshots (adult anime with ordinary-looking names) and ordinary ones next to them. */
+class AdultAnimeTitlesTest {
+    @Test fun `romanised Japanese titles get checked, others don't`() {
+        listOf("Yuugao", "Tonari no Kanojo", "Anehame: Ore no Hatsukoi ga Jisshi ni Natta Hi", "Reika wa Karei na Boku no Joou The Animation",
+            "Natsuzuma", "Kyou wa Yubiwa wo Hazusu kara").forEach { assertTrue(it, AdultTitles.romaji(it)) }
+        listOf("Savage River", "The K2", "Bloom", "Giligilis", "Duang Jai Pisut", "Summer Holidays", "A Dog's Way Home",
+            "Mr. Hiiragi's Homeroom", "Dinosaur World").forEach { assertFalse(it, AdultTitles.romaji(it)) }
+    }
+
+    @Test fun `adult words in romaji are caught`() {
+        assertTrue(AdultTitles.explicit("Kanochi x Netorare Kazoku The Animation"))
+        assertTrue(AdultTitles.explicit("Oshikake! Bakunyuu Gal Harem Seikatsu"))
+        assertFalse(AdultTitles.explicit("Jujutsu Kaisen 0"))
+        assertFalse(AdultTitles.explicit("Kimi no Na wa"))
+    }
+
+    @Test fun `a MyAnimeList answer marks the matching adult entry only`() {
+        val answer = org.json.JSONObject("""{"data":[
+            {"title":"Yuugao","rating":"Rx - Hentai","genres":[{"name":"Hentai"}],"title_synonyms":[]},
+            {"title":"Spirited Away","rating":"PG - Children","genres":[{"name":"Adventure"}]}]}""")
+        org.junit.Assert.assertNotNull(Metadata.malAdultMatch(answer, "Yuugao"))
+        org.junit.Assert.assertNull(Metadata.malAdultMatch(answer, "Spirited Away"))
+        org.junit.Assert.assertNull(Metadata.malAdultMatch(answer, "Savage River"))
+    }
+}

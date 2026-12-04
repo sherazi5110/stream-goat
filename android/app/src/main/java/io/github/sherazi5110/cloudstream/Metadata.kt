@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.async
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -287,6 +289,49 @@ object Metadata {
 
     /** A short score for a poster card ("TMDB 7.9" / "AniList 8.4"), or null. Cached; at most 4 lookups at once. */
     private val adultChecks = kotlinx.coroutines.sync.Semaphore(2)
+
+    // MyAnimeList (through Jikan, free, no key): it lists far more adult anime than AniList. Jikan allows about 3
+    // requests a second, so they go one at a time; each title is asked once and the answer kept on the device.
+    private val malGate = kotlinx.coroutines.sync.Mutex()
+    private val malScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private val malPending = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Boolean>>()
+
+    /** MyAnimeList says this title is adult (rated Rx, or the Hentai genre), matched by one of its names. */
+    suspend fun adultOnMal(title: String): Boolean {
+        val (clean, _) = cleanTitle(title)
+        if (clean.length < 3) return false
+        // Runs on its own: a row that stops waiting still gets the answer kept for next time.
+        return malPending.getOrPut(clean) {
+            malScope.async {
+                val found = cached(cacheKey("malAdult", clean)) {
+                    malGate.withLock {
+                        kotlinx.coroutines.delay(400)
+                        val url = (System.getProperty("cs.jikan") ?: "https://api.jikan.moe/v4") + "/anime?sfw=false&limit=5&q=" + URLEncoder.encode(clean, "UTF-8")
+                        app.baseClient.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
+                            if (r.isSuccessful) JSONObject().put("adult", malAdultMatch(JSONObject(r.body.string()), clean) != null) else null
+                        }
+                    }
+                }
+                found?.optBoolean("adult") == true
+            }
+        }.await()
+    }
+
+    /** The adult entry of a Jikan search answer whose name is [title], or null. */
+    internal fun malAdultMatch(answer: JSONObject, title: String): JSONObject? {
+        val want = normalize(title)
+        val data = answer.optJSONArray("data") ?: return null
+        return (0 until data.length()).mapNotNull { data.optJSONObject(it) }.firstOrNull { a ->
+            val adult = a.optString("rating").startsWith("Rx") ||
+                listOf("genres", "explicit_genres").any { g -> a.optJSONArray(g)?.let { arr -> (0 until arr.length()).any { arr.optJSONObject(it)?.optString("name").equals("Hentai", true) } } == true }
+            val names = buildList {
+                add(a.optString("title")); add(a.optString("title_english")); add(a.optString("title_japanese"))
+                a.optJSONArray("title_synonyms")?.let { s -> for (i in 0 until s.length()) add(s.optString(i)) }
+                a.optJSONArray("titles")?.let { t -> for (i in 0 until t.length()) add(t.optJSONObject(i)?.optString("title").orEmpty()) }
+            }.filter { it.isNotBlank() && it != "null" }
+            adult && names.any { n -> normalize(n).let { it == want || (want.length >= 8 && (it.startsWith(want) || want.startsWith(it))) } }
+        }
+    }
 
     /**
      * Whether AniList says this title is adult (isAdult, or the Hentai genre): for titles from extensions that list

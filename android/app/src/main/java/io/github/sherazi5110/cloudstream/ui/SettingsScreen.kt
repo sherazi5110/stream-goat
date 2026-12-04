@@ -102,7 +102,21 @@ enum class Section(val title: String, val text: String, val icon: ImageVector) {
 
 /** Settings (the "More" tab on phones): sections in a list; on wide screens the section shows beside it. */
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen() = TvCalmScroll { SettingsScreenContent() }
+
+/**
+ * TV: Settings scrolls only when what's selected would leave the screen. Android TV's own rule places every request
+ * at a fixed point, and a text box asks twice (the box, then its cursor), so the page bounced while typing.
+ */
+@Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun TvCalmScroll(content: @Composable () -> Unit) {
+    if (isTv) androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) { content() }
+    else content()
+}
+
+@Composable
+private fun SettingsScreenContent() {
     var selected by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Section.PROFILES) }
     val wide = isWide
     // Back inside a section goes to the section list first (it used to leave Settings for Home at once).
@@ -147,10 +161,10 @@ fun SettingsScreen() {
 @Composable
 fun SettingsPageScreen(screen: Screen.SettingsPage) {
     val section = Section.valueOf(screen.section)
-    Column(Modifier.fillMaxSize()) {
+    TvCalmScroll { Column(Modifier.fillMaxSize()) {
         BackBar(section.title)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) { SectionContent(section) }
-    }
+    } }
 }
 
 @Composable
