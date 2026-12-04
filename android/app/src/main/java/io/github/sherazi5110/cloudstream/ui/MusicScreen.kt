@@ -1,5 +1,8 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -266,9 +269,23 @@ private fun HomePage(openMood: (String) -> Unit) {
             }
         }
         if (quick.isNotEmpty()) item {
-            ShelfTitle("Quick picks", "Play all") { Music.play(quick.first(), quick) }
+            val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+            val gridScope = androidx.compose.runtime.rememberCoroutineScope()
+            // ‹ › move the songs sideways: a mouse (a TV's air mouse) can't scroll them otherwise.
+            fun page(forward: Boolean) = gridScope.launch {
+                val w = grid.layoutInfo.viewportSize.width.toFloat() * 0.8f
+                grid.animateScrollBy(if (forward) w else -w)
+            }
+            ShelfTitle("Quick picks", "Play all", extra = {
+                androidx.compose.material3.IconButton({ page(false) }, enabled = grid.canScrollBackward) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back")
+                }
+                androidx.compose.material3.IconButton({ page(true) }, enabled = grid.canScrollForward) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Forward")
+                }
+            }) { Music.play(quick.first(), quick) }
             // Four rows of songs that scroll sideways, like YouTube Music.
-            LazyHorizontalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().height(280.dp),
+            LazyHorizontalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().height(280.dp), state = grid,
                 contentPadding = PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                 items(quick.take(24).size, key = { "q" + quick[it].url }) { i -> SongRow(quick[i], quick, Modifier.width(rowWidth)) }
             }
@@ -445,9 +462,10 @@ private fun TrackListPage(title: String, tracks: List<Music.Track>, onBack: () -
 // ---------- pieces ----------
 
 @Composable
-private fun ShelfTitle(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
+private fun ShelfTitle(title: String, action: String? = null, extra: (@Composable () -> Unit)? = null, onAction: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = PageSide, end = PageSide, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        extra?.invoke()
         if (action != null && onAction != null) Text(action, style = MaterialTheme.typography.labelLarge, modifier = Modifier
             .card(RoundedCornerShape(50)) { onAction() }.border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(50))
             .padding(horizontal = 14.dp, vertical = 6.dp))

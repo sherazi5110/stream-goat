@@ -578,6 +578,10 @@ class PlayerController(
                 bufferAheadMs = ahead, startBufferMs = Settings.startBufferMs, bufferMemoryMb = bufferMemoryMb(),
                 levelAudio = Settings.levelAudio, passthrough = Settings.passthrough, volume = boost, rate = speed,
                 zoom = zoom, hdrSurface = hdrSurface, live = isLive,
+                drm = (link as? com.lagradost.cloudstream3.utils.DrmExtractorLink)?.let { d ->
+                    Drm(java.util.UUID(d.uuid.toLongs { m, l -> m }, d.uuid.toLongs { _, l -> l }), d.kid, d.key, d.kty, d.licenseUrl, d.keyRequestParameters)
+                },
+                audioFiles = link.audioTracks.map { it.url to (it.headers ?: emptyMap()) },
             ))
         }
         // A source that hasn't started after 25 s (dead host, endless redirect) gives way to the next one;
@@ -1028,6 +1032,8 @@ class PlayerController(
      * made for) except Live TV, torrents and files, which VLC plays best.
      */
     private fun engineFor(link: ExtractorLink, source: String): EngineKind {
+        // Protected video and separate audio play only with ExoPlayer (as in the official app).
+        if (link is com.lagradost.cloudstream3.utils.DrmExtractorLink || link.audioTracks.isNotEmpty()) return EngineKind.EXO
         forcedEngine?.let { return it }
         pinnedEngine?.let { return it }
         val kind = runCatching { EngineKind.valueOf(Settings.engineFor(sourceKind(link, source).key)) }.getOrDefault(EngineKind.EXO)

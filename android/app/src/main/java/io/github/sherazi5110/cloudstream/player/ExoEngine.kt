@@ -166,7 +166,32 @@ class ExoEngine(context: Context) : PlaybackEngine {
             if (r.live) androidx.media3.common.util.Util.getCurrentDisplayModeSize(appContext).let { setMaxVideoSize(maxOf(it.x, it.y), minOf(it.x, it.y)) }
             else clearVideoSizeConstraints()
         }.build()
-        val source = DefaultMediaSourceFactory(dataSourceFactory(r.headers)).createMediaSource(mediaItem(r))
+        val data = dataSourceFactory(r.headers)
+        val factory = DefaultMediaSourceFactory(data)
+        r.drm?.let { d ->
+            val clearKey = d.uuid == C.CLEARKEY_UUID
+            val callback = if (clearKey)
+                androidx.media3.exoplayer.drm.LocalMediaDrmCallback(
+                    "{\"keys\":[{\"kty\":\"${d.kty ?: "oct"}\",\"k\":\"${d.key}\",\"kid\":\"${d.kid}\"}],\"type\":\"temporary\"}".toByteArray())
+            else androidx.media3.exoplayer.drm.HttpMediaDrmCallback(d.licenseUrl, androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(app.baseClient)
+                .setDefaultRequestProperties(r.headers.filterKeys { !it.equals("User-Agent", true) }))
+            val manager = androidx.media3.exoplayer.drm.DefaultDrmSessionManager.Builder()
+                .setPlayClearSamplesWithoutKeys(true)
+                .setMultiSession(!clearKey)
+                .setKeyRequestParameters(HashMap(d.keyRequestParameters))
+                .setUuidAndExoMediaDrmProvider(d.uuid, androidx.media3.exoplayer.drm.FrameworkMediaDrm.DEFAULT_PROVIDER)
+                .build(callback)
+            factory.setDrmSessionManagerProvider { manager }
+        }
+        val video = factory.createMediaSource(mediaItem(r))
+        // Separate audio files play alongside the video (picked in Audio, like the official app).
+        val audio = r.audioFiles.mapNotNull { (url, headers) ->
+            runCatching {
+                DefaultMediaSourceFactory(dataSourceFactory(r.headers + headers))
+                    .createMediaSource(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.AUDIO_UNKNOWN).build())
+            }.getOrNull()
+        }
+        val source = if (audio.isEmpty()) video else androidx.media3.exoplayer.source.MergingMediaSource(true, video, *audio.toTypedArray())
         player.setMediaSource(source, r.startMs.coerceAtLeast(0))
         player.prepare()
         player.playWhenReady = true
