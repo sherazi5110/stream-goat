@@ -96,10 +96,12 @@ object Engine {
     fun home(apis: List<MainAPI>): Flow<HomeSection> = channelFlow {
         apis.forEachIndexed { p, api ->
             Catalogs.enabled(api).forEachIndexed { position, entry ->
+                // An adult catalog ("Hentai", "18+"…) of an ordinary extension: not loaded with adult content off.
+                if (!ContentFilter.nsfwAllowed && AdultTitles.adultSection(entry.section.name)) return@forEachIndexed
                 launch(dispatcher) {
                     val response = homePage(api, entry.section, 1)
                     response?.items?.map { it.copy(list = ContentFilter.filter(it.list)) }
-                        ?.filter { it.list.isNotEmpty() }?.forEachIndexed { i, list ->
+                        ?.filter { it.list.isNotEmpty() && (ContentFilter.nsfwAllowed || !AdultTitles.adultSection(it.name)) }?.forEachIndexed { i, list ->
                         send(HomeSection(p * 1_000_000 + position * 100 + i, api, entry.section, list))
                     }
                 }

@@ -249,7 +249,9 @@ object AdultTitles {
     private const val E = "(?![\\p{L}\\p{N}])"
     private val strong = Regex(B + "(porn\\w*|hentai|milfs?|puss(y|ies)|fuck\\w*|blowjobs?|cumshots?|creampies?|gangbangs?|bukkake|" +
         "deepthroat\\w*|handjobs?|footjobs?|onlyfans|camgirls?|18 ?yo|bdsm|dildos?|masturbat\\w*|squirt\\w*|boobs|titties|busty|" +
-        "horny|sluts?|slutty|nsfw)" + E, RegexOption.IGNORE_CASE)
+        "horny|sluts?|slutty|nsfw|uncensored|ecchi|erotica|r-?18|jav|hentai\\w*|oppai|futanari|ahegao|lewd)" + E + "|" +
+        // Japanese, Chinese and Korean words for adult / erotic / hentai.
+        "(エロ|変態|成人向け|アダルト|無修正|成人|色情|情色|无码|無碼|성인|야동|19금)", RegexOption.IGNORE_CASE)
     // "xxx" alone is mild: xXx (Vin Diesel) and MaXXXine are ordinary films.
     private val mild = Regex(B + "(\\p{L}*x{3,}\\p{L}*|sex|sexy|naked|nude|teens?|step-?(sis|sister|bro|brother|son|daughter|dad|mom|mother)s?|teases?|teasing|" +
         "stockings|lingerie|erotic\\w*|seduc\\w*|pleasure|hardcore|lesbians?|compilation|stripper|strip|affair|wife|wives|virgin|" +
@@ -261,7 +263,13 @@ object AdultTitles {
         return mild.findAll(title).map { it.value.lowercase() }.distinct().count() >= 2
     }
 
-    private val tags = setOf("hentai", "xxx", "porn", "adult", "erotica", "18+", "nsfw", "r18", "r-18", "jav")
+    private val tags = setOf("hentai", "xxx", "porn", "adult", "adults", "erotica", "erotic", "18+", "nsfw", "r18", "r-18", "r18+", "jav", "ecchi",
+        "uncensored", "smut", "adult anime", "adult content", "18+ only", "mature", "hanime")
+
+    private val section = Regex(B + "(hentai|adult|adults|18\\+|r-?18|nsfw|erotic\\w*|xxx|porn\\w*|uncensored|ecchi|jav|hanime|after dark)" + E + "|18\\+", RegexOption.IGNORE_CASE)
+
+    /** A catalog of an extension that's for adults ("Hentai", "18+", "Adult Anime", "After dark"…). */
+    fun adultSection(name: String?) = !name.isNullOrBlank() && section.containsMatchIn(name)
 
     /** A details page tagged as adult content by the site. */
     fun adultTag(tag: String) = tag.trim().lowercase() in tags

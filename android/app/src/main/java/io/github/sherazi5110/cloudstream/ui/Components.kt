@@ -333,6 +333,15 @@ fun PosterCard(
 ) {
     // Hidden titles (long-press → Hide) don't show anywhere a poster is listed.
     if (io.github.sherazi5110.cloudstream.Hidden.isHidden(item.url)) return
+    // Adult content off: titles from extensions that list anime are checked on AniList (adult titles there often have
+    // ordinary names), and an adult one disappears.
+    val checkAdult = !io.github.sherazi5110.cloudstream.ContentFilter.nsfwAllowed && io.github.sherazi5110.cloudstream.Metadata.anilist &&
+        androidx.compose.runtime.remember(item.apiName) { io.github.sherazi5110.cloudstream.Engine.provider(item.apiName)?.supportedTypes.orEmpty()
+            .any { it == com.lagradost.cloudstream3.TvType.Anime || it == com.lagradost.cloudstream3.TvType.AnimeMovie || it == com.lagradost.cloudstream3.TvType.OVA } }
+    if (checkAdult) {
+        val adult by androidx.compose.runtime.produceState(false, item.url) { value = io.github.sherazi5110.cloudstream.Metadata.adultOnAniList(item) }
+        if (adult) return
+    }
     var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var selected by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var about by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }

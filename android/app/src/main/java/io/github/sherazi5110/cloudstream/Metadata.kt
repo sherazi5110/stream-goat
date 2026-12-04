@@ -286,6 +286,23 @@ object Metadata {
     // ---------- ratings on posters ----------
 
     /** A short score for a poster card ("TMDB 7.9" / "AniList 8.4"), or null. Cached; at most 4 lookups at once. */
+    private val adultChecks = kotlinx.coroutines.sync.Semaphore(2)
+
+    /**
+     * Whether AniList says this title is adult (isAdult, or the Hentai genre): for titles from extensions that list
+     * anime, whose adult titles often have ordinary-looking names. Only a close name match counts; cached on disk.
+     */
+    suspend fun adultOnAniList(item: SearchResponse): Boolean = withContext(Dispatchers.IO) {
+        val (title, _) = cleanTitle(item.name)
+        if (title.length < 3) return@withContext false
+        val m = adultChecks.withPermit { runCatching { anilistMedia(title) }.getOrNull() } ?: return@withContext false
+        val adult = m.optBoolean("isAdult") || (m.optJSONArray("genres")?.let { g -> (0 until g.length()).any { g.optString(it).equals("Hentai", true) } } == true)
+        if (!adult) return@withContext false
+        val t = m.optJSONObject("title")
+        val want = normalize(title)
+        listOf("romaji", "english", "native").any { k -> t?.optString(k)?.takeIf { it.isNotBlank() && it != "null" }?.let { normalize(it) == want } == true }
+    }
+
     suspend fun posterRating(item: SearchResponse): String? {
         if (!posterRatings) return null
         val (title, year) = cleanTitle(item.name)
@@ -461,8 +478,8 @@ object Metadata {
         }
     }
 
-    internal suspend fun anilistMedia(title: String): JSONObject? = cached(cacheKey("anilist2", title)) {
-        val query = "query(\$s:String){Media(search:\$s,type:ANIME){idMal averageScore bannerImage description(asHtml:false) title{romaji english}}}"
+    internal suspend fun anilistMedia(title: String): JSONObject? = cached(cacheKey("anilist3", title)) {
+        val query = "query(\$s:String){Media(search:\$s,type:ANIME){idMal averageScore bannerImage description(asHtml:false) title{romaji english native} isAdult genres}}"
         val body = JSONObject().put("query", query).put("variables", JSONObject().put("s", title)).toString()
         val request = Request.Builder().url(anilistBase).post(body.toRequestBody("application/json".toMediaType()))
             .header("Accept", "application/json").build()

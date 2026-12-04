@@ -92,8 +92,15 @@ fun DetailsScreen(screen: Screen.Details) {
     }
 
     val r = response
+    // Adult content off: an anime AniList marks as adult stays hidden here too (its name may look ordinary).
+    val adultOnAniList by androidx.compose.runtime.produceState(false, r?.url) {
+        val rr = r ?: return@produceState
+        if (!ContentFilter.nsfwAllowed && io.github.sherazi5110.cloudstream.Metadata.anilist &&
+            rr.type in setOf(com.lagradost.cloudstream3.TvType.Anime, com.lagradost.cloudstream3.TvType.AnimeMovie, com.lagradost.cloudstream3.TvType.OVA))
+            value = io.github.sherazi5110.cloudstream.Metadata.adultOnAniList(io.github.sherazi5110.cloudstream.Discover.Title(rr.name, rr.url, rr.type, null, null, null, null))
+    }
     when {
-        api != null && r != null && !ContentFilter.allows(r) -> Column { BackBar(""); EmptyState("Hidden", "Adult content is turned off.", Modifier.fillMaxWidth()) }
+        api != null && r != null && (!ContentFilter.allows(r) || adultOnAniList) -> Column { BackBar(""); EmptyState("Hidden", "Adult content is turned off.", Modifier.fillMaxWidth()) }
         api != null && r != null -> Details(api, r)
         error != null -> Column {
             BackBar(screen.name)
