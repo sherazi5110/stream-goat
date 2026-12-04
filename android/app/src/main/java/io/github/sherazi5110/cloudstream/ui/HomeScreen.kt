@@ -405,7 +405,9 @@ internal fun WideHome(state: HomeState) {
     val scope = rememberCoroutineScope()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val heroHeight = (maxHeight * 0.7f).coerceIn(360.dp, 680.dp)
-        val browsingInfo = isTv && shown != null && scrolled
+        // The background is always the banner's title: following each selected poster redrew the whole screen on
+        // every move with the remote (slow, and busy to look at).
+        val browsingInfo = false
         Backdrop(if (browsingInfo) shown else current, Modifier.fillMaxWidth().height(maxHeight * 0.92f), dim = scrolled && !browsingInfo)
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides if (isTv) LowerScroll else MinimalScroll) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = (if (io.github.sherazi5110.cloudstream.App.isTv) 96.dp else 32.dp) + LocalBottomInset.current)) {
@@ -419,7 +421,7 @@ internal fun WideHome(state: HomeState) {
             if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp, onFocus = { browsing = null }) }
             item(key = "upnext") { UpNextRow(280.dp) }
             uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
-                CatalogRow(section, 140.dp, onFocus = if (isTv) { item -> browsing = item } else null)
+                CatalogRow(section, 140.dp, onFocus = null)
             }
             if (state.loading && state.sections.isEmpty()) item { Spinner(Modifier.fillMaxWidth().height(200.dp)) }
             if (state.offline && state.sections.isEmpty()) item { OfflineState(Modifier.fillMaxWidth()) { state.catalogVersion++ } }
