@@ -58,7 +58,12 @@ object Avatars {
             colourOf(avatar)?.let { style = "-fx-background-color: $it;" }
         }
         val file = avatar.removePrefix("file:").takeIf { avatar.startsWith("file:") }?.let(::File)?.takeIf { it.isFile }
-        val image = if (file != null) Image(file.toURI().toString(), size * 2, size * 2, false, true, true) else picture(idOf(avatar))
+        val made = com.lagradost.cloudstream3.linux.AvatarMaker.parse(avatar)
+        val image = when {
+            made != null -> Image(com.lagradost.cloudstream3.linux.AvatarMaker.url(made, 256), size * 2, size * 2, true, true, true)
+            file != null -> Image(file.toURI().toString(), size * 2, size * 2, false, true, true)
+            else -> picture(idOf(avatar))
+        }
         if (image != null) pane.children += ImageView(image).apply { fitWidth = size; fitHeight = size; isSmooth = true }
         return pane
     }

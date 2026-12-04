@@ -98,8 +98,14 @@ object Avatars {
 
 @Composable
 fun Avatar(avatar: String, size: Dp, modifier: Modifier = Modifier) {
-    val res = androidx.compose.runtime.remember(avatar) { Avatars.drawable(Avatars.idOf(avatar)) }
     val colour = Avatars.colourOf(avatar)
+    io.github.sherazi5110.cloudstream.AvatarMaker.parse(avatar)?.let { r ->
+        Box(modifier.size(size).clip(CircleShape).then(if (colour != null) Modifier.background(colorOf(colour)) else Modifier)) {
+            NetImage(io.github.sherazi5110.cloudstream.AvatarMaker.url(r, 256), Modifier.fillMaxSize(), contentScale = androidx.compose.ui.layout.ContentScale.Fit, placeholder = false)
+        }
+        return
+    }
+    val res = androidx.compose.runtime.remember(avatar) { Avatars.drawable(Avatars.idOf(avatar)) }
     if (res != 0) androidx.compose.foundation.Image(androidx.compose.ui.res.painterResource(res), contentDescription = null,
         modifier = modifier.size(size).clip(CircleShape).then(if (colour != null) Modifier.background(colorOf(colour), CircleShape) else Modifier))
     else Box(modifier.size(size).clip(CircleShape).background(Palette.surfaceHigh))
@@ -326,7 +332,17 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
             Avatar(avatar, 72.dp)
             OutlinedTextField(name, { name = it.take(24) }, singleLine = true, placeholder = { Text("Name") }, modifier = Modifier.padding(start = 16.dp).weight(1f))
         }
-        val chosen = Avatars.idOf(avatar)
+        val chosen = if (io.github.sherazi5110.cloudstream.AvatarMaker.parse(avatar) != null) null else Avatars.idOf(avatar)
+        var making by remember { mutableStateOf(false) }
+        if (making) AvatarEditor(avatar, onSave = { avatar = it }) { making = false }
+        Row(Modifier.padding(top = 16.dp).fillMaxWidth().card(RoundedCornerShape(16.dp), focusScale = 1.02f) { making = true }
+            .background(Palette.accent.copy(alpha = 0.14f), RoundedCornerShape(16.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("✨", style = MaterialTheme.typography.headlineSmall)
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Text(if (chosen == null) "Edit your avatar" else "Create your own", style = MaterialTheme.typography.titleMedium)
+                Text("Hair, face, expression, glasses and hats, clothes and colours", style = MaterialTheme.typography.bodySmall)
+            }
+        }
         Avatars.groups.forEach { (title, ids) ->
             Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
