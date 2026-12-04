@@ -141,6 +141,8 @@ dependencies {
     implementation("dev.chrisbanes.haze:haze:1.6.10")
     // Profile avatars drawn on the device from DiceBear's parts (SVG), Apache 2.0.
     implementation("com.caverock:androidsvg-aar:1.4")
+    // Smoothness report (Settings → App logs): how many frames came late, on the device itself.
+    implementation("androidx.metrics:metrics-performance:1.0.0-beta01")
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
     implementation("io.coil-kt.coil3:coil-network-okhttp:3.3.0")
 
@@ -189,7 +191,7 @@ tasks.withType<Test>().configureEach { reports.html.required.set(false) }
 // that process with Paparazzi's renderer: it gets a process of its own, right after the other unit tests.
 afterEvaluate {
     val unit = tasks.named<Test>("testDebugUnitTest")
-    unit.configure { filter { excludeTestsMatching("*TorrentStreamingTest"); excludeTestsMatching("*ui.FocusTest"); isFailOnNoMatchingTests = false } }
+    unit.configure { filter { excludeTestsMatching("*TorrentStreamingTest"); excludeTestsMatching("*ui.FocusTest"); excludeTestsMatching("*ui.TvScrollMeasureTest"); isFailOnNoMatchingTests = false } }
     // The remote-control tests run in Robolectric's simulated Android, which leaves Paparazzi's renderer unable to
     // start in the same process: they get one of their own too.
     val focus = tasks.register<Test>("focusUnitTest") {
@@ -198,7 +200,7 @@ afterEvaluate {
         classpath = base.classpath
         jvmArgs(base.allJvmArgs.filter { it.startsWith("--add-opens") || it.startsWith("-D") })
         systemProperties(base.systemProperties)
-        filter { includeTestsMatching("*ui.FocusTest"); isFailOnNoMatchingTests = false }
+        filter { includeTestsMatching("*ui.FocusTest"); includeTestsMatching("*ui.TvScrollMeasureTest"); isFailOnNoMatchingTests = false }
         dependsOn(base.dependsOn)
     }
     unit.configure { finalizedBy(focus) }

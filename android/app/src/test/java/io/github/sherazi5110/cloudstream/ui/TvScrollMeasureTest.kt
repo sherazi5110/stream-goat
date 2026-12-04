@@ -131,9 +131,17 @@ class TvScrollMeasureTest {
         return Result(pageMoves, pagePx, rowMoves)
     }
 
-    @Test fun `old page rule with the current row rule`() = report("old page rule + current row rule", measure(oldLower, null))
-    @Test fun `new page rule with the current row rule`() = report("new page rule + current row rule", measure(LowerScroll, null))
-    @Test fun `new page rule with the proposed row rule`() = report("new page rule + proposed row rule", measure(LowerScroll, edgeReveal)).also { }
+    @Test fun `before - the page jumped while moving along a row`() {
+        val r = measure(oldLower, null).also { report("old page rule + app's row rule", it) }
+        org.junit.Assert.assertTrue("the old rule should show the jumps it's kept as a record of", r.pageMoves > 0)
+    }
+
+    /** The targets: moving along a row never moves the page, and the row only slides near its edges. */
+    @Test fun `now - the page stays still and the row slides only near its edges`() {
+        val r = measure(LowerScroll, null).also { report("app's page rule + app's row rule", it) }
+        org.junit.Assert.assertEquals("page moves while moving along a row", 0, r.pageMoves)
+        org.junit.Assert.assertTrue("row slid on ${r.rowMoves} of 10 presses", r.rowMoves <= 7)
+    }
 
     private fun report(name: String, r: Result) {
         println("MEASURE | $name | page moved ${r.pageMoves} times (${r.pagePx} px) | row slid ${r.rowMoves} of 10 presses")

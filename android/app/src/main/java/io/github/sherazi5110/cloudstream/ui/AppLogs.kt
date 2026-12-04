@@ -51,6 +51,16 @@ fun AppLogsSection() {
     var refresh by remember { mutableStateOf(0) }
     LaunchedEffect(errorsOnly, refresh) { text = AppLogs.read(errorsOnly) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Smoothness: Reset, move around (rows, tabs, settings) for a minute, Refresh, and send the line.
+        var smooth by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Smoothness.report()) }
+        Text("Smoothness", style = MaterialTheme.typography.titleMedium)
+        Text("Frames the app drew and how many came late (a late frame is a stutter). Press Reset, move around for a minute, then Refresh.",
+            style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(smooth, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            PillButton("Refresh", null, primary = false, compact = true) { smooth = io.github.sherazi5110.cloudstream.Smoothness.report() }
+            PillButton("Reset", null, primary = false, compact = true) { io.github.sherazi5110.cloudstream.Smoothness.reset(); smooth = io.github.sherazi5110.cloudstream.Smoothness.report() }
+        }
         Text("App logs", style = MaterialTheme.typography.titleMedium)
         Text("What the app recorded since it started: useful when a video or an extension doesn't work. It stays on this device unless you share it.",
             style = MaterialTheme.typography.bodySmall, color = Palette.muted)

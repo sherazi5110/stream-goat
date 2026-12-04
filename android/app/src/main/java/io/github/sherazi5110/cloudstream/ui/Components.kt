@@ -148,8 +148,18 @@ private fun Modifier.cardImpl(
  */
 @OptIn(ExperimentalFoundationApi::class)
 internal val RevealScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-        offset - containerSize * 0.04f   // the row's own side padding
+    // TV rows: the selected poster keeps a poster's space from each edge (so the next one shows); in between the row
+    // stays still. It used to slide on every press, pinning the selected poster to the left (measured: 10 slides in
+    // 10 presses, now only near the edges).
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val margin = minOf(size, containerSize * 0.25f)
+        return when {
+            size >= containerSize - 2 * margin -> offset - (containerSize - size) / 2f
+            offset >= margin && offset + size <= containerSize - margin -> 0f
+            offset + size > containerSize - margin -> offset + size - (containerSize - margin)
+            else -> offset - margin
+        }
+    }
 }
 
 /**

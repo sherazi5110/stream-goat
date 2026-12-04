@@ -32,6 +32,7 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         CommonActivity.activity = this
+        Smoothness.track(this)
         // TV: the on-screen keyboard covers the bottom of the screen instead of resizing the page, which moved the
         // settings up and down (it shook) while it opened.
         if (App.isTv) window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
