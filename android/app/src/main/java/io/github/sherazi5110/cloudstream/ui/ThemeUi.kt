@@ -1,5 +1,8 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -155,7 +158,15 @@ private fun PickerSlider(label: String, value: Float, range: ClosedFloatingPoint
     Text(label, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 10.dp))
     Box(contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxWidth().height(10.dp).padding(horizontal = 10.dp).background(track, RoundedCornerShape(5.dp)))
-        Slider(value, onChange, valueRange = range, modifier = Modifier.fillMaxWidth(),
+        val focus = androidx.compose.ui.platform.LocalFocusManager.current
+        // Remote: ←/→ change the value, ↑/↓ move to the next setting (the slider took them and only moved).
+        Slider(value, onChange, valueRange = range, modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { e ->
+            val k = e.nativeKeyEvent.keyCode
+            if (k != android.view.KeyEvent.KEYCODE_DPAD_UP && k != android.view.KeyEvent.KEYCODE_DPAD_DOWN) return@onPreviewKeyEvent false
+            if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown)
+                focus.moveFocus(if (k == android.view.KeyEvent.KEYCODE_DPAD_UP) androidx.compose.ui.focus.FocusDirection.Up else androidx.compose.ui.focus.FocusDirection.Down)
+            true
+        },
             colors = SliderDefaults.colors(thumbColor = Color.White, activeTrackColor = Color.Transparent, inactiveTrackColor = Color.Transparent))
     }
 }

@@ -468,7 +468,7 @@ fun PillButton(
     val shape = RoundedCornerShape(50)
     Row(
         modifier
-            .card(shape = shape, focusScale = 1.04f, onClick = onClick)
+            .card(shape = shape, focusScale = 1f, onClick = onClick)
             .then(if (primary) Modifier.background(Palette.accentBrush, shape) else Modifier.background(Color.White.copy(alpha = 0.16f), shape))
             .padding(horizontal = if (compact) 18.dp else 22.dp, vertical = if (compact) 9.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -497,7 +497,7 @@ fun Chip(
     val shape = RoundedCornerShape(50)
     Row(
         modifier
-            .card(shape = shape, focusScale = 1.05f, onLongClick = onLongClick, onClick = onClick)
+            .card(shape = shape, focusScale = 1f, onLongClick = onLongClick, onClick = onClick)
             .then(if (selected) Modifier.background(Palette.accentBrush, shape)
                 else Modifier.background(Palette.surfaceHigh, shape).border(1.dp, Palette.outline.copy(alpha = 0.6f), shape))
             .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 6.dp else 9.dp),

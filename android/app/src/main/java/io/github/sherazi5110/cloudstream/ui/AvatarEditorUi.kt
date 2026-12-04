@@ -83,10 +83,11 @@ fun AvatarEditor(initial: String, onSave: (String) -> Unit, onClose: () -> Unit)
             }
             val choices: @Composable (Modifier) -> Unit = { m ->
                 Column(m) {
-                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 6.dp, vertical = 6.dp)) {
                         items(tabs.size) { i -> Chip(tabs[i], tab == i, compact = true) { tab = i } }
                     }
-                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
+                    // Room around the choices: a selected one grows a little and its ring was cut at the edges.
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(6.dp)) {
                         val t = AvatarMaker.tabs(recipe.style).getOrNull(tab)
                         if (t == null) {
                             // Background: none (see-through), a ready colour, or any colour.
