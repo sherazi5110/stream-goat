@@ -10,7 +10,7 @@ Created by <b>Syed Ali Hamza</b></p>
 
 ![Stream Goat: Home](docs/screenshots/home.jpg)
 
-> **Testing notes (11.0.0).** The Mac and Linux apps are built and checked automatically but haven't been tested by hand yet, so please report anything odd. On Windows the first launch after installing can be slow and laggy for a minute while the app sets itself up and loads an earlier backup; give it a moment and it runs smoothly after that.
+> **12.0 is in testing.** Everything below marked 12.0 is in the [test pre-release](https://github.com/sherazi5110/stream-goat/releases/tag/test-build) now and comes to the main download when 12.0.0 is released. The Mac and Linux apps are built and checked automatically but haven't been tested by hand yet, so please report anything odd.
 
 > **Disclaimer.** Stream Goat is only a media player and organiser. It does not host, provide, link to or endorse any movies, shows, channels or other content, and it ships with no content sources. You add your own extensions, add-ons and playlists and are responsible for having the rights to whatever you play. Titles, posters and logos belong to their owners and appear in the screenshots only to show how the app looks.
 
@@ -36,39 +36,55 @@ library and downloads carry over.)*
 
 ## What it does
 
-> **New in 11.0.0:** a big **WATCHED** stamp and Continue / New episodes badges matched across every extension,
-> **one Google Drive backup** that keeps phone, TV and computer in sync, a **TV remote** that stays where you are (Back
-> returns to the same place, every button reachable), and sound for **Dolby / DTS** films on every phone.
-> [All changes](docs/releases/11.0.0.md) · 10.0.1 brought the **mpv** player on computers and small updates inside the
-> app ([10.0.1 changes](docs/releases/10.0.1.md)).
+> **New in 12.0:** a **new look** on every screen (a floating top bar on TVs, tablets and computers, a new phone
+> layout and title page), **themes** with any colour and real glass blur, **customisable avatars**, **Discover**,
+> **Up next**, **WeTrakr and MDBList** on Home, **sources from other extensions** right in the source list, audio and
+> subtitles **remembered per show**, a **smoother TV remote**, **Memory use** for 1–2 GB TV sticks, **8 app languages**
+> and a **Mac app for Intel**. [All changes](docs/releases/12.0.0.md) · [11.0.0 changes](docs/releases/11.0.0.md)
 
-- **One app on every screen:** Android phones, tablets and TV, Windows, Mac, Linux and the web, with the same look.
+- **One app on every screen:** Android phones, tablets and TV, Windows, Mac (Apple Silicon and Intel), Linux and the
+  web, with the same look: a floating top bar on TVs, tablets and computers, chips and a floating bar on phones.
 - **Your own sources:** CloudStream extensions and repositories, Stremio add-ons, and Live TV from M3U playlists,
   Xtream Codes logins or the free iptv-org lists by country. The app comes with none: you add what you use.
 - **Live TV** with a TV guide, favourites, region-lock detection and an automatic check that hides channels with broken
   links.
-- **Sports and music:** live scores for every big sport with news, and a music section with moods, playlists, liked
-  songs and recommendations. YouTube's TV app (ads removed) has its own tab.
+- **Find something to watch:** Discover (TMDB or IMDb charts by genre and streaming service), Up next for your shows,
+  your WeTrakr and MDBList lists on Home, and extensions you pin to the top.
+- **Sports and music:** live scores for every big sport (score cards, timelines, a match calendar, Watch on Live TV),
+  and music with the top songs in your country and languages, moods, playlists, liked songs and background play.
+  YouTube (ads removed) has its own tab: its phone site on phones and tablets, its TV app on TVs.
 - **Two players (ExoPlayer and VLC):** subtitles from the source or online, subtitle style and sync, audio sync, translation of
-  subtitles, skip intro, next-episode countdown, anime enhance and HDR.
+  subtitles, skip intro, next-episode countdown, anime enhance and HDR. Your audio and subtitle choice is remembered
+  for each show, and the source list can search your other extensions for the same title.
 - **Downloads** for offline watching, with fast multi-connection downloading and quality choice.
-- **Profiles** with animal pictures, PINs and kids profiles.
-- **Look:** themes including Liquid Glass, accent colours, the goat logo in rainbow or your theme colour, and a start
-  animation over glowing waves.
-- **Sync and backup:** WeTrakr scrobbling (now watching and watched at 80%), Google Drive backup every few minutes, and
-  a backup file that moves between devices; restoring brings back your extensions too.
+- **Profiles** with avatars you can customise (hair, face, expression, glasses, background colour), PINs and kids
+  profiles.
+- **Look:** 8 ready-made themes (Goat Gold, Rose, Aurora and Ocean Glass, Crimson Night, Emerald Black, Deep Sea,
+  Matchday), Cinema, Dark, AMOLED, Midnight and Liquid Glass backgrounds, any accent colour, a second colour for
+  gradients, colours from the artwork and your own saved themes.
+- **8 app languages:** English, Urdu, Arabic, Hindi, Spanish, French, Portuguese, Turkish and Indonesian.
+- **Light on old TVs:** Memory use picks Saver, Balanced or Performance by the device's RAM, so 1–2 GB sticks stay
+  smooth; adult content stays hidden until you turn it on, including adult catalogs inside ordinary extensions.
+- **Sync and backup:** WeTrakr scrobbling (now watching and watched at 80%), Google Drive backup every few minutes that
+  keeps every device in sync (library, extensions, themes, TMDB key and lists), and a backup file that moves between
+  devices; restoring brings back your extensions too.
 - **Metadata:** TMDB ratings, backdrops, cast and trailers, IMDb ratings and AniList scores.
 - **Report a glitch:** shake the phone, press F12 (⌘⇧R on a Mac) or use the menu. It opens a filled-in GitHub issue
   with a screenshot; nothing is sent by the app. If the app closed unexpectedly, it offers the report next time.
 
 ## Screenshots
 
+Taken on an Android tablet with 12.0; the TV and the computer apps look the same.
+
 | | |
 |---|---|
-| ![Home](docs/screenshots/home.jpg) | ![Start animation](docs/screenshots/intro.jpg) |
-| ![Sports: live scores](docs/screenshots/sports.jpg) | ![Music, with the player beside the list](docs/screenshots/music.jpg) |
-| ![Live TV](docs/screenshots/livetv.jpg) | ![YouTube](docs/screenshots/youtube.jpg) |
-| ![Updates inside the app](docs/screenshots/update.jpg) | ![Updates and backup](docs/screenshots/settings-updates.jpg) |
+| ![Home in Rose Glass](docs/screenshots/home.jpg) | ![Home in Aurora Glass](docs/screenshots/home-aurora.jpg) |
+| ![Home in Crimson](docs/screenshots/home-crimson.jpg) | ![Home in Deep Sea](docs/screenshots/home-deep-sea.jpg) |
+| ![Home in Emerald](docs/screenshots/home-emerald.jpg) | ![Sports: choose the game, live scores and the match schedule](docs/screenshots/sports.jpg) |
+| ![Music, with the player beside the list](docs/screenshots/music.jpg) | ![YouTube](docs/screenshots/youtube.jpg) |
+| ![Settings: Appearance (themes, colours, language)](docs/screenshots/settings-appearance.jpg) | ![Settings: Player](docs/screenshots/settings-player.jpg) |
+| ![Settings: Metadata & integrations (MDBList, TMDB)](docs/screenshots/settings-metadata.jpg) | ![Settings: Music](docs/screenshots/settings-music.jpg) |
+| ![Settings: Profiles](docs/screenshots/settings-profiles.jpg) | ![Settings: YouTube](docs/screenshots/settings-youtube.jpg) |
 | ![About](docs/screenshots/about.jpg) | |
 
 ## Download for your device
@@ -114,11 +130,12 @@ here for anyone to read. To install it anyway:
 Turning Play Protect off is your choice (it also stops checking other apps); turned back on, it may disable or remove
 Stream Goat again. Only download Stream Goat from this GitHub page or [the website](https://sherazi5110.github.io/stream-goat/).
 
-### Mac (Apple Silicon, from 9.0.1)
+### Mac (Apple Silicon, and Intel from 12.0)
 
 | File | For |
 |---|---|
 | `streamgoat-macos-arm64-<version>.dmg` | Macs with an M1 chip or newer. Open it and drag **Stream Goat** to Applications. |
+| `streamgoat-macos-intel-<version>.dmg` | Macs with an Intel chip (from 12.0; in the test pre-release now). |
 
 The app isn't signed with an Apple certificate yet: the first time, macOS blocks it. Open **System Settings → Privacy &
 Security**, scroll down and click **Open Anyway** (once).
