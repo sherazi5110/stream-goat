@@ -104,7 +104,8 @@ object SourceFilters {
  */
 @Composable
 fun SourcesPanel(c: PlayerController, onClose: () -> Unit) =
-    SourcesPanel(c.ranked(), c.current?.url, c.searching, onPick = { c.play(it) }, onClose = onClose) { OtherExtensions(c) }
+    SourcesPanel(c.ranked().filter { l -> c.onlyFrom == null || c.extensionOf(l) == c.onlyFrom }, c.current?.url, c.searching,
+        onPick = { c.play(it) }, onClose = onClose) { OtherExtensions(c) }
 
 /** Top of the source list: look for this title in every other extension, or one of them (fewer, so quicker). */
 @Composable
@@ -121,6 +122,15 @@ private fun OtherExtensions(c: PlayerController) {
             }
         }
         c.otherSearch?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.accent, maxLines = 1, modifier = Modifier.weight(1f, fill = false)) }
+    }
+    // Once other extensions added sources: one chip per extension, to see only its sources.
+    val names = (listOf(c.api.name) + c.sourceOf.values).distinct()
+    if (names.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 8.dp)) {
+        item { Chip("All extensions", c.onlyFrom == null, compact = true) { c.onlyFrom = null } }
+        items(names) { n ->
+            val count = c.links.count { c.extensionOf(it) == n }
+            Chip("$n · $count", c.onlyFrom == n, compact = true) { c.onlyFrom = if (c.onlyFrom == n) null else n }
+        }
     }
 }
 

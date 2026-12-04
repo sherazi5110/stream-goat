@@ -317,6 +317,11 @@ class PlayerController(
 
     /** Sources → Search all extensions / one extension: what that search is doing ("Searching 12 extensions…", "Found 8 in 3"). */
     var otherSearch by mutableStateOf<String?>(null)
+    /** Which extension each source from another extension came from (by address); the rest are this title's own. */
+    val sourceOf = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    /** The source list shows only this extension's sources (its chip); null = all. */
+    var onlyFrom by mutableStateOf<String?>(null)
+    fun extensionOf(link: ExtractorLink): String = sourceOf[link.url] ?: api.name
     private var otherJob: kotlinx.coroutines.Job? = null
 
     /** Extensions that can be searched for this title from the source list (not this one, not WeTrakr/MDBList). */
@@ -333,6 +338,8 @@ class PlayerController(
         otherJob?.cancel()
         if (targets.isEmpty()) return
         otherSearch = if (targets.size == 1) "Searching ${targets[0].name}…" else "Searching ${targets.size} extensions…"
+        // One extension searched: show only its sources (its chip; All shows everything again).
+        onlyFrom = targets.singleOrNull()?.name
         otherJob = scope.launch {
             var found = 0
             val from = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
@@ -346,7 +353,7 @@ class PlayerController(
                                     if (e is LinkEvent.Link) withContext(Dispatchers.Main) {
                                         val link = e.link
                                         if (io.github.sherazi5110.cloudstream.Torrents.isTorrent(link) && !io.github.sherazi5110.cloudstream.Torrents.enabled) return@withContext
-                                        if (links.none { it.url == link.url }) { links.add(link); found++; from += other.name; onNewLink() }
+                                        if (links.none { it.url == link.url }) { sourceOf[link.url] = other.name; links.add(link); found++; from += other.name; onNewLink() }
                                     }
                                     if (e is LinkEvent.Done) throw kotlinx.coroutines.CancellationException("done")
                                 }
