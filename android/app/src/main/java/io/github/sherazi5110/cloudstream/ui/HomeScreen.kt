@@ -187,10 +187,9 @@ private fun PhoneHero(state: HomeState) {
             val details = rememberDetails(item.apiName, item.url)
             Box(Modifier.fillMaxWidth().height(460.dp).shadow(20.dp, RoundedCornerShape(30.dp)).clip(RoundedCornerShape(30.dp)).card(RoundedCornerShape(30.dp), focusScale = 1f) { openTitle(item) }) {
                 NetImage(details?.posterUrl ?: item.posterUrl, Modifier.fillMaxSize(), details?.posterHeaders ?: item.posterHeaders)
-                Box(Modifier.fillMaxSize().grain().background(Brush.verticalGradient(0f to Color.Transparent, 0.5f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.92f))))
+                // The poster carries its own title: no second title written over it, only the details and Watch now.
+                Box(Modifier.fillMaxSize().grain().background(Brush.verticalGradient(0f to Color.Transparent, 0.72f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
                 Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(item.name.uppercase(), style = MaterialTheme.typography.displayMedium, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center, letterSpacing = androidx.compose.ui.unit.TextUnit(2f, androidx.compose.ui.unit.TextUnitType.Sp))
                     val facts = listOfNotNull(details?.year?.toString(), details?.duration?.takeIf { it > 0 }?.let { formatMinutes(it) },
                         (details?.score?.toString(10) ?: item.scoreText())?.takeIf { it != "0" }?.let { "★ $it" }, rowName?.let { "#${page + 1} in $it" })
                     if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f),
