@@ -229,7 +229,7 @@ fun SourcePicker(state: HomeState, modifier: Modifier = Modifier, plain: Boolean
     Box(modifier) {
         Row(
             Modifier.card(RoundedCornerShape(50)) { open = true }
-                .then(if (plain) Modifier else Modifier.background(Palette.bar, RoundedCornerShape(50)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50)))
+                .then(if (plain) Modifier else Modifier.barGlass(RoundedCornerShape(50), elevation = 8))
                 .padding(start = if (plain) 6.dp else 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -566,7 +566,7 @@ private fun ViewAllTile(title: String, width: androidx.compose.ui.unit.Dp, onCli
 private fun DiscoverButton() {
     Row(
         Modifier.card(RoundedCornerShape(50)) { Nav.open(Screen.Discover) }
-            .background(Palette.bar, RoundedCornerShape(50)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
+            .barGlass(RoundedCornerShape(50), elevation = 8)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -580,7 +580,7 @@ private fun DiscoverButton() {
 private fun EditCatalogsButton(state: HomeState) {
     Row(
         Modifier.card(RoundedCornerShape(50)) { state.editing = true }
-            .background(Palette.bar, RoundedCornerShape(50)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50))
+            .barGlass(RoundedCornerShape(50), elevation = 8)
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
