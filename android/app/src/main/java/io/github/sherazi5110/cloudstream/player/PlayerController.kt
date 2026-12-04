@@ -215,6 +215,9 @@ class PlayerController(
             override fun onEnded() { onEndReached() }
             override fun onError(message: String?) {
                 message?.let { android.util.Log.w("player", "${engine.kind.label}: $it") }
+                // Refused (403/401/410): the address has expired (they last minutes, and found sources
+                // are kept up to 20), so ask the extension for a fresh one at once instead of trying other players.
+                if (message != null && Regex("HTTP (401|403|410)").containsMatchIn(message) && refreshSources()) return
                 failover()
             }
             override fun onVideoSize(width: Int, height: Int) {
@@ -655,6 +658,18 @@ class PlayerController(
     /** Skips to the next source not tried yet ("Next source" on the loading screen). */
     fun nextSource() = failover()
 
+    /** Forgets the found sources and asks the extension again (once per episode). False when that was done already. */
+    private fun refreshSources(): Boolean {
+        if (refreshed || api is io.github.sherazi5110.cloudstream.LiveApi) return false
+        refreshed = true
+        Engine.forget(api, playable.data)
+        links.clear(); tried.clear(); enginesTried.clear(); current = null
+        searching = true; error = null
+        App.toast("Those sources expired; looking again…")
+        scope.launch { findSources() }
+        return true
+    }
+
     /** A source failed: try the next untried one, like the Linux player. */
     private fun failover() {
         val cur = current
@@ -679,14 +694,8 @@ class PlayerController(
         if (next != null) {
             App.toast("${current?.name ?: "Source"} failed, trying ${next.name}")
             play(next)
-        } else if (fromCache && !refreshed && api !is io.github.sherazi5110.cloudstream.LiveApi) {
-            // Every remembered source failed: they've probably expired. Ask the extension again, once.
-            refreshed = true
-            Engine.forget(api, playable.data)
-            links.clear(); tried.clear(); enginesTried.clear(); current = null
-            searching = true; error = null
-            App.toast("Those sources expired; looking again…")
-            scope.launch { findSources() }
+        } else if (fromCache && refreshSources()) {
+            // Every remembered source failed: they've probably expired. Asked the extension again, once.
         } else {
             // A TV channel has one stream: find out what stops it (an expired certificate, no answer…) and say so.
             if (api is io.github.sherazi5110.cloudstream.LiveApi) {

@@ -92,7 +92,10 @@ class ExoEngine(context: Context) : PlaybackEngine {
                 override fun onPlayerError(error: PlaybackException) {
                     opening = false
                     android.util.Log.w("player", "ExoPlayer: ${error.errorCodeName}: ${error.message}", error)
-                    listener?.onError("${error.errorCodeName}: ${error.message}")
+                    // The server's answer (403: refused, often an expired address) lets the player ask the extension again.
+                    val code = generateSequence(error.cause) { it.cause }
+                        .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+                    listener?.onError("${error.errorCodeName}: ${error.message}" + (code?.let { " (HTTP $it)" } ?: ""))
                 }
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
                     if (videoSize.width > 0 && videoSize.height > 0) listener?.onVideoSize(videoSize.width, videoSize.height)
