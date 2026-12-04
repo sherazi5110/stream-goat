@@ -104,11 +104,30 @@ object SourceFilters {
  */
 @Composable
 fun SourcesPanel(c: PlayerController, onClose: () -> Unit) =
-    SourcesPanel(c.ranked(), c.current?.url, c.searching, onPick = { c.play(it) }, onClose = onClose)
+    SourcesPanel(c.ranked(), c.current?.url, c.searching, onPick = { c.play(it) }, onClose = onClose) { OtherExtensions(c) }
+
+/** Top of the source list: look for this title in every other extension, or one of them (fewer, so quicker). */
+@Composable
+private fun OtherExtensions(c: PlayerController) {
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PillButton("Search all extensions", Icons.Filled.Search, primary = false, compact = true) { c.searchOthers(c.otherExtensions()) }
+        Box {
+            PillButton("From one extension ▾", null, primary = false, compact = true) { menu = true }
+            androidx.compose.material3.DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                c.otherExtensions().forEach { api ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(api.name) }, onClick = { menu = false; c.searchOthers(listOf(api)) })
+                }
+            }
+        }
+        c.otherSearch?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.accent, maxLines = 1, modifier = Modifier.weight(1f, fill = false)) }
+    }
+}
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boolean, onPick: (ExtractorLink) -> Unit, onClose: () -> Unit) {
+fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boolean, onPick: (ExtractorLink) -> Unit, onClose: () -> Unit,
+                 header: @Composable () -> Unit = {}) {
     var query by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(emptySet<String>()) }
     data class Row(val link: ExtractorLink, val tags: List<String>, val text: String)
@@ -154,6 +173,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.focusRequester(close)) { IconAction(Icons.Filled.Close, "Close") { onClose() } }
             }
+            header()
             val chipsFocus = remember { FocusRequester() }
             val searchFocus = remember { FocusRequester() }
             OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search: hindi, english, 1080p, a server's name…") },

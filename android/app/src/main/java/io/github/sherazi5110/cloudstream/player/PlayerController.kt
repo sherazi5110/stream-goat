@@ -315,6 +315,77 @@ class PlayerController(
         }
     }
 
+    /** Sources → Search all extensions / one extension: what that search is doing ("Searching 12 extensions…", "Found 8 in 3"). */
+    var otherSearch by mutableStateOf<String?>(null)
+    private var otherJob: kotlinx.coroutines.Job? = null
+
+    /** Extensions that can be searched for this title from the source list (not this one, not WeTrakr/MDBList). */
+    fun otherExtensions(): List<MainAPI> = Engine.providers().filter {
+        it.name != api.name && it !is io.github.sherazi5110.cloudstream.WeTrakrApi && it !is io.github.sherazi5110.cloudstream.MdbListApi &&
+            !io.github.sherazi5110.cloudstream.LiveTv.isTvType(it.supportedTypes.firstOrNull()?.name ?: "")
+    }
+
+    /**
+     * Finds this title in [targets] (by name, then the same year and type), the same episode in each, and adds their
+     * sources to the list as they come: no going back to change extensions when this one hasn't got it.
+     */
+    fun searchOthers(targets: List<MainAPI>) {
+        otherJob?.cancel()
+        if (targets.isEmpty()) return
+        otherSearch = if (targets.size == 1) "Searching ${targets[0].name}…" else "Searching ${targets.size} extensions…"
+        otherJob = scope.launch {
+            var found = 0
+            val from = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+            kotlinx.coroutines.coroutineScope {
+                targets.forEach { other ->
+                    launch(Engine.dispatcher) {
+                        runCatching {
+                            kotlinx.coroutines.withTimeout(60_000) {
+                                val p = matchIn(other) ?: return@withTimeout
+                                Engine.links(other, p.data).collect { e ->
+                                    if (e is LinkEvent.Link) withContext(Dispatchers.Main) {
+                                        val link = e.link
+                                        if (io.github.sherazi5110.cloudstream.Torrents.isTorrent(link) && !io.github.sherazi5110.cloudstream.Torrents.enabled) return@withContext
+                                        if (links.none { it.url == link.url }) { links.add(link); found++; from += other.name; onNewLink() }
+                                    }
+                                    if (e is LinkEvent.Done) throw kotlinx.coroutines.CancellationException("done")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            otherSearch = if (found == 0) "Not found in ${if (targets.size == 1) targets[0].name else "the other extensions"}"
+                else "Found $found more in ${from.joinToString()}"
+        }
+    }
+
+    /** This title (and episode) in [other]: the search result with the same name, year and kind; null when unsure. */
+    private suspend fun matchIn(other: MainAPI): Playable? {
+        val series = playable.episode != null
+        val results = other.search(response.name, 1)?.items.orEmpty()
+        val want = norm(response.name)
+        val year = response.year
+        val best = results.filter { norm(it.name) == want || norm(it.name).removePrefix("the") == want.removePrefix("the") }
+            .filter { r -> val y = yearOf(r); year == null || y == null || kotlin.math.abs(y - year) <= 1 }
+            .filter { r -> r.type == null || (r.type in setOf(com.lagradost.cloudstream3.TvType.Movie, com.lagradost.cloudstream3.TvType.AnimeMovie)) != series }
+            .firstOrNull() ?: return null
+        val loaded = io.github.sherazi5110.cloudstream.Titles.load(other, best.url) ?: return null
+        val list = Engine.playables(loaded)
+        return if (!series) list.firstOrNull()
+        else list.firstOrNull { it.episode == playable.episode && (it.season ?: 1) == (playable.season ?: 1) }
+    }
+
+    private fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\(\\d{4}\\)|[^a-z0-9]"), "")
+
+    private fun yearOf(r: com.lagradost.cloudstream3.SearchResponse): Int? = when (r) {
+        is com.lagradost.cloudstream3.MovieSearchResponse -> r.year
+        is com.lagradost.cloudstream3.TvSeriesSearchResponse -> r.year
+        is com.lagradost.cloudstream3.AnimeSearchResponse -> r.year
+        else -> null
+    }
+
     /** Best first: closest to the preferred quality without going over it; torrents after direct links. */
     fun ranked(): List<ExtractorLink> = Engine.rank(links.toList()).sortedBy { io.github.sherazi5110.cloudstream.Torrents.isTorrent(it) }
 
