@@ -143,6 +143,47 @@ class TvScrollMeasureTest {
         org.junit.Assert.assertTrue("row slid on ${r.rowMoves} of 10 presses", r.rowMoves <= 7)
     }
 
+    /** Android TV's own rule (Compose's pivot: the selected item's top at 30% of the screen). */
+    private val tvPivot = object : BringIntoViewSpec {
+        override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float) = offset - containerSize * 0.3f
+    }
+
+    /** A poster grid (View all, My list, Discover…): moving Right along the second row. Returns how often the page moved. */
+    private fun measureGrid(spec: BringIntoViewSpec): Int {
+        var moves = 0; var counting = false
+        rule.setContent {
+            val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
+            LaunchedEffect(grid) {
+                var last = grid.firstVisibleItemIndex * 100000 + grid.firstVisibleItemScrollOffset
+                snapshotFlow { grid.firstVisibleItemIndex * 100000 + grid.firstVisibleItemScrollOffset }.collect { v -> if (counting && v != last) moves++; last = v }
+            }
+            FocusKeeperRoot { keeper ->
+                CompositionLocalProvider(LocalBringIntoViewSpec provides spec) {
+                    androidx.compose.foundation.lazy.grid.LazyVerticalGrid(androidx.compose.foundation.lazy.grid.GridCells.Fixed(6), keeper.fillMaxSize(), state = grid) {
+                        items(60) { i -> Box(Modifier.size(140.dp, if (i % 3 == 0) 230.dp else 210.dp).card { }.testTag("g$i")) }
+                    }
+                }
+            }
+        }
+        settle()
+        rule.onNodeWithTag("g6").requestFocus(); settle()
+        counting = true
+        repeat(5) { press(Key.DirectionRight) }
+        counting = false
+        return moves
+    }
+
+    @Test fun `grids - android tv's own rule moves the page along a row`() {
+        val pivot = measureGrid(tvPivot)
+        println("MEASURE | poster grid, 5 presses along row 2 | Android TV's own rule: page moved $pivot times")
+    }
+
+    @Test fun `grids - the calm rule keeps the page still along a row`() {
+        val calm = measureGrid(MinimalScroll)
+        println("MEASURE | poster grid, 5 presses along row 2 | calm rule (now on every TV page): page moved $calm times")
+        org.junit.Assert.assertEquals(0, calm)
+    }
+
     private fun report(name: String, r: Result) {
         println("MEASURE | $name | page moved ${r.pageMoves} times (${r.pagePx} px) | row slid ${r.rowMoves} of 10 presses")
     }
