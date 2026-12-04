@@ -44,3 +44,14 @@ class AdultAnimeTitlesTest {
         org.junit.Assert.assertNull(Metadata.malAdultMatch(answer, "Savage River"))
     }
 }
+
+class TmdbAdultTest {
+    @Test fun `an adult TMDB entry with the same name marks the title`() {
+        val answer = org.json.JSONObject("""{"results":[
+            {"name":"Natsuzuma","original_name":"夏妻","adult":true,"media_type":"tv"},
+            {"title":"A Pale View of Hills","adult":false,"media_type":"movie"}]}""")
+        assertTrue(Metadata.tmdbAdultMatch(answer, "Natsuzuma"))
+        assertFalse(Metadata.tmdbAdultMatch(answer, "A Pale View of Hills"))
+        assertFalse(Metadata.tmdbAdultMatch(answer, "Natsuzuma Two"))
+    }
+}

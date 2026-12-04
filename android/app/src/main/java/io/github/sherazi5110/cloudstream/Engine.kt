@@ -160,20 +160,22 @@ object Engine {
     private val animeTypes = setOf(TvType.Anime, TvType.AnimeMovie, TvType.OVA)
 
     /**
-     * Adult content off: a row's anime (and every title of rows about Japan, anime, China, Korea…) checked on AniList
-     * before the row shows, so adult anime with ordinary names doesn't appear (and posters don't vanish later).
-     * Answers are kept on the device; a slow answer lets the title through rather than hold the row up.
+     * Adult content off: titles checked on TMDB (adult films and anime, every title, fast) and, for anime and titles
+     * that read as Japanese, on AniList and MyAnimeList, before they show (Home rows, View all, Search). Answers are
+     * kept on the device; a title whose checks don't answer in time is let through.
      */
-    private suspend fun withoutAdultAnime(rowName: String, items: List<SearchResponse>): List<SearchResponse> {
-        if (ContentFilter.nsfwAllowed || !Metadata.anilist || items.isEmpty()) return items
+    suspend fun withoutAdultAnime(rowName: String, items: List<SearchResponse>): List<SearchResponse> {
+        if (ContentFilter.nsfwAllowed || items.isEmpty()) return items
         val wholeRow = animeRow.containsMatchIn(rowName)
         return coroutineScope {
             items.map { item ->
                 async {
-                    val check = wholeRow || item.type in animeTypes || AdultTitles.romaji(item.name)
-                    item.takeUnless {
-                        check && (withTimeoutOrNull(8_000) { Metadata.adultOnAniList(item) || Metadata.adultOnMal(item.name) } == true)
-                    }
+                    val anime = wholeRow || item.type in animeTypes || AdultTitles.romaji(item.name)
+                    val adult = withTimeoutOrNull(15_000) {
+                        Metadata.adultOnTmdb(item.name) ||
+                            (anime && Metadata.anilist && (Metadata.adultOnAniList(item) || Metadata.adultOnMal(item.name)))
+                    } == true
+                    item.takeUnless { adult }
                 }
             }.awaitAll().filterNotNull()
         }
@@ -185,6 +187,7 @@ object Engine {
             launch(dispatcher) {
                 val batch = try {
                     val results = withTimeout(api.searchTimeoutMs ?: DEFAULT_TIMEOUT) { api.search(query, 1)?.items.orEmpty() }.let(ContentFilter::filter)
+                        .let { withoutAdultAnime(query, it) }
                     SearchBatch(api, results, null)
                 } catch (t: Throwable) {
                     log(api, "search", t)

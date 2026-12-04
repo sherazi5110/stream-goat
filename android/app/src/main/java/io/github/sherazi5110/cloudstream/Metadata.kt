@@ -296,6 +296,34 @@ object Metadata {
     private val malScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
     private val malPending = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Boolean>>()
 
+    private val tmdbAdultGate = kotlinx.coroutines.sync.Semaphore(6)
+
+    /**
+     * TMDB says this title is adult: its search with adult titles included finds one with this exact name marked
+     * "adult" (TMDB hides those from normal searches). Fast, and covers films as well as anime. Needs a TMDB key.
+     */
+    suspend fun adultOnTmdb(title: String): Boolean = withContext(Dispatchers.IO) {
+        if (!hasTmdb) return@withContext false
+        val (clean, _) = cleanTitle(title)
+        if (clean.length < 2) return@withContext false
+        val found = tmdbAdultGate.withPermit {
+            runCatching { cached(cacheKey("tmdbAdult", clean)) {
+                val r = tmdb("/search/multi", mapOf("query" to clean, "include_adult" to "true")) ?: return@cached null
+                JSONObject().put("adult", tmdbAdultMatch(r, clean))
+            } }.getOrNull()
+        }
+        found?.optBoolean("adult") == true
+    }
+
+    /** In a TMDB search answer: an adult entry whose name (or original name) is [title]. */
+    internal fun tmdbAdultMatch(answer: JSONObject, title: String): Boolean {
+        val want = normalize(title)
+        val a = answer.optJSONArray("results") ?: return false
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.any { o ->
+            o.optBoolean("adult") && listOf("title", "name", "original_title", "original_name").any { k -> o.optString(k).takeIf { it.isNotBlank() }?.let { normalize(it) == want } == true }
+        }
+    }
+
     /** MyAnimeList says this title is adult (rated Rx, or the Hentai genre), matched by one of its names. */
     suspend fun adultOnMal(title: String): Boolean {
         val (clean, _) = cleanTitle(title)

@@ -691,7 +691,7 @@ private fun PlayerMain(t: Music.Track, artModifier: Modifier, docked: Boolean = 
 
 @Composable
 private fun ActionPill(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(Modifier.card(RoundedCornerShape(50)) { onClick() }.background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
+    Row(Modifier.card(RoundedCornerShape(50), focusScale = 1f) { onClick() }.background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
         .padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
