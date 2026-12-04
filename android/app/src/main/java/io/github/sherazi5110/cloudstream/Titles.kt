@@ -12,11 +12,14 @@ import java.util.Collections
  */
 object Titles {
     private val cache = Collections.synchronizedMap(object : LinkedHashMap<String, LoadResponse>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LoadResponse>?) = size > 60
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, LoadResponse>?) = size > Memory.titlesKept
     })
     private val locks = Collections.synchronizedMap(HashMap<String, Mutex>())
 
     fun cached(api: MainAPI, url: String): LoadResponse? = cache["${api.name}|$url"]
+
+    /** Memory is short: forget the title pages (they load again when opened). */
+    fun trim() = cache.clear()
 
     /** Loads once per title even when several screens ask at the same time. */
     suspend fun load(api: MainAPI, url: String): LoadResponse? {

@@ -55,7 +55,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
         // The buffer is kept in the app's own memory (512 MB on many phones): at most a third of it, whatever the
         // setting, or a 4K film ran the app out of memory (OutOfMemoryError in ExoPlayer:Playback).
         val heapMb = (Runtime.getRuntime().maxMemory() / (1024 * 1024)).toInt()
-        val memMb = (s.bufferMemoryMb.takeIf { it > 0 } ?: if (io.github.sherazi5110.cloudstream.Images.lowMemoryDevice) 48 else 160)
+        val memMb = (s.bufferMemoryMb.takeIf { it > 0 } ?: io.github.sherazi5110.cloudstream.Memory.bufferMb)
             .coerceAtMost((heapMb / 3).coerceAtLeast(32))
         val ahead = (s.bufferAheadSec * 1000).coerceAtLeast(15_000)
         val startMs = s.startBufferMs.coerceIn(500, 20_000)

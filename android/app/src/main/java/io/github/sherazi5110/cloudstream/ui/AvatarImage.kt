@@ -15,9 +15,11 @@ import kotlinx.coroutines.withContext
 
 /** Avatars drawn from their recipe (AndroidSVG), in the background, kept in memory by recipe and size. */
 object AvatarPictures {
-    private val sized = object : android.util.LruCache<String, Bitmap>(12 * 1024 * 1024) {
+    private val sized = object : android.util.LruCache<String, Bitmap>(io.github.sherazi5110.cloudstream.Memory.avatarBytes) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount
     }
+
+    fun clear() = sized.evictAll()
 
     fun cached(r: AvatarMaker.Recipe, px: Int): Bitmap? = sized.get(AvatarMaker.encode(r) + "@" + px)
 

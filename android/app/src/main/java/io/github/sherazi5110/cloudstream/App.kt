@@ -54,6 +54,7 @@ object App {
         io.github.sherazi5110.cloudstream.ui.ThemeState.load()
         I18n.load()
         Images.install()
+        Memory.install()
         // The Browse tab was removed: its history, saved sites, logos and ad-block lists go too (once).
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {

@@ -210,6 +210,9 @@ object Engine {
 
     private fun key(api: MainAPI, data: String) = api.name + "\u0000" + data
 
+    /** Memory is short: forget finished source searches (they run again when needed). */
+    fun trimSessions() = synchronized(sessions) { sessions.entries.removeIf { (_, s) -> s.done } }
+
     private fun session(api: MainAPI, data: String): Session = synchronized(sessions) {
         val now = System.currentTimeMillis()
         sessions.entries.removeIf { (_, s) -> s.done && now - s.started > CACHE_MS }

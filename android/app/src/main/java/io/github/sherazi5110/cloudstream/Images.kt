@@ -15,13 +15,8 @@ import okio.Path.Companion.toOkioPath
  */
 object Images {
     /** Old or low-memory device: the phone says so, or it has under 3 GB. */
-    val lowMemoryDevice: Boolean by lazy {
-        runCatching {
-            val am = App.context.getSystemService(ActivityManager::class.java)
-            val info = ActivityManager.MemoryInfo().also { am.getMemoryInfo(it) }
-            am.isLowRamDevice || info.totalMem < 3L * 1024 * 1024 * 1024
-        }.getOrDefault(false)
-    }
+    /** Memory use is on Saver (Settings → General → Memory use; Automatic on devices with up to about 2.5 GB). */
+    val lowMemoryDevice: Boolean get() = Memory.saver
 
     /** Smaller pictures (and 16-bit colour in memory): on by default on low-memory devices. */
     val low: Boolean get() = Settings.lowResImages ?: lowMemoryDevice
@@ -30,7 +25,7 @@ object Images {
         SingletonImageLoader.setSafe { ctx ->
             val diskMb = Settings.imageCacheMb
             ImageLoader.Builder(ctx)
-                .memoryCache { MemoryCache.Builder().maxSizePercent(ctx, if (low) 0.10 else 0.20).build() }
+                .memoryCache { MemoryCache.Builder().maxSizePercent(ctx, Memory.imageCachePercent).build() }
                 .apply {
                     if (diskMb > 0) diskCache {
                         DiskCache.Builder().directory(java.io.File(ctx.cacheDir, "image_cache").toOkioPath())

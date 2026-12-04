@@ -849,7 +849,7 @@ class PlayerController(
      * loading, and the most memory that may take. The time ahead is cut to what fits in that memory at the stream's
      * bitrate (3 minutes of a 25 Mbit/s 4K stream would be over 500 MB).
      */
-    private fun bufferMemoryMb() = Settings.bufferMemoryMb.takeIf { it > 0 } ?: if (io.github.sherazi5110.cloudstream.Images.lowMemoryDevice) 48 else 160
+    private fun bufferMemoryMb() = Settings.bufferMemoryMb.takeIf { it > 0 } ?: io.github.sherazi5110.cloudstream.Memory.bufferMb
     private fun bufferAheadMs(variantUrl: String?): Int {
         val bitrate = (variants.firstOrNull { it.url == variantUrl } ?: variants.maxByOrNull { it.bandwidth ?: 0 })?.bandwidth
         val fits = bitrate?.takeIf { it > 0 }?.let { (bufferMemoryMb() * 8L * 1024 * 1024 / it).toInt() } ?: Int.MAX_VALUE

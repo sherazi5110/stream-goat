@@ -128,7 +128,7 @@ object PluginManager {
 
     /** Extensions loading at start: one per core (2 to 4), see loadAll. */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val loading = Engine.dispatcher.limitedParallelism(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+    private val loading = Engine.dispatcher.limitedParallelism(Memory.loadParallelism)
 
     /** Below the screen's threads; Android 10+ keeps such threads in the foreground group, older ones get 5. */
     private val LOAD_PRIORITY = if (android.os.Build.VERSION.SDK_INT >= 29) android.os.Process.THREAD_PRIORITY_BACKGROUND else 5

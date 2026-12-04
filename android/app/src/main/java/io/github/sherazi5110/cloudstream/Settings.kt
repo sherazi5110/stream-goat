@@ -251,6 +251,11 @@ object Settings {
         get() = string("player_orientation", "VIDEO")
         set(v) = put("player_orientation", v)
 
+    /** Memory use: "" = Automatic (by the device's RAM), or SAVER / BALANCED / PERFORMANCE. Applies fully after a restart. */
+    var memoryMode: String
+        get() = string("memory_mode", "")
+        set(v) = put("memory_mode", v)
+
     /** Lower-resolution posters and pictures (null = automatic: on for old or low-memory devices). */
     var lowResImages: Boolean?
         get() = string("low_res_images", "").toBooleanStrictOrNull()

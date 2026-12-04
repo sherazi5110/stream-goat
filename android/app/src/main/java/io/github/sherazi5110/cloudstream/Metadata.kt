@@ -83,10 +83,13 @@ object Metadata {
     private val cacheDir get() = File(App.context.cacheDir, "metadata").apply { mkdirs() }
     private val permits = Semaphore(4)
     private val memory = object : LinkedHashMap<String, JSONObject>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JSONObject>) = size > 2000
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JSONObject>) = size > Memory.metadataKept
     }
 
     private fun clearMemory() = synchronized(memory) { memory.clear() }
+
+    /** Memory is short: the answers stay on disk (7 days), only the memory copies go. */
+    fun trimMemory() = clearMemory()
 
     fun clearCache() {
         clearMemory()

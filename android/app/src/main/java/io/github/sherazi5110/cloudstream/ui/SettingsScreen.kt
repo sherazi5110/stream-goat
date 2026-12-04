@@ -278,6 +278,28 @@ private fun AppearanceSection() {
         if (!it && Nav.tab == Tab.MUSIC) Nav.select(Tab.HOME)
     }
 
+    // How much memory the app allows itself: TV sticks and 1–2 GB phones stay smooth on Saver.
+    Heading("Memory use")
+    var memMode by remember { mutableStateOf(Settings.memoryMode) }
+    val mem = io.github.sherazi5110.cloudstream.Memory
+    ChoiceChips(listOf("") + io.github.sherazi5110.cloudstream.Memory.Level.entries.map { it.name },
+        { if (it.isEmpty()) "Automatic (${mem.automatic.label})" else io.github.sherazi5110.cloudstream.Memory.Level.valueOf(it).label }, { it == memMode }) {
+        memMode = it; Settings.memoryMode = it; mem.trim(deep = true)
+    }
+    Hint(when (mem.level) {
+        io.github.sherazi5110.cloudstream.Memory.Level.SAVER -> "Saver: fewer pictures and titles kept in memory, a small video buffer, extensions load two at a time, no blur. For TV sticks and phones with 1–2 GB."
+        io.github.sherazi5110.cloudstream.Memory.Level.BALANCED -> "Balanced: for devices with 3–4 GB."
+        io.github.sherazi5110.cloudstream.Memory.Level.PERFORMANCE -> "Performance: keeps more in memory for faster scrolling and going back. For devices with 6 GB or more."
+    } + " This device has ${if (mem.deviceMb > 0) "%.1f GB".format(mem.deviceMb / 1024.0) else "unknown"} RAM. Some changes apply after a restart.")
+    var usage by remember { mutableStateOf("Stream Goat is using ${mem.usedMb()} MB of ${mem.maxMb()} MB it may use.") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(usage, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        PillButton("Free memory now", null, primary = false, compact = true) {
+            mem.trim(deep = true); System.gc()
+            usage = "Stream Goat is using ${mem.usedMb()} MB of ${mem.maxMb()} MB it may use."
+        }
+    }
+
     Heading("Pictures")
     var lowRes by remember { mutableStateOf(Settings.lowResImages) }
     ChoiceChips(listOf<Boolean?>(null, true, false), { when (it) { null -> "Automatic"; true -> "Low resolution"; false -> "Full resolution" } }, { it == lowRes }) {
