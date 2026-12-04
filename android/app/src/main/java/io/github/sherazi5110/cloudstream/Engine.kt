@@ -29,6 +29,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import com.lagradost.cloudstream3.TvType
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -128,6 +132,7 @@ object Engine {
                 launch(dispatcher) {
                     val response = homePage(api, entry.section, 1)
                     response?.items?.map { it.copy(list = ContentFilter.filter(it.list)) }
+                        ?.map { it.copy(list = withoutAdultAnime(it.name, it.list)) }
                         ?.filter { it.list.isNotEmpty() && (ContentFilter.nsfwAllowed || !AdultTitles.adultSection(it.name)) }?.forEachIndexed { i, list ->
                         send(HomeSection(p * 1_000_000 + position * 100 + i, api, entry.section, list))
                     }
@@ -150,6 +155,27 @@ object Engine {
 
     /** The last thing that went wrong loading an extension's Home (shown when Home stays empty). */
     val homeErrors = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    private val animeRow = Regex("japan|anime|animation|donghua|china|chinese|korea|hentai|ova|manga", RegexOption.IGNORE_CASE)
+    private val animeTypes = setOf(TvType.Anime, TvType.AnimeMovie, TvType.OVA)
+
+    /**
+     * Adult content off: a row's anime (and every title of rows about Japan, anime, China, Korea…) checked on AniList
+     * before the row shows, so adult anime with ordinary names doesn't appear (and posters don't vanish later).
+     * Answers are kept on the device; a slow answer lets the title through rather than hold the row up.
+     */
+    private suspend fun withoutAdultAnime(rowName: String, items: List<SearchResponse>): List<SearchResponse> {
+        if (ContentFilter.nsfwAllowed || !Metadata.anilist || items.isEmpty()) return items
+        val wholeRow = animeRow.containsMatchIn(rowName)
+        return coroutineScope {
+            items.map { item ->
+                async {
+                    val check = wholeRow || item.type in animeTypes
+                    item.takeUnless { check && (withTimeoutOrNull(8_000) { Metadata.adultOnAniList(item) } == true) }
+                }
+            }.awaitAll().filterNotNull()
+        }
+    }
 
     /** One batch per provider, in completion order. */
     fun search(query: String, apis: List<MainAPI> = providers().filter { it !is WeTrakrApi && it !is MdbListApi }): Flow<SearchBatch> = channelFlow {

@@ -295,12 +295,20 @@ object Metadata {
     suspend fun adultOnAniList(item: SearchResponse): Boolean = withContext(Dispatchers.IO) {
         val (title, _) = cleanTitle(item.name)
         if (title.length < 3) return@withContext false
-        val m = adultChecks.withPermit { runCatching { anilistMedia(title) }.getOrNull() } ?: return@withContext false
-        val adult = m.optBoolean("isAdult") || (m.optJSONArray("genres")?.let { g -> (0 until g.length()).any { g.optString(it).equals("Hentai", true) } } == true)
-        if (!adult) return@withContext false
-        val t = m.optJSONObject("title")
+        // AniList's adult entries with this name (titles, alternative names): only a close match counts.
+        val m = adultChecks.withPermit { runCatching { anilistAdult(title) }.getOrNull() } ?: return@withContext false
         val want = normalize(title)
-        listOf("romaji", "english", "native").any { k -> t?.optString(k)?.takeIf { it.isNotBlank() && it != "null" }?.let { normalize(it) == want } == true }
+        val names = listOfNotNull(m.optJSONObject("title")?.let { t -> listOf("romaji", "english", "native").mapNotNull { k -> t.optString(k).takeIf { it.isNotBlank() && it != "null" } } })
+            .flatten() + (m.optJSONArray("synonyms")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty())
+        names.any { n -> normalize(n).let { it == want || (want.length >= 8 && (it.startsWith(want) || want.startsWith(it))) } }
+    }
+
+    private suspend fun anilistAdult(title: String): JSONObject? = cached(cacheKey("anilistAdult", title)) {
+        val query = "query(\$s:String){Media(search:\$s,type:ANIME,isAdult:true){title{romaji english native} synonyms}}"
+        val body = JSONObject().put("query", query).put("variables", JSONObject().put("s", title)).toString()
+        val request = Request.Builder().url(anilistBase).post(body.toRequestBody("application/json".toMediaType()))
+            .header("Accept", "application/json").build()
+        app.baseClient.newCall(request).execute().use { r -> if (r.isSuccessful) JSONObject(r.body.string()).optJSONObject("data")?.optJSONObject("Media") else null }
     }
 
     suspend fun posterRating(item: SearchResponse): String? {
