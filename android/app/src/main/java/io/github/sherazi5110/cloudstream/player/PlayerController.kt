@@ -292,7 +292,7 @@ class PlayerController(
                         skippedTorrents++
                         return@collect
                     }
-                    if (links.none { it.url == link.url }) links.add(link)
+                    if (links.none { it.url == link.url }) { links.add(link); defaultFilter() }
                     // The source that last played this title starts as soon as it's found (Continue Watching, Resume).
                     if (autoPlay && current == null && io.github.sherazi5110.cloudstream.LastSource.find(api.name, response.url, listOf(link)) != null) {
                         App.toast("Continuing with ${link.name}")
@@ -321,7 +321,18 @@ class PlayerController(
     val sourceOf = androidx.compose.runtime.mutableStateMapOf<String, String>()
     /** The source list shows only this extension's sources (its chip); null = all. */
     var onlyFrom by mutableStateOf<String?>(null)
-    fun extensionOf(link: ExtractorLink): String = sourceOf[link.url] ?: api.name
+    fun extensionOf(link: ExtractorLink): String = sourceOf[link.url]
+        // A Stremio catalog's title gets streams from every Stremio add-on: each add-on is its own group.
+        ?: if (api is io.github.sherazi5110.cloudstream.StremioApi) link.source.ifBlank { api.name } else api.name
+    /** The chips were used: the list shows what you picked, not the default. */
+    var filterChosen = false
+
+    /** By default the list shows only the sources of the extension (or add-on) the title was opened from. */
+    private fun defaultFilter() {
+        if (filterChosen || onlyFrom != null) return
+        val groups = links.map { extensionOf(it) }.distinct()
+        if (groups.size > 1 && api.name in groups) onlyFrom = api.name
+    }
     private var otherJob: kotlinx.coroutines.Job? = null
 
     /** Extensions that can be searched for this title from the source list (not this one, not WeTrakr/MDBList). */
@@ -338,8 +349,9 @@ class PlayerController(
         otherJob?.cancel()
         if (targets.isEmpty()) return
         otherSearch = if (targets.size == 1) "Searching ${targets[0].name}…" else "Searching ${targets.size} extensions…"
-        // One extension searched: show only its sources (its chip; All shows everything again).
+        // One extension searched: show only its sources (its chip; All shows everything again). All of them: everything.
         onlyFrom = targets.singleOrNull()?.name
+        filterChosen = true
         otherJob = scope.launch {
             var found = 0
             val from = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
@@ -707,12 +719,15 @@ class PlayerController(
     /** Picks the audio and subtitle languages from Settings → Player, once per playback. */
     private fun applyLanguages() {
         if (opening) { languagesApplied = false; return } // a source switch is under way: on its Playing event
+        // What you picked in this show's earlier episodes comes first.
+        val (audioDone, subsDone) = applyRemembered()
+        if (subsDone) onlineTried = true
         val audio = Settings.audioLanguage.split(',').map { it.trim() }.filter { it.isNotBlank() }
-        if (audio.isNotEmpty()) audioTracks().filter { it.id != -1 }.firstOrNull { t ->
+        if (audio.isNotEmpty() && !audioDone) audioTracks().filter { it.id != -1 }.firstOrNull { t ->
             audio.any { w -> io.github.sherazi5110.cloudstream.OnlineSubtitles.matches(t.name, w) || t.name.contains(w, ignoreCase = true) }
         }?.let { setAudio(it.id) }
         val subs = Settings.subtitleLanguage.split(',').map { it.trim() }.filter { it.isNotBlank() }
-        if (subs.isEmpty() || selectedSubtitle != null) return
+        if (subs.isEmpty() || selectedSubtitle != null || subsDone) return
         val OS = io.github.sherazi5110.cloudstream.OnlineSubtitles
         // Your languages in order: the first one found wins (in the video, else the source's files), then the next.
         val embeddedTracks = spuTracks().filter { it.id != -1 }
@@ -910,6 +925,47 @@ class PlayerController(
     fun spuTracks(): List<TrackInfo> = engine.subtitleTracks()
     fun spuTrack(): Int = engine.subtitleTrack()
     fun setSpu(id: Int) { selectedSubtitle = null; engine.setSubtitle(id) }
+
+    // ---------- your choice for this show: the next episodes use it too ----------
+
+    private val choicePrefs get() = App.context.getSharedPreferences("player_choices", 0)
+    private val showKey get() = api.name + "|" + response.url
+
+    /** Audio picked in the Audio menu: remembered for this show (by the track's name). */
+    fun pickAudio(id: Int) {
+        setAudio(id)
+        audioTracks().firstOrNull { it.id == id }?.name?.let { choicePrefs.edit().putString("audio|$showKey", it).apply() }
+    }
+
+    /** Subtitles picked in the Subtitles menu (a track in the video, -1 = off): remembered for this show. */
+    fun pickSpu(id: Int) {
+        setSpu(id)
+        val name = if (id == -1) "off" else spuTracks().firstOrNull { it.id == id }?.name ?: return
+        choicePrefs.edit().putString("subs|$showKey", "track:$name").apply()
+    }
+
+    /** A subtitle file of the source picked: remembered for this show (by its language). */
+    fun pickSubtitle(s: SubtitleFile) {
+        addSubtitle(s)
+        choicePrefs.edit().putString("subs|$showKey", "file:${s.lang}").apply()
+    }
+
+    /** The choices remembered for this show, put back on a new episode. True for the subtitles when they were. */
+    private fun applyRemembered(): Pair<Boolean, Boolean> {
+        var audioDone = false; var subsDone = false
+        choicePrefs.getString("audio|$showKey", null)?.let { name ->
+            audioTracks().filter { it.id != -1 }.let { tracks -> tracks.firstOrNull { it.name == name } ?: tracks.firstOrNull { it.name.equals(name, true) } }
+                ?.let { setAudio(it.id); audioDone = true }
+        }
+        choicePrefs.getString("subs|$showKey", null)?.let { v ->
+            when {
+                v == "track:off" -> { setSpu(-1); subsDone = true }
+                v.startsWith("track:") -> spuTracks().firstOrNull { it.id != -1 && it.name == v.removePrefix("track:") }?.let { setSpu(it.id); subsDone = true }
+                v.startsWith("file:") -> subtitles.firstOrNull { it.lang == v.removePrefix("file:") }?.let { addSubtitle(it); subsDone = true }
+            }
+        }
+        return audioDone to subsDone
+    }
 
     fun addSubtitle(s: SubtitleFile) {
         selectedSubtitle = s.url

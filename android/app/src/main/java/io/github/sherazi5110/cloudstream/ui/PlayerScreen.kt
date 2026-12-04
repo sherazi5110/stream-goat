@@ -687,9 +687,9 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
             Sheet.SUBTITLES -> buildList {
                 val spu = c.spuTracks()
                 val currentSpu = c.spuTrack()
-                add(Option("Off", null, currentSpu == -1 && c.selectedSubtitle == null) { c.setSpu(-1); onClose() })
-                spu.filter { it.id != -1 }.forEach { t -> add(Option(t.name, "In the video", t.id == currentSpu && c.selectedSubtitle == null) { c.setSpu(t.id); onClose() }) }
-                c.subtitles.forEach { s -> add(Option(s.lang, "From ${c.api.name}", s.url == c.selectedSubtitle) { c.addSubtitle(s); onClose() }) }
+                add(Option("Off", null, currentSpu == -1 && c.selectedSubtitle == null) { c.pickSpu(-1); onClose() })
+                spu.filter { it.id != -1 }.forEach { t -> add(Option(t.name, "In the video", t.id == currentSpu && c.selectedSubtitle == null) { c.pickSpu(t.id); onClose() }) }
+                c.subtitles.forEach { s -> add(Option(s.lang, "From ${c.api.name}", s.url == c.selectedSubtitle) { c.pickSubtitle(s); onClose() }) }
                 c.addedFiles.forEach { (f, name) -> add(Option(name, if ("→" in name) "Translated" else "Online", f.absolutePath == c.selectedSubtitle) { c.selectFile(f); onClose() }) }
                 add(Option("Sync subtitles", if (c.subtitleDelay == 0L) "Earlier or later, to match the voices" else delayText(c.subtitleDelay), false) { onOpen(Sheet.SUB_SYNC) })
                 add(Option("Subtitle style", "Size, colour, font, outline, background, position…", false) { onOpen(Sheet.SUB_STYLE) })
@@ -706,7 +706,7 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
                     onClose()
                 }
             }
-            Sheet.AUDIO -> c.audioTracks().filter { it.id != -1 }.map { t -> Option(t.name, null, t.id == c.audioTrack()) { c.setAudio(t.id); onClose() } } +
+            Sheet.AUDIO -> c.audioTracks().filter { it.id != -1 }.map { t -> Option(t.name, null, t.id == c.audioTrack()) { c.pickAudio(t.id); onClose() } } +
                 Option("Volume boost: ${c.boost}%", "Louder than the device's maximum, for quiet streams", c.boost > 100) { onOpen(Sheet.BOOST) } +
                 Option(if (Settings.passthrough) "Surround passthrough (5.1/7.1): On" else "Surround passthrough (5.1/7.1): Off",
                     "On: Dolby and DTS go as they are to your receiver or soundbar. Off: the app plays 5.1 itself (all channels on TVs and receivers, mixed to stereo on phones)",

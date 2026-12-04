@@ -142,6 +142,8 @@ fun MusicScreen() {
         onConfirm = { setup = false; io.github.sherazi5110.cloudstream.Settings.musicSetupDone = true }) { MusicChoices() }
     // Home's shelves load once when the tab opens (suggestions follow the last song played).
     LaunchedEffect(Unit) {
+        // Nothing playing: the last song is ready to continue where it stopped.
+        Music.restoreLast()
         runCatching { if (Music.popular.isEmpty()) Music.loadPopular() }
         (Music.current ?: WebHistory.songs.items.firstOrNull()?.let { Music.Track(it.id, it.title, it.subtitle, it.image, 0) })
             ?.let { runCatching { Music.loadSuggestions(it) } }

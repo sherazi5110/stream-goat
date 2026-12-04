@@ -243,7 +243,7 @@ private fun Details(api: MainAPI, r: LoadResponse) {
             // On TV, lists normally scroll so the focused button sits a third of the way down: here that pushed the
             // poster and title off the top as soon as Play got the focus. This page scrolls only when it must.
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) {
-            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = 32.dp)) {
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = if (io.github.sherazi5110.cloudstream.App.isTv) 96.dp else 32.dp)) {
                 item(key = "hero") {
                     if (wide) Box(Modifier.fillMaxWidth().height(heroHeight)) {
                         // The artwork fills the top of the page and fades into it, the details over it (as on Home).
@@ -578,12 +578,16 @@ private fun EpisodeRow(api: MainAPI, r: LoadResponse, ep: Playable, libraryVersi
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal val MinimalScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        // A margin from the edges: TVs and projectors cut a few percent off each side (overscan), which hid half
+        // the bottom row. Small moves are ignored, so moving along a row never nudges the page.
+        val margin = if (io.github.sherazi5110.cloudstream.App.isTv) containerSize * 0.07f else 0f
         val trailing = offset + size
-        return when {
-            offset >= 0f && trailing <= containerSize -> 0f
-            offset < 0f && trailing > containerSize -> 0f
-            kotlin.math.abs(offset) < kotlin.math.abs(trailing - containerSize) -> offset
-            else -> trailing - containerSize
+        val d = when {
+            offset >= margin && trailing <= containerSize - margin -> 0f
+            offset < margin && trailing > containerSize - margin -> 0f
+            offset < margin -> offset - margin
+            else -> trailing - (containerSize - margin)
         }
+        return if (kotlin.math.abs(d) < 6f) 0f else d
     }
 }

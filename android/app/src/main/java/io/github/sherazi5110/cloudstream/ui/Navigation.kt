@@ -1,5 +1,9 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.key
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.fadeIn
@@ -83,7 +87,9 @@ fun TopNav(modifier: Modifier = Modifier) {
     val visible = !(Nav.tab == Tab.HOME && TopNavState.hiddenOnHome)
     AnimatedVisibility(visible, modifier, enter = fadeIn() + slideInVertically { -it }, exit = fadeOut() + slideOutVertically { -it }) {
         NavArea("top bar", listOf(androidx.compose.ui.focus.FocusDirection.Up)) { nav ->
-            androidx.compose.foundation.layout.BoxWithConstraints(nav.fillMaxWidth()) {
+            androidx.compose.foundation.layout.BoxWithConstraints(nav.fillMaxWidth().onPreviewKeyEvent { e ->
+                e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionDown && FocusKeeper.enterPage()
+            }) {
             val roomy = maxWidth > 1150.dp
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 28.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(

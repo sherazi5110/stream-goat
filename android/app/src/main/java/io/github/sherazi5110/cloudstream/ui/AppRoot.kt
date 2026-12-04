@@ -98,7 +98,7 @@ fun AppRoot() {
     // Leaving the Music section stops the music (it keeps playing with the screen off or the app in the background).
     androidx.compose.runtime.LaunchedEffect(Nav.tab) {
         if (Nav.tab != Tab.MUSIC && io.github.sherazi5110.cloudstream.Music.current != null && !io.github.sherazi5110.cloudstream.Settings.musicBackground)
-            io.github.sherazi5110.cloudstream.Music.stop()
+            io.github.sherazi5110.cloudstream.Music.pauseForLeaving()
     }
     FocusKeeperRoot { keeper ->
     // The page and the glass background are what glass bars, sheets and menus blur (the bars are drawn beside

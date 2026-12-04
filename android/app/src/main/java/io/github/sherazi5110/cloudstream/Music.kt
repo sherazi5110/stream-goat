@@ -78,7 +78,10 @@ object Music {
         MediaPlayer(Vlc.lib).apply {
             setEventListener { e ->
                 when (e.type) {
-                    MediaPlayer.Event.Playing -> { playing = true; loading = false; MusicService.update() }
+                    MediaPlayer.Event.Playing -> {
+                        playing = true; loading = false; MusicService.update()
+                        if (resumeAt > 0) { val at = resumeAt; resumeAt = 0; runCatching { time = at } }
+                    }
                     MediaPlayer.Event.Paused, MediaPlayer.Event.Stopped -> { playing = false; if (current != null) MusicService.update() }
                     MediaPlayer.Event.TimeChanged -> Music.position = e.timeChanged
                     MediaPlayer.Event.LengthChanged -> Music.length = e.lengthChanged
@@ -187,7 +190,36 @@ object Music {
         App.toast("Plays next: ${track.title}")
     }
 
-    fun toggle() { if (player.isPlaying) player.pause() else if (current != null) player.play() }
+    fun toggle() {
+        when {
+            player.isPlaying -> { player.pause(); savePlace() }
+            current != null && (player.media == null || resumeAt > 0 && !loading && player.length <= 0) -> current?.let { play(it, queue.ifEmpty { listOf(it) }) }
+            current != null -> player.play()
+        }
+    }
+
+    /** Where to start the song that's ready to continue (ms), after it loads. */
+    private var resumeAt = 0L
+    private val placePrefs get() = App.context.getSharedPreferences("music_place", 0)
+
+    /** Remembers the song and the place in it, for Continue next time. */
+    fun savePlace() {
+        val t = current ?: return
+        placePrefs.edit().putString("url", t.url).putString("title", t.title).putString("artist", t.artist).putString("art", t.thumbnail)
+            .putLong("seconds", t.seconds).putLong("position", position).apply()
+    }
+
+    /** Opening Music with nothing playing: the last song, ready to continue where it stopped (not playing yet). */
+    fun restoreLast() {
+        if (current != null) return
+        val p = placePrefs
+        val url = p.getString("url", null) ?: WebHistory.songs.items.firstOrNull()?.id ?: return
+        val t = if (p.getString("url", null) != null) Track(url, p.getString("title", "").orEmpty(), p.getString("artist", "").orEmpty(), p.getString("art", null), p.getLong("seconds", 0))
+            else WebHistory.songs.items.first().let { Track(it.id, it.title, it.subtitle, it.image, 0) }
+        queue = listOf(t); current = t; playing = false; loading = false
+        position = p.getLong("position", 0); length = t.seconds * 1000
+        resumeAt = position
+    }
     fun seekTo(ms: Long) { player.time = ms }
     /** The next song in the list; at the end, carries on with a suggestion (like YouTube Music's autoplay). */
     /** Songs after the current one. */
@@ -209,7 +241,8 @@ object Music {
     }
 
     fun next() {
-        if (repeat == 2 && current != null) { seekTo(0); if (!player.isPlaying) player.play(); return }
+        // Repeat this song: a finished song can't be moved back to the start, so it starts again.
+        if (repeat == 2 && current != null) { runCatching { player.stop(); player.play() }.onFailure { play(current!!, queue) }; return }
         val i = queue.indexOf(current)
         if (shuffle && queue.size > 1) { queue.filter { it != current }.randomOrNull()?.let { play(it, queue); return } }
         queue.getOrNull(i + 1)?.let { play(it, queue); return }
@@ -218,7 +251,10 @@ object Music {
         more.firstOrNull()?.let { play(it, queue + more) } ?: run { playing = false }
     }
     fun previous() { val i = queue.indexOf(current); if (position > 3000 || i <= 0) seekTo(0) else play(queue[i - 1], queue) }
-    fun stop() { player.stop(); current = null; playing = false; MusicService.update() }
+    fun stop() { savePlace(); player.stop(); current = null; playing = false; MusicService.update() }
+
+    /** Leaving Music (background play off): pauses and keeps the song, to continue when you come back. */
+    fun pauseForLeaving() { if (player.isPlaying) player.pause(); savePlace(); MusicService.update() }
     /** Videos take over the sound: music pauses when a video starts. */
     fun pauseForVideo() { if (playing) player.pause() }
 }

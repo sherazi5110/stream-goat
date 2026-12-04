@@ -124,12 +124,12 @@ private fun OtherExtensions(c: PlayerController) {
         c.otherSearch?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.accent, maxLines = 1, modifier = Modifier.weight(1f, fill = false)) }
     }
     // Once other extensions added sources: one chip per extension, to see only its sources.
-    val names = (listOf(c.api.name) + c.sourceOf.values).distinct()
+    val names = (listOf(c.api.name) + c.links.map { c.extensionOf(it) }).distinct().filter { n -> c.links.any { c.extensionOf(it) == n } }
     if (names.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 8.dp)) {
-        item { Chip("All extensions", c.onlyFrom == null, compact = true) { c.onlyFrom = null } }
+        item { Chip("All", c.onlyFrom == null, compact = true) { c.onlyFrom = null; c.filterChosen = true } }
         items(names) { n ->
             val count = c.links.count { c.extensionOf(it) == n }
-            Chip("$n · $count", c.onlyFrom == n, compact = true) { c.onlyFrom = if (c.onlyFrom == n) null else n }
+            Chip("$n · $count", c.onlyFrom == n, compact = true) { c.onlyFrom = if (c.onlyFrom == n) null else n; c.filterChosen = true }
         }
     }
 }

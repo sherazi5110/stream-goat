@@ -370,7 +370,9 @@ fun PosterCard(
             }
         }
         Text(
-            item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            // Always two lines tall: rows of one- and two-line titles changed height as they scrolled, which moved the
+            // whole page up and down while moving along a row with the remote.
+            item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
             color = if (selected) Palette.text else Palette.text.copy(alpha = 0.72f),
             fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null,
             modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),

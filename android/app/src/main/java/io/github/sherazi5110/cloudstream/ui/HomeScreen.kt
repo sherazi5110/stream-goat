@@ -408,7 +408,7 @@ internal fun WideHome(state: HomeState) {
         val browsingInfo = isTv && shown != null && scrolled
         Backdrop(if (browsingInfo) shown else current, Modifier.fillMaxWidth().height(maxHeight * 0.92f), dim = scrolled && !browsingInfo)
         androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides if (isTv) LowerScroll else MinimalScroll) {
-        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = 32.dp + LocalBottomInset.current)) {
+        LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = (if (io.github.sherazi5110.cloudstream.App.isTv) 96.dp else 32.dp) + LocalBottomInset.current)) {
             item(key = "banner") {
                 Box(Modifier.onFocusChanged { f ->
                     holding = f.hasFocus

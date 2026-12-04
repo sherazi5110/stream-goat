@@ -210,6 +210,18 @@ object FocusKeeper {
         nearest(from, pool(top, was))?.let { tryFocus(it) }
     }
 
+    /**
+     * ↓ from the top bar: the nearest item on the page below it (the bar sits over the page, so the remote's own
+     * search sometimes found nothing to go to and the selection stayed in the bar). True when it moved.
+     */
+    fun enterPage(): Boolean {
+        val from = current?.bounds() ?: return false
+        val below = items.filter { !it.area.overlay && !it.area.nav && it.alive }.mapNotNull { i -> i.bounds()?.let { i to it } }
+            .filter { (_, b) -> b.top >= from.bottom - 4 && b.height > 0 && b.width > 0 }
+        val pick = below.minByOrNull { (_, b) -> val dx = b.center.x - from.center.x; val dy = (b.top - from.bottom) * 3f; dx * dx + dy * dy }?.first ?: return false
+        return tryFocus(pick)
+    }
+
     /** Where the selection may go: inside the open panel; else the page (and the bars only if it was in a bar). */
     private fun pool(top: Area?, was: Area): List<Item> =
         if (top != null) items.filter { it.area === top }

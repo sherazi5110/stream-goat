@@ -147,7 +147,10 @@ class YouTubeActivity : Activity() {
     }
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
-        if (mobile || customView != null || ev.pointerCount > 1) return super.dispatchTouchEvent(ev)
+        // A mouse (a TV's air mouse) clicks where it points: only fingers are turned into arrow presses. A mouse
+        // click that moved a little used to count as a swipe, so YouTube's keyboard couldn't be clicked.
+        val mouse = ev.isFromSource(android.view.InputDevice.SOURCE_MOUSE) || ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE
+        if (mobile || customView != null || ev.pointerCount > 1 || mouse) return super.dispatchTouchEvent(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downX = ev.x; downY = ev.y; swiping = false }
             MotionEvent.ACTION_MOVE -> {
