@@ -30,6 +30,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import com.lagradost.cloudstream3.TvType
@@ -164,21 +165,37 @@ object Engine {
      * that read as Japanese, on AniList and MyAnimeList, before they show (Home rows, View all, Search). Answers are
      * kept on the device; a title whose checks don't answer in time is let through.
      */
-    suspend fun withoutAdultAnime(rowName: String, items: List<SearchResponse>): List<SearchResponse> {
+    /** Adult checks already answered (title key → adult), and the ones still running. */
+    private val adultAnswers = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val adultRunning = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Unit>>()
+
+    /**
+     * Rows wait for these checks at most [waitMs] (2.5 s), so Home isn't held up by slow lookups: a title not answered
+     * by then shows, its check carries on and is kept, and it is hidden the next time the row loads.
+     */
+    suspend fun withoutAdultAnime(rowName: String, items: List<SearchResponse>, waitMs: Long = 2_500): List<SearchResponse> {
         if (ContentFilter.nsfwAllowed || items.isEmpty()) return items
         val wholeRow = animeRow.containsMatchIn(rowName)
-        return coroutineScope {
-            items.map { item ->
-                async {
-                    val anime = wholeRow || item.type in animeTypes || AdultTitles.romaji(item.name)
-                    val adult = withTimeoutOrNull(15_000) {
-                        Metadata.adultOnTmdb(item.name) ||
-                            (anime && Metadata.anilist && (Metadata.adultOnAniList(item) || Metadata.adultOnMal(item.name)))
-                    } == true
-                    item.takeUnless { adult }
+        if (adultAnswers.size > 20_000) adultAnswers.clear()
+        val keys = items.map { item ->
+            val anime = wholeRow || item.type in animeTypes || AdultTitles.romaji(item.name)
+            val key = (if (anime) "a:" else "t:") + item.name
+            if (!adultAnswers.containsKey(key)) adultRunning.getOrPut(key) {
+                App.scope.async(Dispatchers.IO) {
+                    try {
+                        val adult = withTimeoutOrNull(20_000) {
+                            Metadata.adultOnTmdb(item.name) ||
+                                (anime && Metadata.anilist && (Metadata.adultOnAniList(item) || Metadata.adultOnMal(item.name)))
+                        }
+                        if (adult != null) adultAnswers[key] = adult
+                    } catch (_: Throwable) {
+                    } finally { adultRunning.remove(key) }
                 }
-            }.awaitAll().filterNotNull()
+            }
+            key
         }
+        withTimeoutOrNull(waitMs) { keys.mapNotNull { adultRunning[it] }.awaitAll() }
+        return items.filterIndexed { i, _ -> adultAnswers[keys[i]] != true }
     }
 
     /** One batch per provider, in completion order. */
