@@ -1,5 +1,13 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.input.key.type
+
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+
+import androidx.compose.ui.layout.boundsInRoot
+
+import androidx.compose.ui.layout.onGloballyPositioned
+
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.SmartDisplay
@@ -121,9 +129,9 @@ private fun SettingsScreenContent() {
     val wide = isWide
     // Back inside a section goes to the section list first (it used to leave Settings for Home at once).
     val selectedRow = remember { androidx.compose.ui.focus.FocusRequester() }
-    val content = backToHeader(selectedRow)
+    val (content, list) = backToHeaderPair(selectedRow)
     Row(Modifier.fillMaxSize().statusBarsPadding()) {
-        Column(Modifier.then(if (wide) Modifier.width(300.dp) else Modifier.fillMaxWidth()).fillMaxHeight()
+        Column(list.then(if (wide) Modifier.width(300.dp) else Modifier.fillMaxWidth()).fillMaxHeight()
             .verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = LocalBottomInset.current), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
                 Text("Settings", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
@@ -150,7 +158,17 @@ private fun SettingsScreenContent() {
                 }
             }
         }
-        if (wide) Column(content.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(24.dp).widthIn(max = 760.dp)) {
+        // TV: ↑/↓ move one line at a time inside the section (the usual search skipped lines).
+        var area by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+        if (wide) Column(content.weight(1f).fillMaxHeight()
+            .onGloballyPositioned { area = it.boundsInRoot() }
+            .onPreviewKeyEvent { e ->
+                val k = e.nativeKeyEvent.keyCode
+                isTv && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                    (k == android.view.KeyEvent.KEYCODE_DPAD_DOWN || k == android.view.KeyEvent.KEYCODE_DPAD_UP) &&
+                    area?.let { FocusKeeper.moveLine(k == android.view.KeyEvent.KEYCODE_DPAD_DOWN, it) } == true
+            }
+            .verticalScroll(rememberScrollState()).padding(24.dp).widthIn(max = 760.dp)) {
             Text(selected.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 12.dp))
             SectionContent(selected)
         }
@@ -395,14 +413,14 @@ private fun PlayerSection() {
     Heading("Audio language")
     var audio by remember { mutableStateOf(Settings.audioLanguage) }
     LanguageChips(audio) { audio = it; Settings.audioLanguage = it }
-    OutlinedTextField(audio, { audio = it; Settings.audioLanguage = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(audio, { audio = it; Settings.audioLanguage = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp),
         label = { Text("Or type codes, in order, e.g. hi,en") })
     Hint("Sources whose names say this language (\"Hindi\", \"Dual audio [Hindi + English]\") come first, and in a source with several " +
         "audio tracks this one is picked. Leave empty for the stream's default.")
     Heading("Subtitles")
     var subs by remember { mutableStateOf(Settings.subtitleLanguage) }
     LanguageChips(subs) { subs = it; Settings.subtitleLanguage = it }
-    OutlinedTextField(subs, { subs = it; Settings.subtitleLanguage = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(subs, { subs = it; Settings.subtitleLanguage = it.trim() }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp),
         label = { Text("Or type codes, in order, e.g. en or ar,en") })
     Hint("In your order: the first language found is turned on (in the video, else the source's subtitles), otherwise the next one. " +
         "Online subtitles (OpenSubtitles, no account) are also in the player's Subtitles menu.")
@@ -541,14 +559,14 @@ private fun LiveTvSection() {
         }
     }
     ChoiceChips(LiveTv.Kind.entries, { it.label }, { it == kind }) { kind = it }
-    OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), label = {
+    OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = {
         Text(when (kind) { LiveTv.Kind.M3U -> "Playlist address (.m3u)"; LiveTv.Kind.XTREAM -> "Server address"; LiveTv.Kind.STREMIO -> "Add-on manifest address" })
     })
-    if (kind != LiveTv.Kind.STREMIO) OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Name (optional)") })
-    if (kind == LiveTv.Kind.M3U) OutlinedTextField(epg, { epg = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("XMLTV guide address (optional)") })
+    if (kind != LiveTv.Kind.STREMIO) OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Name (optional)") })
+    if (kind == LiveTv.Kind.M3U) OutlinedTextField(epg, { epg = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("XMLTV guide address (optional)") })
     if (kind == LiveTv.Kind.XTREAM) {
-        OutlinedTextField(user, { user = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Username") })
-        OutlinedTextField(pass, { pass = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Password") },
+        OutlinedTextField(user, { user = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Username") })
+        OutlinedTextField(pass, { pass = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Password") },
             visualTransformation = PasswordVisualTransformation())
     }
     Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -644,7 +662,7 @@ private fun MetadataSection() {
     var mdbKey by remember { mutableStateOf(Settings.mdblistKey) }
     androidx.compose.material3.OutlinedTextField(mdbKey, { mdbKey = it.trim(); Settings.mdblistKey = it.trim() }, singleLine = true,
         label = { Text("API key (optional)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-        modifier = Modifier.fillMaxWidth())
+        modifier = Modifier.remoteStop().fillMaxWidth())
     Hint("MDBList (mdblist.com) is a free site of movie and show lists (\"Trending this week\", \"Best horror\"…). Each list you add becomes a row on Home. " +
         "Easiest: add your free key (mdblist.com → sign in → Preferences → API key), then Browse lists and tap the ones you want. The key also shows lists you make on the site. Kept on this device only.")
     var links by remember { mutableStateOf(Settings.mdblistLinks.joinToString("\n")) }
@@ -669,7 +687,7 @@ private fun MetadataSection() {
         androidx.compose.material3.OutlinedTextField(newLink, { newLink = it; linkError = null }, singleLine = true,
             label = { Text("Paste a list's link") }, placeholder = { Text("https://mdblist.com/lists/user/list-name") },
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { addLink() }), modifier = Modifier.weight(1f))
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { addLink() }), modifier = Modifier.remoteStop().weight(1f))
         PillButton("Add", Icons.Filled.Add, compact = true, modifier = Modifier.padding(start = 10.dp)) { addLink() }
     }
     linkError?.let { Hint(it) }
@@ -697,7 +715,7 @@ private fun MetadataSection() {
     var key by remember { mutableStateOf(Metadata.tmdbKey) }
     var status by remember { mutableStateOf<String?>(null) }
     Hint("Add your free TMDB key (themoviedb.org → Settings → API) for ratings on posters, wide backdrops and title logos, cast with photos, trailers and similar titles. IMDb ratings (Cinemeta) and AniList scores need no key.")
-    OutlinedTextField(key, { key = it.trim(); Metadata.tmdbKey = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(key, { key = it.trim(); Metadata.tmdbKey = it.trim() }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp),
         label = { Text("TMDB API key (v3) or read access token (v4)") })
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         PillButton("Test key", null, primary = false, compact = true) {
@@ -720,7 +738,7 @@ private fun MetadataSection() {
     var anilist by remember { mutableStateOf(Metadata.anilist) }
     SwitchRow("AniList scores for anime", null, anilist) { anilist = it; Metadata.anilist = it }
     var lang by remember { mutableStateOf(Metadata.language) }
-    OutlinedTextField(lang, { lang = it.trim(); Metadata.language = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(lang, { lang = it.trim(); Metadata.language = it.trim() }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp),
         label = { Text("Language, e.g. en-US") })
     Heading("Cache")
     var stats by remember { mutableStateOf(Metadata.cacheStats()) }
@@ -952,7 +970,7 @@ private fun MdbBrowse(onClose: () -> Unit, onToggle: (String) -> Unit) {
     SimpleDialog("MDBList lists", onClose, confirm = "Done", onConfirm = onClose) {
         androidx.compose.material3.OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Search lists (e.g. netflix, horror, anime)") },
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { asked = query }), modifier = Modifier.fillMaxWidth())
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { asked = query }), modifier = Modifier.remoteStop().fillMaxWidth())
         Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Search", null, primary = false, compact = true) { asked = query }
             if (asked.isNotEmpty()) PillButton("Popular", null, primary = false, compact = true) { query = ""; asked = "" }

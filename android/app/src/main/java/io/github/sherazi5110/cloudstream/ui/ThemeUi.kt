@@ -144,7 +144,7 @@ internal fun ColourPicker(initial: String, onPick: (String) -> Unit) {
                     FloatArray(3).also { android.graphics.Color.colorToHSV(android.graphics.Color.parseColor(full), it) }.let { h = it[0]; sat = it[1]; v = it[2] }
                     onPick(full.lowercase())
                 }
-            }, singleLine = true, label = { Text("Hex code") }, modifier = Modifier.padding(start = 14.dp).width(180.dp))
+            }, singleLine = true, label = { Text("Hex code") }, modifier = Modifier.remoteStop().padding(start = 14.dp).width(180.dp))
         }
         val rainbow = Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f % 360f, 1f, 1f) })
         PickerSlider("Colour", h, 0f..360f, rainbow) { h = it; publish() }
@@ -160,7 +160,7 @@ private fun PickerSlider(label: String, value: Float, range: ClosedFloatingPoint
         Box(Modifier.fillMaxWidth().height(10.dp).padding(horizontal = 10.dp).background(track, RoundedCornerShape(5.dp)))
         val focus = androidx.compose.ui.platform.LocalFocusManager.current
         // Remote: ←/→ change the value, ↑/↓ move to the next setting (the slider took them and only moved).
-        Slider(value, onChange, valueRange = range, modifier = Modifier.fillMaxWidth().onPreviewKeyEvent { e ->
+        Slider(value, onChange, valueRange = range, modifier = Modifier.remoteStop().fillMaxWidth().onPreviewKeyEvent { e ->
             val k = e.nativeKeyEvent.keyCode
             if (k != android.view.KeyEvent.KEYCODE_DPAD_UP && k != android.view.KeyEvent.KEYCODE_DPAD_DOWN) return@onPreviewKeyEvent false
             if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown)

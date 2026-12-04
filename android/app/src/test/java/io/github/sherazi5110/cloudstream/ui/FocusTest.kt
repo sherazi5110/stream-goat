@@ -1,5 +1,13 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.input.key.type
+
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+
+import androidx.compose.ui.layout.boundsInRoot
+
+import androidx.compose.ui.layout.onGloballyPositioned
+
 import android.os.Looper
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
@@ -488,5 +496,34 @@ class FocusTest {
         check(rule.onAllNodesWithTag("r6c0").fetchSemanticsNodes().isEmpty()) { "the arrow didn't move the row" }
         check(page.firstVisibleItemIndex >= before) { "the page jumped from row $before to row ${page.firstVisibleItemIndex}" }
         check(runCatching { tag("r0c0").assertIsFocused() }.isFailure) { "the selection jumped to the first row" }
+    }
+
+    @Test fun `settings - down visits every line in order, back returns to the section list`() {
+        rule.setContent {
+            FocusKeeperRoot { keeper ->
+                androidx.compose.foundation.layout.Row(keeper) {
+                    val listRow = androidx.compose.runtime.remember { androidx.compose.ui.focus.FocusRequester() }
+                    val (content, list) = backToHeaderPair(listRow)
+                    Column(list) { Card("section", Modifier.focusRequester(listRow)); Card("other") }
+                    var area by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+                    Column(content.width(260.dp).onGloballyPositioned { area = it.boundsInRoot() }.onPreviewKeyEvent { e ->
+                        val k = e.nativeKeyEvent.keyCode
+                        e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && (k == android.view.KeyEvent.KEYCODE_DPAD_DOWN || k == android.view.KeyEvent.KEYCODE_DPAD_UP) &&
+                            area?.let { FocusKeeper.moveLine(k == android.view.KeyEvent.KEYCODE_DPAD_DOWN, it) } == true
+                    }) {
+                        Row { Card("chipA", w = 60); Card("chipB", w = 60); Card("chipC", w = 60) }
+                        Card("switch", w = 260)
+                        androidx.compose.material3.TextField("", {}, modifier = Modifier.remoteStop().width(200.dp).testTag("text"))
+                        Row { Spacer(Modifier.width(120.dp)); Card("chipD", w = 60) }
+                        androidx.compose.material3.Slider(0.5f, {}, modifier = Modifier.remoteStop().width(260.dp).testTag("slider"))
+                    }
+                }
+            }
+        }
+        settle()
+        focus("chipC")
+        for (t in listOf("switch", "text", "chipD", "slider")) { press(Key.DirectionDown); tag(t).assertIsFocused() }
+        for (t in listOf("chipD", "text", "switch")) { press(Key.DirectionUp); tag(t).assertIsFocused() }
+        press(Key.Back); tag("section").assertIsFocused()
     }
 }
