@@ -200,64 +200,7 @@ fun TvRowScroll(
     content: @Composable (androidx.compose.foundation.lazy.LazyListState) -> Unit,
 ) {
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
-    // A mouse (a TV's air mouse, a phone or tablet with a mouse): its wheel only scrolls the page up and down, so
-    // a row shows ‹ › buttons at its ends while the pointer is over it, to move it back and forward.
-    var hovered by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val rowWithArrows: @Composable () -> Unit = {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.pointerInput(Unit) {
-            // Seen before the cards: hold the mouse button and drag to move the row (as in the official app);
-            // a drag doesn't open the card it started on.
-            var downX = 0f
-            var lastX = 0f
-            var pressed = false
-            var dragging = false
-            awaitPointerEventScope {
-                while (true) {
-                    val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                    val c = e.changes.firstOrNull { it.type == androidx.compose.ui.input.pointer.PointerType.Mouse } ?: continue
-                    when (e.type) {
-                        androidx.compose.ui.input.pointer.PointerEventType.Exit -> hovered = false
-                        androidx.compose.ui.input.pointer.PointerEventType.Press -> { hovered = true; pressed = true; dragging = false; downX = c.position.x; lastX = downX }
-                        androidx.compose.ui.input.pointer.PointerEventType.Move -> {
-                            hovered = true
-                            if (pressed && c.pressed) {
-                                if (!dragging && kotlin.math.abs(c.position.x - downX) > viewConfiguration.touchSlop) dragging = true
-                                if (dragging) { state.dispatchRawDelta(lastX - c.position.x); c.consume() }
-                                lastX = c.position.x
-                            }
-                        }
-                        androidx.compose.ui.input.pointer.PointerEventType.Release -> { if (dragging) c.consume(); pressed = false; dragging = false }
-                        else -> hovered = true
-                    }
-                }
-            }
-        }) {
-            content(state)
-            val step = with(androidx.compose.ui.platform.LocalDensity.current) { (maxWidth * 0.8f).toPx() }
-            @Composable
-            fun Arrow(forward: Boolean, align: Alignment) {
-                val can = if (forward) state.canScrollForward else state.canScrollBackward
-                if (hovered && can) androidx.compose.foundation.layout.Box(
-                    Modifier.align(align).padding(horizontal = 6.dp).size(52.dp)
-                        .background(Color.Black.copy(alpha = 0.62f), CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
-                        // Before clickable, so it applies to the arrow itself: a click never selects it (when it
-                        // vanished at the row's end the selection had nowhere to stay).
-                        .focusProperties { canFocus = false }
-                        .clickable(interactionSource = null, indication = null) {
-                            scope.launch { state.animateScrollBy(if (forward) step else -step) }
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (forward) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        if (forward) "Forward" else "Back", tint = Color.White, modifier = Modifier.size(34.dp))
-                }
-            }
-            Arrow(false, Alignment.CenterStart)
-            Arrow(true, Alignment.CenterEnd)
-        }
-    }
+    val rowWithArrows: @Composable () -> Unit = { MouseScrollArrows(state) { content(state) } }
     if (isTv) androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides RevealScroll) {
         // Right on the last card stays put (it used to jump to the profile button at the far side of the screen).
         androidx.compose.foundation.layout.Box(Modifier
@@ -267,6 +210,68 @@ fun TvRowScroll(
             .then(if (first != null) Modifier.focusRestorer(first) else Modifier.focusRestorer())) { rowWithArrows() }
     }
     else rowWithArrows()
+}
+
+/**
+ * A mouse (a TV's air mouse, a phone or tablet with a mouse): its wheel only scrolls the page up and down, so a
+ * sideways list shows ‹ › buttons at its ends while the pointer is over it, and can be dragged with the button held.
+ */
+@Composable
+fun MouseScrollArrows(state: androidx.compose.foundation.gestures.ScrollableState, content: @Composable () -> Unit) {
+    var hovered by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.pointerInput(Unit) {
+        // Seen before the cards: hold the mouse button and drag to move the row (as in the official app);
+        // a drag doesn't open the card it started on.
+        var downX = 0f
+        var lastX = 0f
+        var pressed = false
+        var dragging = false
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                val c = e.changes.firstOrNull { it.type == androidx.compose.ui.input.pointer.PointerType.Mouse } ?: continue
+                when (e.type) {
+                    androidx.compose.ui.input.pointer.PointerEventType.Exit -> hovered = false
+                    androidx.compose.ui.input.pointer.PointerEventType.Press -> { hovered = true; pressed = true; dragging = false; downX = c.position.x; lastX = downX }
+                    androidx.compose.ui.input.pointer.PointerEventType.Move -> {
+                        hovered = true
+                        if (pressed && c.pressed) {
+                            if (!dragging && kotlin.math.abs(c.position.x - downX) > viewConfiguration.touchSlop) dragging = true
+                            if (dragging) { state.dispatchRawDelta(lastX - c.position.x); c.consume() }
+                            lastX = c.position.x
+                        }
+                    }
+                    androidx.compose.ui.input.pointer.PointerEventType.Release -> { if (dragging) c.consume(); pressed = false; dragging = false }
+                    else -> hovered = true
+                }
+            }
+        }
+    }) {
+        content()
+        val step = with(androidx.compose.ui.platform.LocalDensity.current) { (maxWidth * 0.8f).toPx() }
+        @Composable
+        fun Arrow(forward: Boolean, align: Alignment) {
+            val can = if (forward) state.canScrollForward else state.canScrollBackward
+            if (hovered && can) androidx.compose.foundation.layout.Box(
+                Modifier.align(align).padding(horizontal = 6.dp).size(52.dp)
+                    .background(Color.Black.copy(alpha = 0.62f), CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                    // Before clickable, so it applies to the arrow itself: a click never selects it (when it
+                    // vanished at the row's end the selection had nowhere to stay).
+                    .focusProperties { canFocus = false }
+                    .clickable(interactionSource = null, indication = null) {
+                        scope.launch { state.animateScrollBy(if (forward) step else -step) }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (forward) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    if (forward) "Forward" else "Back", tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+        }
+        Arrow(false, Alignment.CenterStart)
+        Arrow(true, Alignment.CenterEnd)
+    }
 }
 
 /**

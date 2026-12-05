@@ -270,24 +270,14 @@ private fun HomePage(openMood: (String) -> Unit) {
         }
         if (quick.isNotEmpty()) item {
             val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-            val gridScope = androidx.compose.runtime.rememberCoroutineScope()
-            // ‹ › move the songs sideways: a mouse (a TV's air mouse) can't scroll them otherwise.
-            fun page(forward: Boolean) = gridScope.launch {
-                val w = grid.layoutInfo.viewportSize.width.toFloat() * 0.8f
-                grid.animateScrollBy(if (forward) w else -w)
-            }
-            ShelfTitle("Quick picks", "Play all", extra = {
-                androidx.compose.material3.IconButton({ page(false) }, enabled = grid.canScrollBackward) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Back")
-                }
-                androidx.compose.material3.IconButton({ page(true) }, enabled = grid.canScrollForward) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Forward")
-                }
-            }) { Music.play(quick.first(), quick) }
+            ShelfTitle("Quick picks", "Play all") { Music.play(quick.first(), quick) }
             // Four rows of songs that scroll sideways, like YouTube Music.
-            LazyHorizontalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().height(280.dp), state = grid,
-                contentPadding = PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(quick.take(24).size, key = { "q" + quick[it].url }) { i -> SongRow(quick[i], quick, Modifier.width(rowWidth)) }
+            // With a mouse: ‹ › at its ends and dragging move it, like the other rows.
+            MouseScrollArrows(grid) {
+                LazyHorizontalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().height(280.dp), state = grid,
+                    contentPadding = PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    items(quick.take(24).size, key = { "q" + quick[it].url }) { i -> SongRow(quick[i], quick, Modifier.width(rowWidth)) }
+                }
             }
         }
         charts.forEach { c -> item(key = "chart|" + c.key) { Shelf(c.title, c.tracks) } }
