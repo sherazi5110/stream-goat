@@ -51,6 +51,8 @@ object LiveTv {
         val country: String? = null, val number: Int = 0,
         /** Marked in the playlist as playing only in its own country (Free-TV's Ⓖ, iptv-org's "[Geo-blocked]"). */
         val regionLocked: Boolean = false,
+        /** Languages the playlist gives (tvg-language="Hindi;English"). */
+        val languages: List<String> = emptyList(),
     ) {
         /** Every group the playlist puts it in: group-title="Animation;Kids" is in both. */
         val groups: List<String> get() = group?.split(';')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
@@ -660,7 +662,8 @@ object LiveTv {
                             (attrs["group-title"] ?: extGroup)?.split(';')?.map { it.trim() }?.filter { it.isNotEmpty() }?.joinToString(";")?.ifBlank { null },
                             url, headers,
                             attrs["tvg-id"]?.ifBlank { null }, (attrs["tvg-country"]?.ifBlank { null } ?: countryOfId(attrs["tvg-id"]))?.uppercase(),
-                            attrs["tvg-chno"]?.toIntOrNull() ?: (out.size + 1), locked)
+                            attrs["tvg-chno"]?.toIntOrNull() ?: (out.size + 1), locked,
+                            attrs["tvg-language"]?.split(';', ',')?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty())
                     }
                     info = null
                 }
@@ -830,6 +833,19 @@ object LiveTv {
         mine.edit().putString("favourites", JSONArray(now.toList()).toString()).apply()
         changed()
         return added
+    }
+
+    /** Channels hidden from the lists and the guide (a channel's menu: Hide channel). */
+    fun hidden(): Set<String> = keys("hidden").toSet()
+
+    fun hide(c: Channel) {
+        mine.edit().putString("hidden", JSONArray((hidden() + c.key).toList()).toString()).apply()
+        changed()
+    }
+
+    fun unhideAll() {
+        mine.edit().remove("hidden").apply()
+        changed()
     }
 
     fun watched(c: Channel) {

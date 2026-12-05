@@ -52,7 +52,11 @@ class ExoEngine(context: Context) : PlaybackEngine {
 
     private val player: ExoPlayer = run {
         val s = io.github.sherazi5110.cloudstream.Settings
-        val memMb = s.bufferMemoryMb.takeIf { it > 0 } ?: if (io.github.sherazi5110.cloudstream.Images.lowMemoryDevice) 48 else 160
+        // The buffer is kept in the app's own memory (512 MB on many phones): at most a third of it, whatever the
+        // setting, or a 4K film ran the app out of memory (OutOfMemoryError in ExoPlayer:Playback).
+        val heapMb = (Runtime.getRuntime().maxMemory() / (1024 * 1024)).toInt()
+        val memMb = (s.bufferMemoryMb.takeIf { it > 0 } ?: io.github.sherazi5110.cloudstream.Memory.bufferMb)
+            .coerceAtMost((heapMb / 3).coerceAtLeast(32))
         val ahead = (s.bufferAheadSec * 1000).coerceAtLeast(15_000)
         val startMs = s.startBufferMs.coerceIn(500, 20_000)
         val load = DefaultLoadControl.Builder()
@@ -88,7 +92,10 @@ class ExoEngine(context: Context) : PlaybackEngine {
                 override fun onPlayerError(error: PlaybackException) {
                     opening = false
                     android.util.Log.w("player", "ExoPlayer: ${error.errorCodeName}: ${error.message}", error)
-                    listener?.onError("${error.errorCodeName}: ${error.message}")
+                    // The server's answer (403: refused, often an expired address) lets the player ask the extension again.
+                    val code = generateSequence(error.cause) { it.cause }
+                        .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+                    listener?.onError("${error.errorCodeName}: ${error.message}" + (code?.let { " (HTTP $it)" } ?: ""))
                 }
                 override fun onVideoSizeChanged(videoSize: VideoSize) {
                     if (videoSize.width > 0 && videoSize.height > 0) listener?.onVideoSize(videoSize.width, videoSize.height)
@@ -152,7 +159,39 @@ class ExoEngine(context: Context) : PlaybackEngine {
         request = r
         ended = false
         opening = true
-        val source = DefaultMediaSourceFactory(dataSourceFactory(r.headers)).createMediaSource(mediaItem(r))
+        // Live TV: ExoPlayer starts an HLS channel on its lowest quality and is slow to step up; take the sharpest the
+        // screen shows from the start (as TiviMate does). Films keep adapting to the connection.
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().apply {
+            setForceHighestSupportedBitrate(r.live)
+            if (r.live) androidx.media3.common.util.Util.getCurrentDisplayModeSize(appContext).let { setMaxVideoSize(maxOf(it.x, it.y), minOf(it.x, it.y)) }
+            else clearVideoSizeConstraints()
+        }.build()
+        val data = dataSourceFactory(r.headers)
+        val factory = DefaultMediaSourceFactory(data)
+        r.drm?.let { d ->
+            val clearKey = d.uuid == C.CLEARKEY_UUID
+            val callback = if (clearKey)
+                androidx.media3.exoplayer.drm.LocalMediaDrmCallback(
+                    "{\"keys\":[{\"kty\":\"${d.kty ?: "oct"}\",\"k\":\"${d.key}\",\"kid\":\"${d.kid}\"}],\"type\":\"temporary\"}".toByteArray())
+            else androidx.media3.exoplayer.drm.HttpMediaDrmCallback(d.licenseUrl, androidx.media3.datasource.okhttp.OkHttpDataSource.Factory(app.baseClient)
+                .setDefaultRequestProperties(r.headers.filterKeys { !it.equals("User-Agent", true) }))
+            val manager = androidx.media3.exoplayer.drm.DefaultDrmSessionManager.Builder()
+                .setPlayClearSamplesWithoutKeys(true)
+                .setMultiSession(!clearKey)
+                .setKeyRequestParameters(HashMap(d.keyRequestParameters))
+                .setUuidAndExoMediaDrmProvider(d.uuid, androidx.media3.exoplayer.drm.FrameworkMediaDrm.DEFAULT_PROVIDER)
+                .build(callback)
+            factory.setDrmSessionManagerProvider { manager }
+        }
+        val video = factory.createMediaSource(mediaItem(r))
+        // Separate audio files play alongside the video (picked in Audio, like the official app).
+        val audio = r.audioFiles.mapNotNull { (url, headers) ->
+            runCatching {
+                DefaultMediaSourceFactory(dataSourceFactory(r.headers + headers))
+                    .createMediaSource(MediaItem.Builder().setUri(url).setMimeType(MimeTypes.AUDIO_UNKNOWN).build())
+            }.getOrNull()
+        }
+        val source = if (audio.isEmpty()) video else androidx.media3.exoplayer.source.MergingMediaSource(true, video, *audio.toTypedArray())
         player.setMediaSource(source, r.startMs.coerceAtLeast(0))
         player.prepare()
         player.playWhenReady = true

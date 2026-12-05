@@ -55,7 +55,9 @@ object StremioAddons {
         val base get() = url.removeSuffix("/manifest.json")
     }
 
-    data class Catalog(val type: String, val id: String, val name: String, val searchable: Boolean, val needsExtra: Boolean)
+    data class Catalog(val type: String, val id: String, val name: String, val searchable: Boolean, val needsExtra: Boolean,
+        /** The genres it can be filtered by (its "genre" extra's options), for Discover. */
+        val genres: List<String> = emptyList())
 
     data class Resource(val name: String, val types: List<String>?, val idPrefixes: List<String>?)
 
@@ -85,6 +87,8 @@ object StremioAddons {
                             searchable = "search" in names,
                             // A catalog that only works with e.g. a search term can't be a Home row.
                             needsExtra = extras.any { it.optBoolean("isRequired") } || legacyRequired.isNotEmpty(),
+                            genres = extras.firstOrNull { it.optString("name") == "genre" }?.let { strings(it.optJSONArray("options")) }.orEmpty()
+                                .ifEmpty { strings(c.optJSONArray("genres")).orEmpty() },
                         )
                     }
                 }.orEmpty()
@@ -262,6 +266,27 @@ class StremioApi(private val addon: StremioAddons.Addon) : MainAPI() {
         val items = metas(StremioAddons.json("${addon.base}/catalog/$type/${StremioAddons.encode(id)}$extra.json"), type)
         if (page == 1 && items.isNotEmpty()) pageSizes[request.data] = items.size
         return newHomePageResponse(request.name, items, hasNext = items.isNotEmpty() && page < 50)
+    }
+
+    /** A title by its IMDb id (MDBList rows), opened through this add-on; the poster from Stremio's image service. */
+    fun titleFor(imdb: String, series: Boolean, name: String, year: Int?): SearchResponse {
+        val type = if (series) "series" else "movie"
+        return newMovieSearchResponse(name.ifBlank { imdb }, "${addon.base}/meta/$type/$imdb", StremioAddons.tvType(type)) {
+            posterUrl = "https://images.metahub.space/poster/medium/$imdb/img"
+            this.year = year
+        }
+    }
+
+    /** Discover: this add-on's catalogs that filter by genre ("Popular · Movies"…). */
+    val genreCatalogs: List<StremioAddons.Catalog> get() = catalogs.filter { it.genres.isNotEmpty() }
+
+    /** One page of [catalog] in [genre] (all genres when null). */
+    suspend fun discover(catalog: StremioAddons.Catalog, genre: String?, page: Int = 1): List<SearchResponse> {
+        // A catalog that must have one (Cinemeta's New: by year): its first option for "All".
+        val pick = genre ?: catalog.genres.firstOrNull()?.takeIf { catalog.needsExtra }
+        val parts = listOfNotNull(pick?.let { "genre=${StremioAddons.encode(it)}" }, if (page > 1) "skip=${(page - 1) * 100}" else null)
+        val extra = if (parts.isEmpty()) "" else "/" + parts.joinToString("&")
+        return metas(StremioAddons.json("${addon.base}/catalog/${catalog.type}/${StremioAddons.encode(catalog.id)}$extra.json"), catalog.type)
     }
 
     override suspend fun search(query: String): List<SearchResponse> = coroutineScope {

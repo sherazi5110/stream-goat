@@ -41,8 +41,21 @@ import kotlin.system.exitProcess
 
 object AppInfo {
     const val NAME = "Stream Goat"
-    const val VERSION = "11.0.0"
+    const val VERSION = "12.0.0"
     const val CREDIT = "Syed Ali Hamza"
+}
+
+/** The first window size for a screen's usable area (in JavaFX's scaled units). */
+internal data class WindowFit(val width: Double, val height: Double, val minWidth: Double, val minHeight: Double, val maximized: Boolean) {
+    companion object {
+        fun of(screenW: Double, screenH: Double): WindowFit {
+            val w = minOf(1366.0, screenW * 0.92)
+            val h = minOf(840.0, screenH * 0.9)
+            // A small screen (or a big scaling): the whole screen, as the window can't be its usual size anyway.
+            val small = screenW < 1366.0 / 0.92 || screenH < 840.0 / 0.9
+            return WindowFit(w, h, minOf(980.0, screenW * 0.8), minOf(640.0, screenH * 0.8), small)
+        }
+    }
 }
 
 class DesktopApp : Application() {
@@ -53,14 +66,19 @@ class DesktopApp : Application() {
         }
         com.lagradost.cloudstream3.linux.Settings.migrateToProfiles()
         val window = AppWindow(stage)
-        val scene = Scene(window, 1366.0, 840.0, Color.web(Theme.background))
+        // Sized to the screen: at 150% display scaling a 1080p screen is only 1280×~690 in these units, and the
+        // window used to open at 1366×840, past the screen's edges (issue #89).
+        val screen = javafx.stage.Screen.getPrimary().visualBounds
+        val fit = WindowFit.of(screen.width, screen.height)
+        val scene = Scene(window, fit.width, fit.height, Color.web(Theme.background))
         scene.stylesheets += DesktopApp::class.java.getResource("/ui/theme.css")!!.toExternalForm()
         stage.title = AppInfo.NAME
         // The window icon is the logo in the current theme colour.
         stage.icons.setAll(Logo.image(256.0))
         Theme.onChange { stage.icons.setAll(Logo.image(256.0)) }
-        stage.minWidth = 980.0
-        stage.minHeight = 640.0
+        stage.minWidth = fit.minWidth
+        stage.minHeight = fit.minHeight
+        if (fit.maximized) stage.isMaximized = true
         stage.scene = scene
         stage.fullScreenExitHint = ""
         stage.setOnCloseRequest {
@@ -115,7 +133,7 @@ class AppWindow(val stage: Stage) : StackPane() {
     private val wallpaper = StackPane().apply { isMouseTransparent = true }
     private val content = StackPane()
     private val topBar = TopBar(this)
-    private val main = StackPane(content, topBar).apply { minWidth = 0.0 }
+    private val main = StackPane(content, topBar).apply { minWidth = 0.0; minHeight = 0.0 }
     private val layout = BorderPane(main)
     private val overlay = StackPane().apply { isPickOnBounds = false }
     private val playerLayer = StackPane().apply { isPickOnBounds = false }
@@ -133,13 +151,11 @@ class AppWindow(val stage: Stage) : StackPane() {
         maxHeight = Region.USE_PREF_SIZE
     }
 
-    private val rail = VBox(6.0).apply { styleClass += "rail"; alignment = Pos.TOP_CENTER }
-    private val railAvatar = StackPane().apply { styleClass += "rail-avatar" }
 
     init {
         Nav.window = this
         StackPane.setAlignment(topBar, Pos.TOP_CENTER)
-        layout.left = dock()
+        // The side rail is gone: the tabs, Search, Extensions, Settings and the profile are in the top bar.
         val toastHost = VBox(8.0).apply {
             alignment = Pos.BOTTOM_CENTER
             isPickOnBounds = false
@@ -179,44 +195,6 @@ class AppWindow(val stage: Stage) : StackPane() {
         Profiles.onChange { Platform.runLater { profileChanged() } }
     }
 
-    /** Slim icon rail: logo, pages, then settings, fullscreen and the profile picture. */
-    private fun dock(): Node {
-        renderRail()
-        return rail
-    }
-
-    private fun renderRail() {
-        val logo = Logo(40.0).apply { styleClass += "rail-logo" }
-        rail.children.setAll(StackPane(logo).apply { pad(2.0, 0.0, 18.0, 0.0); onClick { show(Tab.HOME) } })
-        navItems.clear()
-        val kids = Profiles.isKids
-        // The tabs sit in a vertical pill, centred beside the page; Settings after a thin line.
-        val pill = VBox(6.0).apply { styleClass += "rail-pill"; alignment = Pos.CENTER }
-        rail.children += spacer()
-        rail.children += pill
-        Tab.entries.filter { (!kids || it.forKids) && (it != Tab.LIVE || LiveTv.availableToProfile) }.forEach { tab ->
-            if (tab == Tab.SETTINGS) pill.children += Region().apply { styleClass += "rail-divider" }
-            val item = StackPane(icon(tab.icon, 22.0)).apply {
-                styleClass += "rail-item"
-                if (tab == currentTab) styleClass += "active"
-                onClick { if (tab == Tab.SEARCH) searchFrom(tab) else show(tab) }
-                tooltip(tab.label)
-            }
-            navItems[tab] = item
-            pill.children += item
-        }
-        rail.children += spacer()
-        rail.children += StackPane(icon(Icons.FULLSCREEN, 20.0)).apply {
-            styleClass += "rail-item"
-            onClick { stage.isFullScreen = !stage.isFullScreen }
-            tooltip("Fullscreen (F11)")
-        }
-        railAvatar.children.setAll(Avatars.node(Profiles.current.avatar, 36.0, round = true))
-        railAvatar.onClick { ProfileMenu.show(railAvatar) }
-        railAvatar.tooltip(Profiles.current.name)
-        rail.children += railAvatar
-    }
-
     /** After switching profile: its own look, library and home; kids lose the grown-up pages. */
     private fun profileChanged() {
         backStack.forEach { (it as? Disposable)?.dispose() }
@@ -225,7 +203,6 @@ class AppWindow(val stage: Stage) : StackPane() {
         pages.clear()
         Theme.changed()
         Vlc.optionsChanged(Playback.active != null)
-        renderRail()
         topBar.render()
         PluginManager.bumpVersion()
         show(Tab.HOME)
@@ -287,7 +264,7 @@ class AppWindow(val stage: Stage) : StackPane() {
             (if (node !== pages[currentTab]) " → ${node.javaClass.simpleName.removeSuffix("Page")}" else "")
         com.lagradost.cloudstream3.linux.Glitch.step("Opened ${com.lagradost.cloudstream3.linux.Glitch.screen}")
         val fullBleed = node is HomePage || node is LiveTvPage
-        content.padding = if (fullBleed) Insets.EMPTY else Insets(TopBar.HEIGHT, 0.0, 0.0, 0.0)
+        content.padding = if (fullBleed) Insets.EMPTY else Insets(TopBar.BAR + 4, 0.0, 0.0, 0.0)
         topBar.setSolid(!fullBleed)
         topBar.pageChanged(node, currentTab)
     }

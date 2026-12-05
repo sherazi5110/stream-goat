@@ -47,6 +47,22 @@ data class OpenRequest(
     val hdrSurface: Boolean,
     /** Subtitle files to show (ExoPlayer needs them when the source opens). */
     val subtitles: List<Uri> = emptyList(),
+    /** A Live TV channel: plays its sharpest quality (up to the screen's) from the start, not the lowest. */
+    val live: Boolean = false,
+    /** Protected video (an extension's DrmExtractorLink): played with its key or licence, like the official app. */
+    val drm: Drm? = null,
+    /** Audio served apart from the video (an extension's audioTracks), added as audio tracks. */
+    val audioFiles: List<Pair<String, Map<String, String>>> = emptyList(),
+)
+
+/** ClearKey (kid/key) or Widevine/PlayReady (licence server) protection of a source. */
+data class Drm(
+    val uuid: java.util.UUID,
+    val kid: String?,
+    val key: String?,
+    val kty: String?,
+    val licenseUrl: String?,
+    val keyRequestParameters: Map<String, String>,
 )
 
 /**

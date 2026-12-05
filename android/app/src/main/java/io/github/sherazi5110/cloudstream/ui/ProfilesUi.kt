@@ -1,5 +1,7 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import io.github.sherazi5110.cloudstream.AvatarMaker
+
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.type
@@ -40,7 +42,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,54 +67,28 @@ import io.github.sherazi5110.cloudstream.Profile
 import io.github.sherazi5110.cloudstream.Profiles
 
 /**
- * Profile pictures, stored the same way as on the desktop: Stream Goat's own pictures ("art:<name>", the goats and
- * animals in assets/avatars, made by scripts/art.py), or the twelve characters (as emoji here) on one of eight
- * colours ("character:color").
+ * Profile pictures: DiceBear avatars drawn from their recipe (see AvatarMaker). Older
+ * profiles' pictures ("art:goat-blue", "smile:blue") show as a fixed new avatar picked from the old one.
  */
 object Avatars {
-    /** The pictures, in the order the profile editor shows them. */
-    val pictures = listOf(
-        "goat-white", "goat-blue", "goat-gold", "goat-green", "goat-pink", "goat-grey", "goat-midnight", "goat-orange", "goat-coral",
-        "goat-king", "goat-dj", "goat-cap", "goat-cowboy", "goat-professor", "goat-party",
-        "cow", "sheep", "pig", "dog", "kitten", "cat", "duck", "chicken", "ram", "rabbit", "horse", "donkey", "llama", "rooster", "bear",
-        "elephant", "gorilla", "giraffe", "raccoon", "penguin", "fox", "red-panda", "owl", "shark", "lion",
-    )
-    private val cache = java.util.concurrent.ConcurrentHashMap<String, androidx.compose.ui.graphics.ImageBitmap>()
+    /** The picker's groups: each style's ready-made avatars (each editable in Create your own). */
+    val groups: List<Pair<String, List<String>>> get() = AvatarMaker.styles.map { (id, name) -> name to AvatarMaker.presets(id).map { AvatarMaker.encode(it) } }
 
-    fun picture(name: String): androidx.compose.ui.graphics.ImageBitmap? = cache[name] ?: runCatching {
-        io.github.sherazi5110.cloudstream.App.context.assets.open("avatars/$name.png").use {
-            android.graphics.BitmapFactory.decodeStream(it).asImageBitmap()
-        }
-    }.getOrNull()?.also { cache[name] = it }
+    /** The colour behind the avatar ("…|#ff3366"); none = see-through. */
+    fun colourOf(avatar: String): String? = avatar.substringAfter('|', "").takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
 
-    val characters = linkedMapOf(
-        "smile" to "😊", "cat" to "🐱", "bear" to "🐻", "panda" to "🐼", "robot" to "🤖", "alien" to "👽",
-        "ghost" to "👻", "fox" to "🦊", "frog" to "🐸", "owl" to "🦉", "monster" to "👾", "astro" to "🧑‍🚀",
-    )
-    val colors = linkedMapOf(
-        "blue" to "#3b82f6", "red" to "#ef4444", "green" to "#10b981", "purple" to "#8b5cf6",
-        "orange" to "#f97316", "pink" to "#ec4899", "teal" to "#14b8a6", "yellow" to "#eab308",
-    )
+    fun withColour(avatar: String, colour: String?): String = avatar.substringBefore('|') + (colour?.let { "|$it" } ?: "")
+
+    fun random(): String = AvatarMaker.encode(AvatarMaker.presets().random())
 }
 
 @Composable
 fun Avatar(avatar: String, size: Dp, modifier: Modifier = Modifier) {
-    // Stream Goat's pictures are round with horns, ears and food sticking out: shown whole, on no background.
-    if (avatar.startsWith("art:")) {
-        val bitmap = androidx.compose.runtime.remember(avatar) { Avatars.picture(avatar.removePrefix("art:")) }
-        if (bitmap != null) {
-            androidx.compose.foundation.Image(bitmap, contentDescription = null, modifier = modifier.size(size))
-            return
-        }
-    }
-    val (character, color) = avatar.split(':').let { (it.getOrNull(0) ?: "smile") to (it.getOrNull(1) ?: "blue") }
-    val base = colorOf(Avatars.colors[color] ?: Avatars.colors.getValue("blue"))
-    Box(
-        modifier.size(size).clip(RoundedCornerShape(size * 0.24f))
-            .background(Brush.linearGradient(listOf(base.copy(alpha = 0.85f), base))),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(Avatars.characters[character] ?: "😊", fontSize = (size.value * 0.55f).sp, textAlign = TextAlign.Center)
+    val colour = Avatars.colourOf(avatar)
+    val recipe = androidx.compose.runtime.remember(avatar) { AvatarMaker.resolve(avatar) }
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    Box(modifier.size(size).clip(CircleShape).then(if (colour != null) Modifier.background(colorOf(colour)) else Modifier)) {
+        AvatarImage(recipe, with(density) { size.roundToPx() }.coerceIn(48, 512), Modifier.fillMaxSize())
     }
 }
 
@@ -197,7 +172,7 @@ fun ProfileButton(size: Dp = 36.dp, showName: Boolean = false) {
 fun ProfileOverlays() {
     if (ProfileUi.picker) WhoIsWatching()
     ProfileUi.editing?.let { ProfileEditor(it, isNew = false) { ProfileUi.editing = null } }
-    if (ProfileUi.creating) ProfileEditor(Profile("", "", "art:${Avatars.pictures.take(15).random()}"), isNew = true) { ProfileUi.creating = false }
+    if (ProfileUi.creating) ProfileEditor(Profile("", "", Avatars.random()), isNew = true) { ProfileUi.creating = false }
     ProfileUi.pin?.let { req -> PinDialog(req) { ProfileUi.pin = null } }
 }
 
@@ -248,7 +223,7 @@ private fun PinDialog(req: ProfileUi.PinRequest, onClose: () -> Unit) {
     SimpleDialog(req.title, onClose, confirm = "OK", onConfirm = {
         if (req.check(text)) { onClose(); req.onOk(text) } else { wrong = true; text = "" }
     }) {
-        Text(if (wrong) "Wrong PIN, try again." else req.text, style = MaterialTheme.typography.bodyMedium, color = if (wrong) Color(0xFFF87171) else Palette.muted)
+        Text(if (wrong) "Wrong PIN, try again." else req.text, style = MaterialTheme.typography.bodyMedium, color = if (wrong) Palette.error else Palette.muted)
         OutlinedTextField(text, { v -> text = v.filter(Char::isDigit).take(8) }, singleLine = true, modifier = Modifier.padding(top = 12.dp),
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             placeholder = { Text("PIN") })
@@ -302,10 +277,7 @@ fun <T> ChoiceChips(options: List<T>, label: (T) -> String, selected: (T) -> Boo
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         options.forEach { o ->
             val on = selected(o)
-            Text(label(o), style = MaterialTheme.typography.labelMedium, modifier = Modifier
-                .card(RoundedCornerShape(50)) { onClick(o) }
-                .background(if (on) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                .padding(horizontal = 14.dp, vertical = 8.dp))
+            Chip(label(o), on, compact = true) { onClick(o) }
         }
     }
 }
@@ -318,9 +290,6 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
     var pin by remember { mutableStateOf(initial.pin.orEmpty()) }
     var filter by remember { mutableStateOf(initial.filter) }
     var newParentPin by remember { mutableStateOf("") }
-    // With a picture chosen, the colour dots go back to a character in that colour.
-    val (character, color) = if (avatar.startsWith("art:")) "smile" to "blue"
-        else avatar.split(':').let { (it.getOrNull(0) ?: "smile") to (it.getOrNull(1) ?: "blue") }
     val lastGrownUp = !initial.kids && Profiles.all().count { !it.kids } <= 1 && !isNew
     val needsParentPin = kids && !Profiles.hasParentPin
 
@@ -344,26 +313,40 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
             Avatar(avatar, 72.dp)
             OutlinedTextField(name, { name = it.take(24) }, singleLine = true, placeholder = { Text("Name") }, modifier = Modifier.padding(start = 16.dp).weight(1f))
         }
-        Text("Picture", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Avatars.pictures.forEach { p ->
-                Avatar("art:$p", 48.dp, Modifier.card(CircleShape) { avatar = "art:$p" }
-                    .then(if (avatar == "art:$p") Modifier.border(2.dp, Color.White, CircleShape) else Modifier))
+        val chosen = avatar.substringBefore('|')
+        var making by remember { mutableStateOf(false) }
+        if (making) AvatarEditor(avatar, onSave = { avatar = it }) { making = false }
+        Row(Modifier.padding(top = 16.dp).fillMaxWidth().card(RoundedCornerShape(16.dp), focusScale = 1.02f) { making = true }
+            .background(Palette.accent.copy(alpha = 0.14f), RoundedCornerShape(16.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("✨", style = MaterialTheme.typography.headlineSmall)
+            Column(Modifier.padding(start = 12.dp).weight(1f)) {
+                Text("Customise this avatar", style = MaterialTheme.typography.titleMedium)
+                Text("Hair, face, expression, glasses and hats, clothes and colours", style = MaterialTheme.typography.bodySmall)
             }
         }
-        Text("Or a character", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Avatars.characters.keys.forEach { c ->
-                Avatar("$c:$color", 44.dp, Modifier.card(RoundedCornerShape(11.dp)) { avatar = "$c:$color" }
-                    .then(if (c == character && !avatar.startsWith("art:")) Modifier.border(2.dp, Color.White, RoundedCornerShape(11.dp)) else Modifier))
+        Avatars.groups.forEach { (title, ids) ->
+            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ids.forEach { id ->
+                    Avatar(Avatars.withColour(id, Avatars.colourOf(avatar)), 56.dp, Modifier.card(CircleShape, focusScale = 1.1f) { avatar = Avatars.withColour(id, Avatars.colourOf(avatar)) }
+                        .then(if (id == chosen) Modifier.border(3.dp, Palette.focusRing, CircleShape) else Modifier))
+                }
             }
         }
-        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Avatars.colors.forEach { (k, hex) ->
-                Box(Modifier.size(30.dp).card(CircleShape) { avatar = "$character:$k" }.background(colorOf(hex), CircleShape)
-                    .then(if (k == color && !avatar.startsWith("art:")) Modifier.border(2.dp, Color.White, CircleShape) else Modifier))
+        // The colour behind the picture: none (see-through), a ready one, or any colour.
+        Text("Background", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
+        var customColour by remember { mutableStateOf(false) }
+        val current = Avatars.colourOf(avatar)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Chip("None", current == null, compact = true) { avatar = Avatars.withColour(avatar, null) }
+            (Accent.entries.map { it.hex } + listOf("#ffffff", "#1f2937")).forEach { hex ->
+                Box(Modifier.size(36.dp).card(CircleShape, focusScale = 1.12f) { avatar = Avatars.withColour(avatar, hex) }
+                    .background(colorOf(hex), CircleShape)
+                    .then(if (current.equals(hex, true)) Modifier.border(3.dp, Palette.focusRing, CircleShape) else Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)))
             }
+            Chip("Custom…", current != null && Accent.entries.none { it.hex.equals(current, true) } && current !in listOf("#ffffff", "#1f2937"), compact = true) { customColour = !customColour }
         }
+        if (customColour) ColourPicker(current ?: ThemeState.accentHex) { avatar = Avatars.withColour(avatar, it) }
         OutlinedTextField(pin, { v -> pin = v.filter(Char::isDigit).take(8) }, singleLine = true, modifier = Modifier.padding(top = 16.dp),
             label = { Text("PIN (optional, 4+ digits)") }, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))

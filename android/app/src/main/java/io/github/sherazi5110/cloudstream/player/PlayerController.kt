@@ -114,6 +114,8 @@ class PlayerController(
     var playing by mutableStateOf(false)
     /** The playing video's real size, e.g. "3840×2160" (null until it's known). */
     var measured by mutableStateOf<String?>(null)
+    /** The video is taller than wide (a phone-filmed clip, a short): the "As the video" rotation turns to portrait. */
+    var videoTall by mutableStateOf<Boolean?>(null)
     /** Set after the hardware decoder stalled on this title: decode in software from then on. */
     private var softwareDecode = false
     var buffering by mutableStateOf(true)
@@ -213,12 +215,16 @@ class PlayerController(
             override fun onEnded() { onEndReached() }
             override fun onError(message: String?) {
                 message?.let { android.util.Log.w("player", "${engine.kind.label}: $it") }
+                // Refused (403/401/410): the address has expired (they last minutes, and found sources
+                // are kept up to 20), so ask the extension for a fresh one at once instead of trying other players.
+                if (message != null && Regex("HTTP (401|403|410)").containsMatchIn(message) && refreshSources()) return
                 failover()
             }
             override fun onVideoSize(width: Int, height: Int) {
                 // The real picture size (extensions sometimes label a 4K file as 1080p): shown in the player and
                 // remembered for the source list. With several qualities, Auto starts low: the playlist's best counts.
                 measured = if (width > 0 && height > 0) "$width×$height" else null
+                if (width > 0 && height > 0) videoTall = height > width
                 val best = variants.mapNotNull { it.height }.maxOrNull()
                 current?.let { l ->
                     if (best != null) io.github.sherazi5110.cloudstream.MeasuredQuality.remember(l.url, best * 16 / 9, best)
@@ -289,7 +295,7 @@ class PlayerController(
                         skippedTorrents++
                         return@collect
                     }
-                    if (links.none { it.url == link.url }) links.add(link)
+                    if (links.none { it.url == link.url }) { links.add(link); defaultFilter() }
                     // The source that last played this title starts as soon as it's found (Continue Watching, Resume).
                     if (autoPlay && current == null && io.github.sherazi5110.cloudstream.LastSource.find(api.name, response.url, listOf(link)) != null) {
                         App.toast("Continuing with ${link.name}")
@@ -310,6 +316,96 @@ class PlayerController(
                 }
             }
         }
+    }
+
+    /** Sources → Search all extensions / one extension: what that search is doing ("Searching 12 extensions…", "Found 8 in 3"). */
+    var otherSearch by mutableStateOf<String?>(null)
+    /** Which extension each source from another extension came from (by address); the rest are this title's own. */
+    val sourceOf = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    /** The source list shows only this extension's sources (its chip); null = all. */
+    var onlyFrom by mutableStateOf<String?>(null)
+    fun extensionOf(link: ExtractorLink): String = sourceOf[link.url]
+        // A Stremio catalog's title gets streams from every Stremio add-on: each add-on is its own group.
+        ?: if (api is io.github.sherazi5110.cloudstream.StremioApi) link.source.ifBlank { api.name } else api.name
+    /** The chips were used: the list shows what you picked, not the default. */
+    var filterChosen = false
+
+    /** By default the list shows only the sources of the extension (or add-on) the title was opened from. */
+    private fun defaultFilter() {
+        if (filterChosen || onlyFrom != null) return
+        val groups = links.map { extensionOf(it) }.distinct()
+        if (groups.size > 1 && api.name in groups) onlyFrom = api.name
+    }
+    private var otherJob: kotlinx.coroutines.Job? = null
+
+    /** Extensions that can be searched for this title from the source list (not this one, not WeTrakr/MDBList). */
+    fun otherExtensions(): List<MainAPI> = Engine.providers().filter {
+        it.name != api.name && it !is io.github.sherazi5110.cloudstream.WeTrakrApi && it !is io.github.sherazi5110.cloudstream.MdbListApi &&
+            !io.github.sherazi5110.cloudstream.LiveTv.isTvType(it.supportedTypes.firstOrNull()?.name ?: "")
+    }
+
+    /**
+     * Finds this title in [targets] (by name, then the same year and type), the same episode in each, and adds their
+     * sources to the list as they come: no going back to change extensions when this one hasn't got it.
+     */
+    fun searchOthers(targets: List<MainAPI>) {
+        otherJob?.cancel()
+        if (targets.isEmpty()) return
+        otherSearch = if (targets.size == 1) "Searching ${targets[0].name}…" else "Searching ${targets.size} extensions…"
+        // One extension searched: show only its sources (its chip; All shows everything again). All of them: everything.
+        onlyFrom = targets.singleOrNull()?.name
+        filterChosen = true
+        otherJob = scope.launch {
+            var found = 0
+            val from = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+            kotlinx.coroutines.coroutineScope {
+                targets.forEach { other ->
+                    launch(Engine.dispatcher) {
+                        runCatching {
+                            kotlinx.coroutines.withTimeout(60_000) {
+                                val p = matchIn(other) ?: return@withTimeout
+                                Engine.links(other, p.data).collect { e ->
+                                    if (e is LinkEvent.Link) withContext(Dispatchers.Main) {
+                                        val link = e.link
+                                        if (io.github.sherazi5110.cloudstream.Torrents.isTorrent(link) && !io.github.sherazi5110.cloudstream.Torrents.enabled) return@withContext
+                                        if (links.none { it.url == link.url }) { sourceOf[link.url] = other.name; links.add(link); found++; from += other.name; onNewLink() }
+                                    }
+                                    if (e is LinkEvent.Done) throw kotlinx.coroutines.CancellationException("done")
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            otherSearch = if (found == 0) "Not found in ${if (targets.size == 1) targets[0].name else "the other extensions"}"
+                else "Found $found more in ${from.joinToString()}"
+        }
+    }
+
+    /** This title (and episode) in [other]: the search result with the same name, year and kind; null when unsure. */
+    private suspend fun matchIn(other: MainAPI): Playable? {
+        val series = playable.episode != null
+        val results = other.search(response.name, 1)?.items.orEmpty()
+        val want = norm(response.name)
+        val year = response.year
+        val best = results.filter { norm(it.name) == want || norm(it.name).removePrefix("the") == want.removePrefix("the") }
+            .filter { r -> val y = yearOf(r); year == null || y == null || kotlin.math.abs(y - year) <= 1 }
+            .filter { r -> r.type == null || (r.type in setOf(com.lagradost.cloudstream3.TvType.Movie, com.lagradost.cloudstream3.TvType.AnimeMovie)) != series }
+            .firstOrNull() ?: return null
+        val loaded = io.github.sherazi5110.cloudstream.Titles.load(other, best.url) ?: return null
+        val list = Engine.playables(loaded)
+        return if (!series) list.firstOrNull()
+        else list.firstOrNull { it.episode == playable.episode && (it.season ?: 1) == (playable.season ?: 1) }
+    }
+
+    private fun norm(s: String) = java.text.Normalizer.normalize(s.lowercase(), java.text.Normalizer.Form.NFD)
+        .replace(Regex("\\(\\d{4}\\)|[^a-z0-9]"), "")
+
+    private fun yearOf(r: com.lagradost.cloudstream3.SearchResponse): Int? = when (r) {
+        is com.lagradost.cloudstream3.MovieSearchResponse -> r.year
+        is com.lagradost.cloudstream3.TvSeriesSearchResponse -> r.year
+        is com.lagradost.cloudstream3.AnimeSearchResponse -> r.year
+        else -> null
     }
 
     /** Best first: closest to the preferred quality without going over it; torrents after direct links. */
@@ -481,7 +577,11 @@ class PlayerController(
                 hls = hls || inline, dash = dash, softwareDecode = softwareDecode,
                 bufferAheadMs = ahead, startBufferMs = Settings.startBufferMs, bufferMemoryMb = bufferMemoryMb(),
                 levelAudio = Settings.levelAudio, passthrough = Settings.passthrough, volume = boost, rate = speed,
-                zoom = zoom, hdrSurface = hdrSurface,
+                zoom = zoom, hdrSurface = hdrSurface, live = isLive,
+                drm = (link as? com.lagradost.cloudstream3.utils.DrmExtractorLink)?.let { d ->
+                    Drm(java.util.UUID(d.uuid.toLongs { m, l -> m }, d.uuid.toLongs { _, l -> l }), d.kid, d.key, d.kty, d.licenseUrl, d.keyRequestParameters)
+                },
+                audioFiles = link.audioTracks.map { it.url to (it.headers ?: emptyMap()) },
             ))
         }
         // A source that hasn't started after 25 s (dead host, endless redirect) gives way to the next one;
@@ -562,6 +662,18 @@ class PlayerController(
     /** Skips to the next source not tried yet ("Next source" on the loading screen). */
     fun nextSource() = failover()
 
+    /** Forgets the found sources and asks the extension again (once per episode). False when that was done already. */
+    private fun refreshSources(): Boolean {
+        if (refreshed || api is io.github.sherazi5110.cloudstream.LiveApi) return false
+        refreshed = true
+        Engine.forget(api, playable.data)
+        links.clear(); tried.clear(); enginesTried.clear(); current = null
+        searching = true; error = null
+        App.toast("Those sources expired; looking again…")
+        scope.launch { findSources() }
+        return true
+    }
+
     /** A source failed: try the next untried one, like the Linux player. */
     private fun failover() {
         val cur = current
@@ -586,14 +698,8 @@ class PlayerController(
         if (next != null) {
             App.toast("${current?.name ?: "Source"} failed, trying ${next.name}")
             play(next)
-        } else if (fromCache && !refreshed && api !is io.github.sherazi5110.cloudstream.LiveApi) {
-            // Every remembered source failed: they've probably expired. Ask the extension again, once.
-            refreshed = true
-            Engine.forget(api, playable.data)
-            links.clear(); tried.clear(); enginesTried.clear(); current = null
-            searching = true; error = null
-            App.toast("Those sources expired; looking again…")
-            scope.launch { findSources() }
+        } else if (fromCache && refreshSources()) {
+            // Every remembered source failed: they've probably expired. Asked the extension again, once.
         } else {
             // A TV channel has one stream: find out what stops it (an expired certificate, no answer…) and say so.
             if (api is io.github.sherazi5110.cloudstream.LiveApi) {
@@ -626,16 +732,36 @@ class PlayerController(
     /** Picks the audio and subtitle languages from Settings → Player, once per playback. */
     private fun applyLanguages() {
         if (opening) { languagesApplied = false; return } // a source switch is under way: on its Playing event
+        // What you picked in this show's earlier episodes comes first.
+        val (audioDone, subsDone) = applyRemembered()
+        if (subsDone) onlineTried = true
         val audio = Settings.audioLanguage.split(',').map { it.trim() }.filter { it.isNotBlank() }
-        if (audio.isNotEmpty()) audioTracks().filter { it.id != -1 }.firstOrNull { t ->
+        if (audio.isNotEmpty() && !audioDone) audioTracks().filter { it.id != -1 }.firstOrNull { t ->
             audio.any { w -> io.github.sherazi5110.cloudstream.OnlineSubtitles.matches(t.name, w) || t.name.contains(w, ignoreCase = true) }
         }?.let { setAudio(it.id) }
         val subs = Settings.subtitleLanguage.split(',').map { it.trim() }.filter { it.isNotBlank() }
-        if (subs.isEmpty() || selectedSubtitle != null) return
-        val embedded = spuTracks().filter { it.id != -1 }.firstOrNull { t -> subs.any { w -> t.name.contains(w, ignoreCase = true) } }
-        if (embedded != null) { setSpu(embedded.id); return }
-        subtitles.firstOrNull { s -> subs.any { w -> io.github.sherazi5110.cloudstream.OnlineSubtitles.matches(s.lang, w) } }?.let { addSubtitle(it) }
+        if (subs.isEmpty() || selectedSubtitle != null || subsDone) return
+        val OS = io.github.sherazi5110.cloudstream.OnlineSubtitles
+        // Your languages in order: the first one found wins (in the video, else the source's files), then the next.
+        val embeddedTracks = spuTracks().filter { it.id != -1 }
+        for (w in subs) {
+            val name = OS.languageName(w)
+            embeddedTracks.firstOrNull { t -> t.name.contains(w, ignoreCase = true) && w.length > 2 || t.name.contains(name, ignoreCase = true) }
+                ?.let { setSpu(it.id); return }
+            subtitles.firstOrNull { OS.matches(it.lang, w) }?.let { addSubtitle(it); return }
+        }
+        // None of them here: OpenSubtitles (once per playback), again in your order.
+        if (onlineTried || isLive || !Settings.subtitleOnline) return
+        onlineTried = true
+        scope.launch {
+            val found = runCatching { OS.search(OS.query(response, playable.season, playable.episode)) }.getOrNull().orEmpty()
+            if (selectedSubtitle != null) return@launch
+            subs.firstNotNullOfOrNull { w -> found.firstOrNull { OS.matches(it.language, w) } }?.let { addOnlineSubtitle(it) }
+        }
     }
+
+    /** OpenSubtitles was asked already for this playback (auto-load). */
+    private var onlineTried = false
 
     /** A subtitle file downloaded from the internet (OpenSubtitles) or translated. */
     /** Downloads an OpenSubtitles result and shows it (lives as long as the player, not the menu it was picked in). */
@@ -751,7 +877,7 @@ class PlayerController(
      * loading, and the most memory that may take. The time ahead is cut to what fits in that memory at the stream's
      * bitrate (3 minutes of a 25 Mbit/s 4K stream would be over 500 MB).
      */
-    private fun bufferMemoryMb() = Settings.bufferMemoryMb.takeIf { it > 0 } ?: if (io.github.sherazi5110.cloudstream.Images.lowMemoryDevice) 48 else 160
+    private fun bufferMemoryMb() = Settings.bufferMemoryMb.takeIf { it > 0 } ?: io.github.sherazi5110.cloudstream.Memory.bufferMb
     private fun bufferAheadMs(variantUrl: String?): Int {
         val bitrate = (variants.firstOrNull { it.url == variantUrl } ?: variants.maxByOrNull { it.bandwidth ?: 0 })?.bandwidth
         val fits = bitrate?.takeIf { it > 0 }?.let { (bufferMemoryMb() * 8L * 1024 * 1024 / it).toInt() } ?: Int.MAX_VALUE
@@ -813,6 +939,47 @@ class PlayerController(
     fun spuTrack(): Int = engine.subtitleTrack()
     fun setSpu(id: Int) { selectedSubtitle = null; engine.setSubtitle(id) }
 
+    // ---------- your choice for this show: the next episodes use it too ----------
+
+    private val choicePrefs get() = App.context.getSharedPreferences("player_choices", 0)
+    private val showKey get() = api.name + "|" + response.url
+
+    /** Audio picked in the Audio menu: remembered for this show (by the track's name). */
+    fun pickAudio(id: Int) {
+        setAudio(id)
+        audioTracks().firstOrNull { it.id == id }?.name?.let { choicePrefs.edit().putString("audio|$showKey", it).apply() }
+    }
+
+    /** Subtitles picked in the Subtitles menu (a track in the video, -1 = off): remembered for this show. */
+    fun pickSpu(id: Int) {
+        setSpu(id)
+        val name = if (id == -1) "off" else spuTracks().firstOrNull { it.id == id }?.name ?: return
+        choicePrefs.edit().putString("subs|$showKey", "track:$name").apply()
+    }
+
+    /** A subtitle file of the source picked: remembered for this show (by its language). */
+    fun pickSubtitle(s: SubtitleFile) {
+        addSubtitle(s)
+        choicePrefs.edit().putString("subs|$showKey", "file:${s.lang}").apply()
+    }
+
+    /** The choices remembered for this show, put back on a new episode. True for the subtitles when they were. */
+    private fun applyRemembered(): Pair<Boolean, Boolean> {
+        var audioDone = false; var subsDone = false
+        choicePrefs.getString("audio|$showKey", null)?.let { name ->
+            audioTracks().filter { it.id != -1 }.let { tracks -> tracks.firstOrNull { it.name == name } ?: tracks.firstOrNull { it.name.equals(name, true) } }
+                ?.let { setAudio(it.id); audioDone = true }
+        }
+        choicePrefs.getString("subs|$showKey", null)?.let { v ->
+            when {
+                v == "track:off" -> { setSpu(-1); subsDone = true }
+                v.startsWith("track:") -> spuTracks().firstOrNull { it.id != -1 && it.name == v.removePrefix("track:") }?.let { setSpu(it.id); subsDone = true }
+                v.startsWith("file:") -> subtitles.firstOrNull { it.lang == v.removePrefix("file:") }?.let { addSubtitle(it); subsDone = true }
+            }
+        }
+        return audioDone to subsDone
+    }
+
     fun addSubtitle(s: SubtitleFile) {
         selectedSubtitle = s.url
         showSubtitle(s.url, s.headers)
@@ -865,6 +1032,8 @@ class PlayerController(
      * made for) except Live TV, torrents and files, which VLC plays best.
      */
     private fun engineFor(link: ExtractorLink, source: String): EngineKind {
+        // Protected video and separate audio play only with ExoPlayer (as in the official app).
+        if (link is com.lagradost.cloudstream3.utils.DrmExtractorLink || link.audioTracks.isNotEmpty()) return EngineKind.EXO
         forcedEngine?.let { return it }
         pinnedEngine?.let { return it }
         val kind = runCatching { EngineKind.valueOf(Settings.engineFor(sourceKind(link, source).key)) }.getOrDefault(EngineKind.EXO)

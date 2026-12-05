@@ -46,11 +46,15 @@ object App {
     fun init(context: Context) {
         this.context = context
         CrashReport.install()
+        CrashReport.guardMainThread()
+        CrashReport.watchOpenFiles()
         Network.init()
         // NewPipe Extractor, as the official app sets it up (YouTube extensions call it directly).
         runCatching { org.schabi.newpipe.extractor.NewPipe.init(com.lagradost.cloudstream3.DownloaderTestImpl.getInstance()) }
         io.github.sherazi5110.cloudstream.ui.ThemeState.load()
+        I18n.load()
         Images.install()
+        Memory.install()
         // The Browse tab was removed: its history, saved sites, logos and ad-block lists go too (once).
         scope.launch(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
@@ -105,5 +109,5 @@ object App {
     }
 
     /** Shows a short message from anywhere, like extensions do. */
-    fun toast(message: String) { GlitchReport.step("Message: $message"); CommonActivity.showToast(message) }
+    fun toast(message: String) { GlitchReport.step("Message: $message"); CommonActivity.showToast(I18n.tr(message)) }
 }

@@ -25,7 +25,6 @@ import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -77,7 +76,7 @@ fun AddFromPhoneScreen() {
                 Step("3", "Press Add below. Nothing is installed until you do.")
                 when {
                     noNetwork -> Text("This TV isn't connected to a home network (Wi-Fi or Ethernet), so a phone can't reach it.",
-                        style = MaterialTheme.typography.bodyMedium, color = Color(0xFFF87171))
+                        style = MaterialTheme.typography.bodyMedium, color = Palette.error)
                     !PhoneLink.running -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Text("Stopped after 10 minutes.", style = MaterialTheme.typography.bodyMedium)
                         PillButton("Start again", Icons.Filled.Refresh, Modifier.padding(start = 12.dp), compact = true) { noNetwork = !PhoneLink.start() }
@@ -118,7 +117,7 @@ fun AddFromPhoneScreen() {
                             PhoneLink.IGNORED -> "Ignored"
                             else -> null
                         }
-                        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (item.state == PhoneLink.FAILED) Color(0xFFF87171) else Palette.muted) }
+                        note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (item.state == PhoneLink.FAILED) Palette.error else Palette.muted) }
                     }
                     when (item.state) {
                         PhoneLink.WAITING, PhoneLink.FAILED -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -140,7 +139,7 @@ fun AddFromPhoneScreen() {
 @Composable
 private fun Step(n: String, text: String) {
     Row(verticalAlignment = Alignment.Top) {
-        Text(n, color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.background(Palette.accent, RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 2.dp))
+        Text(n, color = Palette.onAccent, fontWeight = FontWeight.Bold, modifier = Modifier.background(Palette.accent, RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 2.dp))
         Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 10.dp).width(560.dp))
     }
 }

@@ -29,8 +29,6 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.NetworkCheck
 import androidx.compose.ui.draw.alpha
 import androidx.compose.material.icons.filled.Star
@@ -39,7 +37,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -60,6 +57,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import coil3.request.allowHardware
+import androidx.compose.foundation.layout.fillMaxHeight
 import io.github.sherazi5110.cloudstream.App
 import io.github.sherazi5110.cloudstream.ChannelLogos
 import io.github.sherazi5110.cloudstream.Engine
@@ -75,7 +74,7 @@ import java.util.Date
 
 object LivePlayback {
     /** Opens a channel in the player; [list] lets CH+ / CH− move through the channels shown. */
-    fun play(scope: CoroutineScope, c: LiveTv.Channel, list: List<LiveTv.Channel>, replace: Boolean = false) {
+    fun play(scope: CoroutineScope, c: LiveTv.Channel, list: List<LiveTv.Channel>, replace: Boolean = false, chooseSource: Boolean = false) {
         LiveTv.watched(c)
         // A YouTube, Twitch or Dailymotion channel: plays in that service's own embed player, inside the app.
         if (LiveTv.webEmbed(c) != null) {
@@ -100,7 +99,7 @@ object LivePlayback {
                     api to (Engine.load(api, c.url) ?: error("The add-on returned nothing for ${c.name}"))
                 } else LiveApi to LiveApi.load(LiveApi.data(c))!!
                 val playable = Engine.playables(r).firstOrNull() ?: error("Nothing to play")
-                val screen = Screen.Player(api, r, playable, channels = list, channel = c)
+                val screen = Screen.Player(api, r, playable, chooseSource = chooseSource, channels = list, channel = c)
                 if (replace) Nav.replace(screen) else Nav.open(screen)
             }.onFailure { App.toast("Couldn't play ${c.name}: ${it.message ?: it}") }
         }
@@ -117,19 +116,65 @@ object LivePlayback {
 /** The channel's logo (playlist, else iptv-org), over its initials so a missing logo still looks right. */
 @Composable
 fun ChannelLogo(c: LiveTv.Channel, size: androidx.compose.ui.unit.Dp) {
-    val logo by produceState(c.logo, c.key) { value = runCatching { ChannelLogos.candidates(c).firstOrNull() }.getOrNull() ?: c.logo }
+    val logo = rememberLogo(c)
     val hue = (c.name.hashCode() and 0xffffff).let { Color(0xFF000000 or it.toLong()).copy(alpha = 1f) }
     Box(Modifier.size(size).background(hue.copy(red = hue.red * 0.6f, green = hue.green * 0.6f, blue = hue.blue * 0.6f), RoundedCornerShape(size * 0.2f)),
         contentAlignment = Alignment.Center) {
         Text(c.name.filter { it.isLetterOrDigit() }.take(3).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.28f).sp)
-        if (logo != null) AsyncImage(logo, c.name, contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize().background(Color(0xFF1B1B22), RoundedCornerShape(size * 0.2f)).padding(size * 0.12f))
+        if (logo != null) LogoImage(logo, c.name, Modifier.fillMaxSize(), RoundedCornerShape(size * 0.2f), size * 0.12f)
+    }
+}
+
+@Composable
+private fun rememberLogo(c: LiveTv.Channel): String? =
+    produceState(c.logo, c.key) { value = runCatching { ChannelLogos.candidates(c).firstOrNull() }.getOrNull() ?: c.logo }.value
+
+/**
+ * A logo on a background that shows it: light behind a dark logo (Bloomberg's black letters vanished on the dark
+ * tile), dark behind a white one. Decided from the picture's own pixels, once per logo.
+ */
+@Composable
+private fun LogoImage(url: String, name: String, modifier: Modifier, shape: androidx.compose.ui.graphics.Shape, pad: androidx.compose.ui.unit.Dp) {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    var dark by remember(url) { mutableStateOf(LogoTone.known[url]) }
+    val request = remember(url) { coil3.request.ImageRequest.Builder(ctx).data(url).allowHardware(false).build() }
+    val bg = when (dark) { true -> Color(0xFFEDEDF2); false -> Color(0xFF1B1B22); null -> Color.Transparent }
+    AsyncImage(request, name, contentScale = ContentScale.Fit,
+        onSuccess = { st -> if (dark == null) dark = LogoTone.isDark(url, st.result.image) },
+        modifier = modifier.background(bg, shape).padding(pad))
+}
+
+/** Whether a logo is mostly dark (needs a light background); remembered per address. */
+internal object LogoTone {
+    val known = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    fun isDark(url: String, image: coil3.Image): Boolean = known.getOrPut(url) {
+        runCatching {
+            val bmp = (image as? coil3.BitmapImage)?.bitmap ?: return@runCatching false
+            val small = android.graphics.Bitmap.createScaledBitmap(bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false), 24, 24, true)
+            val px = IntArray(24 * 24).also { small.getPixels(it, 0, 24, 0, 0, 24, 24) }
+            darkPixels(px)
+        }.getOrDefault(false)
+    }
+
+    /** Mostly dark over its visible pixels (a transparent background doesn't count); an opaque picture keeps the dark tile. */
+    fun darkPixels(argb: IntArray): Boolean {
+        var seen = 0; var light = 0.0; var opaqueAll = true
+        for (p in argb) {
+            val a = (p ushr 24) and 0xff
+            if (a < 200) { opaqueAll = false; if (a < 60) continue }
+            val l = (0.2126 * ((p shr 16) and 0xff) + 0.7152 * ((p shr 8) and 0xff) + 0.0722 * (p and 0xff)) / 255
+            light += l; seen++
+        }
+        // A full picture (a photo or a logo on its own background) already shows; only see-through logos need help.
+        if (opaqueAll || seen == 0) return false
+        return light / seen < 0.42
     }
 }
 
 @Composable
 private fun LiveBadge(modifier: Modifier = Modifier, label: String = "LIVE") {
-    Row(modifier.background(Color(0xFFE11D48), RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.background(Palette.live, RoundedCornerShape(5.dp)).padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(6.dp).background(Color.White, RoundedCornerShape(3.dp)))
         Text(label, fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White, modifier = Modifier.padding(start = 4.dp))
     }
@@ -149,15 +194,21 @@ fun LiveTvScreen() {
     val scope = rememberCoroutineScope()
     var version by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) { val off = LiveTv.onChange { version++ }; onDispose { off() } }
-    var channels by remember { mutableStateOf<List<LiveTv.Channel>?>(null) }
+    // Back from a channel: the list loaded before shows at once (it used to load again, with a spinner).
+    var channels by remember { mutableStateOf(shownChannels?.takeIf { it.first == io.github.sherazi5110.cloudstream.Settings.liveSource }?.second) }
     var guideVersion by remember { mutableIntStateOf(0) }
     var force by remember { mutableStateOf(false) }
     // One source or all of them, as on Windows/Linux ("All sources ▾").
-    var sourceId by remember { mutableStateOf<String?>(null) }
+    // Kept in the settings: coming back from a channel (or the app) is on the same source, not "All sources" again.
+    var sourceId by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.liveSource) }
+    LaunchedEffect(sourceId) { io.github.sherazi5110.cloudstream.Settings.liveSource = sourceId }
     var pickingSource by remember { mutableStateOf(false) }
     LaunchedEffect(version, force, sourceId) {
         if (sourceId != null && LiveTv.sources().none { it.id == sourceId && it.enabled }) sourceId = null
-        channels = LiveTv.channels(sourceId, force = force)
+        val loaded = LiveTv.channels(sourceId, force = force)
+        // The same channels again: keep the list (and with it the guide's order) as it is.
+        if (channels?.map { it.key } != loaded.map { it.key } || force) channels = loaded
+        shownChannels = sourceId to (channels ?: loaded)
         force = false
         runCatching { LiveTv.loadGuides() }
         guideVersion++
@@ -177,7 +228,7 @@ fun LiveTvScreen() {
         all.isEmpty() && !App.online() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             OfflineState { force = true; version++ }
         }
-        else -> LiveContent(all, now, guideVersion, scope, LiveTv.sources().firstOrNull { it.id == sourceId }?.name ?: "All sources",
+        else -> LiveContent(remember(all, version) { LiveTv.hidden().let { h -> if (h.isEmpty()) all else all.filter { it.key !in h } } }, now, guideVersion, scope, LiveTv.sources().firstOrNull { it.id == sourceId }?.name ?: "All sources",
             onSources = { pickingSource = true }) { force = true; version++ }
     }
     if (pickingSource) SimpleDialog("Live TV sources", { pickingSource = false }) {
@@ -192,6 +243,8 @@ fun LiveTvScreen() {
         }
         row("All sources", null, sourceId == null) { sourceId = null }
         LiveTv.sources().filter { it.enabled }.forEach { s -> row(s.name, s.kind.label, s.id == sourceId) { sourceId = s.id } }
+        val hiddenCount = remember(version) { LiveTv.hidden().size }
+        if (hiddenCount > 0) row("Show $hiddenCount hidden channel${if (hiddenCount == 1) "" else "s"} again", null, false) { LiveTv.unhideAll() }
         row("Refresh channels and guide", null, false) { force = true; version++ }
         row("Live TV sources…", null, false) { ProfileUi.guarded { if (isWideNow) Nav.select(Tab.MORE) else Nav.open(Screen.SettingsPage(Section.LIVETV.name)) } }
     }
@@ -199,17 +252,38 @@ fun LiveTvScreen() {
 
 private var isWideNow = false
 
+/** A search to open Live TV with (Sports: the match's TV channel). */
+object LiveTvSearch { var pending = "" }
+
+/** The channels last shown, for their source: Live TV opens on them at once when coming back. */
+private var shownChannels: Pair<String?, List<LiveTv.Channel>>? = null
+
 @Composable
 private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int, scope: CoroutineScope, sourceName: String, onSources: () -> Unit, onRefresh: () -> Unit) {
     val wide = isWide
     isWideNow = wide
     var favVersion by remember { mutableIntStateOf(0) }
     val favourites = remember(favVersion) { LiveTv.favourites() }
+    // Holding a channel down (or a long OK on the remote) opens its menu: favourites, hide.
+    var menuFor by remember { mutableStateOf<LiveTv.Channel?>(null) }
+    fun holdFavourite(c: LiveTv.Channel) { menuFor = c }
+    menuFor?.let { c ->
+        ChannelMenu(c, c.key in favourites, onClose = { menuFor = null },
+            onFavourite = {
+                val adding = c.key !in favourites
+                LiveTv.toggleFavourite(c); favVersion++
+                App.toast(if (adding) "★ ${c.name} added to favourites" else "${c.name} removed from favourites")
+            },
+            onHide = { LiveTv.hide(c); App.toast("${c.name} hidden: Sources ▾ shows hidden channels again") }) {
+            item("▶  Watch") { LivePlayback.play(scope, c, all) }
+        }
+    }
     val recentKeys = remember(favVersion) { LiveTv.recent() }
     // A channel in several groups ("Animation;Kids") is under each of them.
     val groups = remember(all) { all.flatMap { c -> c.groups.ifEmpty { listOf("Other") } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
     var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("All") }
-    var query by remember { mutableStateOf("") }
+    // Sports' "Watch on Live TV" opens here searching for the match's channel.
+    var query by remember { mutableStateOf(LiveTvSearch.pending.also { LiveTvSearch.pending = "" }) }
     // "Check channels": which answer (public lists always have dead links), and hiding the ones that don't.
     var healthVersion by remember { mutableIntStateOf(0) }
     var checking by remember { mutableStateOf<Pair<Int, Int>?>(null) }
@@ -266,8 +340,6 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
     var selected by remember { mutableStateOf<LiveTv.Channel?>(null) }
     val banner = selected ?: recent.firstOrNull() ?: shown.firstOrNull()
     val edge = if (wide) 40.dp else 16.dp
-    var guide by remember { mutableStateOf(false) }
-
     val toolbar: @Composable () -> Unit = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("$sourceName ▾", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier
@@ -279,7 +351,6 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                         unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
                     modifier = Modifier.weight(1f).widthIn(max = 420.dp))
                 Spacer(Modifier.weight(0.01f))
-                IconAction(if (guide) Icons.Filled.GridView else Icons.Filled.Schedule, if (guide) "Channels" else "TV guide") { guide = !guide }
                 IconAction(Icons.Filled.NetworkCheck, "Check channels") {
                     if (checkJob?.isActive == true) return@IconAction
                     // The channels showing (one country of a big list checks in minutes).
@@ -310,10 +381,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                 if (countries.size >= 2) item {
                     Box {
-                        Text("🌍 " + (country?.let { LiveTv.countryName(it) } ?: "All countries") + " ▾", style = MaterialTheme.typography.labelMedium, modifier = Modifier
-                            .card(RoundedCornerShape(50)) { countryMenu = true }
-                            .background(if (country != null) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                            .padding(horizontal = 14.dp, vertical = 8.dp))
+                        Chip("🌍 " + (country?.let { LiveTv.countryName(it) } ?: "All countries") + " ▾", country != null, compact = true) { countryMenu = true }
                         androidx.compose.material3.DropdownMenu(countryMenu, { countryMenu = false }, Modifier.heightIn(max = 420.dp)) {
                             androidx.compose.material3.DropdownMenuItem(text = { Text("All countries (${all.size})") }, onClick = { pickCountry(null); countryMenu = false })
                             countries.forEach { (code, n) ->
@@ -325,44 +393,26 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                     }
                 }
                 if (lockedCount > 0) item {
-                    Text(if (hideLocked) "✓ Hiding $lockedCount region-locked" else "Show $lockedCount region-locked", style = MaterialTheme.typography.labelMedium, modifier = Modifier
-                        .card(RoundedCornerShape(50)) { hideLocked = !hideLocked; LiveTv.hideRegionLocked = hideLocked }
-                        .background(if (hideLocked) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 8.dp))
+                    Chip(if (hideLocked) "✓ Hiding $lockedCount region-locked" else "Show $lockedCount region-locked", hideLocked, compact = true) {
+                        hideLocked = !hideLocked; LiveTv.hideRegionLocked = hideLocked
+                    }
                 }
                 if (notWorking > 0 || hideDead) item {
-                    Text(if (hideDead) "✓ Hiding $notWorking not working" else "Hide $notWorking not working", style = MaterialTheme.typography.labelMedium, modifier = Modifier
-                        .card(RoundedCornerShape(50)) { hideDead = !hideDead; LiveTv.hideNotWorking = hideDead }
-                        .background(if (hideDead) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 8.dp))
+                    Chip(if (hideDead) "✓ Hiding $notWorking not working" else "Hide $notWorking not working", hideDead, compact = true) {
+                        hideDead = !hideDead; LiveTv.hideNotWorking = hideDead
+                    }
                 }
                 val chips = listOf("All", "★ Favourites") + groups
                 items(chips) { g ->
                     val on = g == filter
                     val count = when (g) { "All" -> all.size; "★ Favourites" -> favourites.size; else -> null }
-                    Text(listOfNotNull(g, count?.toString()).joinToString(" "), style = MaterialTheme.typography.labelMedium, modifier = Modifier
-                        .card(RoundedCornerShape(50)) { filter = g }
-                        .background(if (on) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 8.dp))
+                    Chip(listOfNotNull(g, count?.toString()).joinToString(" "), on, compact = true) { filter = g }
                 }
             }
     } }
 
-    if (guide) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().padding(start = edge, end = edge, top = 12.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            toolbar()
-            chipRow()
-            val sorted = remember(shown, favourites) { shown.sortedByDescending { it.key in favourites } }
-            when {
-                !LiveTv.hasGuide() -> EmptyState("No TV guide yet",
-                    "None of your sources has a guide (XMLTV) loaded. Xtream logins include one; for an M3U playlist add its guide address in Settings → Live TV.",
-                    Modifier.fillMaxWidth(), button = "Refresh guide") { onRefresh() }
-                sorted.isEmpty() -> EmptyState("No channels", if (query.isNotBlank()) "Nothing matches \"$query\"." else "This list is empty.", Modifier.fillMaxWidth())
-                else -> GuideGrid(sorted, now, guideVersion, wide, onPlay = { LivePlayback.play(scope, it, sorted) }, modifier = Modifier.weight(1f))
-            }
-        }
-        return
-    }
+    // On now, Starting soon and Tonight: programmes from the guide on the channels showing.
+    val listings = remember(shown, now, guideVersion) { LiveListings.of(shown, now) }
 
     LazyVerticalGrid(
         if (wide) GridCells.Adaptive(220.dp) else GridCells.Adaptive(160.dp),
@@ -377,15 +427,27 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
         }
         item(span = { GridItemSpan(maxLineSpan) }) { toolbar() }
         item(span = { GridItemSpan(maxLineSpan) }) { chipRow() }
+        if (filter == "All" && query.isBlank()) listings.forEach { (title, items) ->
+            item(span = { GridItemSpan(maxLineSpan) }) {
+                Column {
+                    SectionTitle(title, Modifier.padding(top = 8.dp))
+                    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(vertical = 8.dp)) {
+                        uniqueItems(items, key = { "$title|${it.first.key}|${it.second.start}" }) { (c, p) ->
+                            ProgrammeCard(c, p, now, Modifier.width(if (wide) 260.dp else 200.dp)) { LivePlayback.play(scope, c, shown) }
+                        }
+                    }
+                }
+            }
+        }
         if (recent.isNotEmpty() && filter == "All" && query.isBlank()) {
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle("Recently watched", Modifier.padding(top = 8.dp)) }
             uniqueItems(recent.take(if (wide) 5 else 4), key = { "recent|" + it.key }) { c ->
-                ChannelCard(c, now, guideVersion + healthVersion, onFocus = { selected = c }) { LivePlayback.play(scope, c, all) }
+                ChannelCard(c, now, guideVersion + healthVersion, onFocus = { selected = c }, onLongClick = { holdFavourite(c) }) { LivePlayback.play(scope, c, all) }
             }
             item(span = { GridItemSpan(maxLineSpan) }) { SectionTitle(if (filter == "All") "All channels" else filter, Modifier.padding(top = 8.dp)) }
         }
         uniqueItems(shown, key = { it.key }) { c ->
-            ChannelCard(c, now, guideVersion + healthVersion, onFocus = { selected = c }) { LivePlayback.play(scope, c, shown) }
+            ChannelCard(c, now, guideVersion + healthVersion, onFocus = { selected = c }, onLongClick = { holdFavourite(c) }) { LivePlayback.play(scope, c, shown) }
         }
         if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             EmptyState("No channels", if (query.isNotBlank()) "Nothing matches \"$query\"." else "This list is empty.", Modifier.fillMaxWidth())
@@ -422,15 +484,15 @@ private fun LiveBanner(c: LiveTv.Channel, number: Int, now: Long, guideVersion: 
 }
 
 @Composable
-private fun ChannelCard(c: LiveTv.Channel, now: Long, guideVersion: Int, onFocus: () -> Unit, onClick: () -> Unit) {
+private fun ChannelCard(c: LiveTv.Channel, now: Long, guideVersion: Int, onFocus: () -> Unit, onLongClick: () -> Unit, onClick: () -> Unit) {
     val cur = remember(c, now, guideVersion) { LiveTv.nowNext(c, now).first }
     val health = remember(c, guideVersion) { LiveTv.health(c) }
     val dead = health?.ok == false
-    Column(Modifier.fillMaxWidth().alpha(if (dead) 0.5f else 1f).card(RoundedCornerShape(12.dp), onFocus = onFocus, selectFirst = true, onClick = onClick)
+    Column(Modifier.fillMaxWidth().alpha(if (dead) 0.5f else 1f).card(RoundedCornerShape(12.dp), onFocus = onFocus, onLongClick = onLongClick, selectFirst = true, onClick = onClick)
         .background(Palette.surface, RoundedCornerShape(12.dp))) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 8f).background(Brush.linearGradient(listOf(Palette.surfaceHigh, Palette.accent.copy(alpha = 0.18f)))),
             contentAlignment = Alignment.Center) {
-            ChannelLogo(c, 58.dp)
+            CardLogo(c, Modifier.fillMaxWidth(0.62f).fillMaxHeight(0.62f))
             LiveBadge(Modifier.align(Alignment.TopStart).padding(8.dp), LiveTv.webPage(c)?.let { "LIVE · ${it.uppercase()}" } ?: "LIVE")
             if (c.regionLocked) RegionBadge(Modifier.align(Alignment.BottomStart).padding(8.dp))
         }
@@ -440,5 +502,78 @@ private fun ChannelCard(c: LiveTv.Channel, now: Long, guideVersion: Int, onFocus
                 style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (dead) Palette.muted else Color.Unspecified)
             if (cur != null) ProgressLine(progressOf(cur, now), Modifier.padding(top = 6.dp))
         }
+    }
+}
+
+/**
+ * A channel's menu (hold it down, or the remote's Menu key): favourites, hide, and [more] entries. A long OK opens it,
+ * so letting go of that OK doesn't pick the first entry (freshOkOnly).
+ */
+@Composable
+fun ChannelMenu(c: LiveTv.Channel, favourite: Boolean, onClose: () -> Unit, onFavourite: () -> Unit, onHide: () -> Unit,
+                more: @Composable ChannelMenuScope.() -> Unit = {}) {
+    SimpleDialog(c.name, onClose) {
+        Column(Modifier.freshOkOnly()) {
+            val scope = ChannelMenuScope(onClose)
+            scope.item(if (favourite) "★  Remove from favourites" else "☆  Add to favourites", onFavourite)
+            scope.item("⊘  Hide channel", onHide)
+            scope.more()
+        }
+    }
+}
+
+class ChannelMenuScope(private val close: () -> Unit) {
+    @Composable
+    fun item(label: String, action: () -> Unit) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+            .card(RoundedCornerShape(10.dp)) { close(); action() }.background(Palette.surfaceHigh, RoundedCornerShape(10.dp))
+            .padding(horizontal = 14.dp, vertical = 11.dp))
+    }
+}
+
+/** A card's logo: as large as the card allows, else the channel's initials. */
+@Composable
+private fun CardLogo(c: LiveTv.Channel, modifier: Modifier) {
+    val logo = rememberLogo(c)
+    if (logo != null) LogoImage(logo, c.name, modifier, RoundedCornerShape(10.dp), 8.dp)
+    else Text(c.name.filter { it.isLetterOrDigit() }.take(4).uppercase(), color = Color.White, fontWeight = FontWeight.Black, fontSize = 26.sp)
+}
+
+/** The guide's rows: what's on now, what starts in the next hour, and this evening (19:00 to midnight). */
+internal object LiveListings {
+    fun of(channels: List<LiveTv.Channel>, now: Long, max: Int = 20): List<Pair<String, List<Pair<LiveTv.Channel, LiveTv.Programme>>>> {
+        if (!LiveTv.hasGuide()) return emptyList()
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = now }
+        val evening = (cal.clone() as java.util.Calendar).apply { set(java.util.Calendar.HOUR_OF_DAY, 19); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0) }.timeInMillis
+        val midnight = (cal.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, 1); set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0); set(java.util.Calendar.SECOND, 0) }.timeInMillis
+        val onNow = mutableListOf<Pair<LiveTv.Channel, LiveTv.Programme>>()
+        val soon = mutableListOf<Pair<LiveTv.Channel, LiveTv.Programme>>()
+        val tonight = mutableListOf<Pair<LiveTv.Channel, LiveTv.Programme>>()
+        for (c in channels) {
+            if (onNow.size >= max && soon.size >= max && tonight.size >= max) break
+            val progs = LiveTv.programmes(c, now, midnight)
+            progs.firstOrNull { now in it.start until it.stop }?.let { if (onNow.size < max) onNow += c to it }
+            progs.firstOrNull { it.start > now && it.start <= now + 3600_000L }?.let { if (soon.size < max) soon += c to it }
+            progs.firstOrNull { it.start >= maxOf(evening, now + 3600_000L) && it.start < midnight }?.let { if (tonight.size < max) tonight += c to it }
+        }
+        return listOf("On now" to onNow, "Starting soon" to soon.sortedBy { it.second.start }, "Tonight" to tonight.sortedBy { it.second.start })
+            .filter { it.second.isNotEmpty() }
+    }
+}
+
+/** One programme in the On now / Starting soon / Tonight rows: its title, the channel and the time. */
+@Composable
+private fun ProgrammeCard(c: LiveTv.Channel, p: LiveTv.Programme, now: Long, modifier: Modifier, onClick: () -> Unit) {
+    val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+    val live = now in p.start until p.stop
+    Column(modifier.card(RoundedCornerShape(12.dp), selectFirst = true, onClick = onClick).background(Palette.surface, RoundedCornerShape(12.dp)).padding(12.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChannelLogo(c, 30.dp)
+            Text(c.name, style = MaterialTheme.typography.labelMedium, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        Text(p.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        Text(if (live) "Now · ${((p.stop - now) / 60_000).coerceAtLeast(1)} min left" else time.format(Date(p.start)) + " – " + time.format(Date(p.stop)),
+            style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+        if (live) ProgressLine(progressOf(p, now), Modifier.padding(top = 6.dp))
     }
 }

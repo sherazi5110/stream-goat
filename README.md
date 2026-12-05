@@ -10,7 +10,7 @@ Created by <b>Syed Ali Hamza</b></p>
 
 ![Stream Goat: Home](docs/screenshots/home.jpg)
 
-> **12.0 is in testing.** Everything below marked 12.0 is in the [test pre-release](https://github.com/sherazi5110/stream-goat/releases/tag/test-build) now and comes to the main download when 12.0.0 is released. The Mac and Linux apps are built and checked automatically but haven't been tested by hand yet, so please report anything odd.
+> **12.0 is out.** Everything below marked 12.0 is in the [latest release](https://github.com/sherazi5110/stream-goat/releases/latest). The Mac and Linux apps are built and checked automatically but haven't been tested by hand yet, so please report anything odd.
 
 > **Disclaimer.** Stream Goat is only a media player and organiser. It does not host, provide, link to or endorse any movies, shows, channels or other content, and it ships with no content sources. You add your own extensions, add-ons and playlists and are responsible for having the rights to whatever you play. Titles, posters and logos belong to their owners and appear in the screenshots only to show how the app looks.
 
@@ -135,7 +135,7 @@ Stream Goat again. Only download Stream Goat from this GitHub page or [the websi
 | File | For |
 |---|---|
 | `streamgoat-macos-arm64-<version>.dmg` | Macs with an M1 chip or newer. Open it and drag **Stream Goat** to Applications. |
-| `streamgoat-macos-intel-<version>.dmg` | Macs with an Intel chip (from 12.0; in the test pre-release now). |
+| `streamgoat-macos-intel-<version>.dmg` | Macs with an Intel chip (from 12.0). |
 
 The app isn't signed with an Apple certificate yet: the first time, macOS blocks it. Open **System Settings → Privacy &
 Security**, scroll down and click **Open Anyway** (once).

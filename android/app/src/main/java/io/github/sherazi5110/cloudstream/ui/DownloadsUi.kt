@@ -35,7 +35,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -167,7 +166,7 @@ object DownloadsUi {
     @Composable
     fun Badge(item: Downloads.Item?, modifier: Modifier = Modifier) {
         if (item == null) return
-        val bg = when (item.state) { State.DONE -> Palette.watched; State.FAILED -> Color(0xFFE5484D); else -> Palette.accent }
+        val bg = when (item.state) { State.DONE -> Palette.watched; State.FAILED -> Palette.error; else -> Palette.accent }
         Row(modifier.background(bg, RoundedCornerShape(50)).padding(horizontal = 7.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(icon(item), null, tint = Color.White, modifier = Modifier.size(14.dp))
             if (item.state == State.RUNNING && item.progress >= 0)
@@ -224,12 +223,12 @@ private fun DownloadLine(item: Downloads.Item) {
             background = Palette.surface, onLongClick = { menu = true },
             actions = { Icon(Icons.Filled.Delete, "Delete", tint = Palette.muted, modifier = Modifier.size(36.dp).card(CircleShape) { Downloads.delete(item.id) }.padding(8.dp)) }) {
             Box(Modifier.size(34.dp).background(if (item.state == State.DONE) Palette.accent else Palette.surfaceHigh, CircleShape), contentAlignment = Alignment.Center) {
-                Icon(if (item.state == State.DONE) Icons.Filled.PlayArrow else DownloadsUi.icon(item), null, tint = Color.White, modifier = Modifier.size(20.dp))
+                Icon(if (item.state == State.DONE) Icons.Filled.PlayArrow else DownloadsUi.icon(item), null, tint = if (item.state == State.DONE) Palette.onAccent else Palette.text, modifier = Modifier.size(20.dp))
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(DownloadsUi.status(item), style = MaterialTheme.typography.bodySmall, maxLines = 2,
-                    color = if (item.state == State.FAILED) Color(0xFFFF6B6B) else Palette.muted)
+                    color = if (item.state == State.FAILED) Palette.error else Palette.muted)
                 if (item.state != State.DONE && item.progress >= 0) ProgressLine(item.progress.toFloat(), Modifier.padding(top = 6.dp))
             }
         }
@@ -299,10 +298,7 @@ fun DownloadChooserDialog() {
                     contentPadding = PaddingValues(vertical = 10.dp)) {
                     items(chips) { tag ->
                         val on = tag in picked
-                        Text(tag, style = MaterialTheme.typography.labelLarge, modifier = Modifier
-                            .card(RoundedCornerShape(50)) { picked = if (on) picked - tag else picked + tag }
-                            .background(if (on) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                            .padding(horizontal = 14.dp, vertical = 8.dp))
+                        Chip(tag, on) { picked = if (on) picked - tag else picked + tag }
                     }
                 }
             }
@@ -336,7 +332,7 @@ private fun ChooserRow(pill: String, title: String, sub: String?, best: Boolean,
     Row(Modifier.fillMaxWidth().card(RoundedCornerShape(10.dp), onClick = onClick)
         .background(if (best) Palette.accent.copy(alpha = 0.16f) else Palette.surfaceHigh, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        Text(pill, style = MaterialTheme.typography.labelMedium, color = Color.White,
+        Text(pill, style = MaterialTheme.typography.labelMedium, color = Palette.onAccent,
             modifier = Modifier.background(Palette.accent, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
         Column(Modifier.padding(start = 12.dp).weight(1f)) {
             // The whole name, on as many lines as it takes: it says the language, the server and the size.

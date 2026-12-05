@@ -30,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -105,11 +104,40 @@ object SourceFilters {
  */
 @Composable
 fun SourcesPanel(c: PlayerController, onClose: () -> Unit) =
-    SourcesPanel(c.ranked(), c.current?.url, c.searching, onPick = { c.play(it) }, onClose = onClose)
+    SourcesPanel(c.ranked().filter { l -> c.onlyFrom == null || c.extensionOf(l) == c.onlyFrom }, c.current?.url, c.searching,
+        onPick = { c.play(it) }, onClose = onClose) { OtherExtensions(c) }
+
+/** Top of the source list: look for this title in every other extension, or one of them (fewer, so quicker). */
+@Composable
+private fun OtherExtensions(c: PlayerController) {
+    var menu by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PillButton("Search all extensions", Icons.Filled.Search, primary = false, compact = true) { c.searchOthers(c.otherExtensions()) }
+        Box {
+            PillButton("From one extension ▾", null, primary = false, compact = true) { menu = true }
+            androidx.compose.material3.DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                c.otherExtensions().forEach { api ->
+                    androidx.compose.material3.DropdownMenuItem(text = { Text(api.name) }, onClick = { menu = false; c.searchOthers(listOf(api)) })
+                }
+            }
+        }
+        c.otherSearch?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.accent, maxLines = 1, modifier = Modifier.weight(1f, fill = false)) }
+    }
+    // Once other extensions added sources: one chip per extension, to see only its sources.
+    val names = (listOf(c.api.name) + c.links.map { c.extensionOf(it) }).distinct().filter { n -> c.links.any { c.extensionOf(it) == n } }
+    if (names.size > 1) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(top = 8.dp)) {
+        item { Chip("All", c.onlyFrom == null, compact = true) { c.onlyFrom = null; c.filterChosen = true } }
+        items(names) { n ->
+            val count = c.links.count { c.extensionOf(it) == n }
+            Chip("$n · $count", c.onlyFrom == n, compact = true) { c.onlyFrom = if (c.onlyFrom == n) null else n; c.filterChosen = true }
+        }
+    }
+}
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boolean, onPick: (ExtractorLink) -> Unit, onClose: () -> Unit) {
+fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boolean, onPick: (ExtractorLink) -> Unit, onClose: () -> Unit,
+                 header: @Composable () -> Unit = {}) {
     var query by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(emptySet<String>()) }
     data class Row(val link: ExtractorLink, val tags: List<String>, val text: String)
@@ -155,6 +183,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.focusRequester(close)) { IconAction(Icons.Filled.Close, "Close") { onClose() } }
             }
+            header()
             val chipsFocus = remember { FocusRequester() }
             val searchFocus = remember { FocusRequester() }
             OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search: hindi, english, 1080p, a server's name…") },
@@ -168,10 +197,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
                 // Keyed by name: chips arriving with new sources don't change the one you're on.
                 items(chips, key = { it }) { tag ->
                     val on = tag in picked
-                    Text(tag, style = MaterialTheme.typography.labelLarge, modifier = Modifier
-                        .card(RoundedCornerShape(50)) { picked = if (on) picked - tag else picked + tag }
-                        .background(if (on) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 8.dp))
+                    Chip(tag, on) { picked = if (on) picked - tag else picked + tag }
                 }
             }
             if (shown.isEmpty()) Text(
@@ -199,7 +225,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
                             androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 (r.tags + extra).forEach { t ->
-                                    Text(t, style = MaterialTheme.typography.labelSmall, color = if (t in picked) Color.White else Palette.muted, modifier = Modifier
+                                    Text(t, style = MaterialTheme.typography.labelSmall, color = if (t in picked) Palette.onAccent else Palette.muted, modifier = Modifier
                                         .background(if (t in picked) Palette.accent else Palette.surface, RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 3.dp))
                                 }
                             }

@@ -23,15 +23,35 @@ object BackupMerge {
      * sign-ins (Google Drive, WeTrakr), caches, torrents, crash reports. Never synced, never overwritten.
      */
     val deviceOnly = Regex(
-        "^(app_settings|linux_settings|cloud_backup|crash|torrents|measured_quality|metadata)$" +
+        "^(app_settings|linux_settings|cloud_backup|crash|torrents|measured_quality)$" +
             "|^(profile_settings|wetrakr)(@.*)?$|^(WebView|androidx|com\\.google)|cache",
         RegexOption.IGNORE_CASE,
     )
 
-    /** The stores of a backup file that are synced (content, not this device's own). */
+    /**
+     * Settings in a device's own stores that are still shared: your API keys and lists (MDBList) and each profile's
+     * look (theme colours and mode, not the wallpaper file or blur, which suit one device). Metadata (TMDB key and
+     * what it's used for) is a synced store of its own.
+     */
+    private val shared: List<Pair<Regex, Regex>> = listOf(
+        Regex("^(app_settings|linux_settings)$") to Regex("^(mdblist_key|mdblist_links)$"),
+        Regex("^profile_settings(@.*)?$") to Regex("^theme_(?!wallpaper|blur)"),
+    )
+
+    /** The keys of device store [name] that are synced, or null when none are. */
+    fun sharedKeys(name: String): Regex? = shared.firstOrNull { it.first.containsMatchIn(name) }?.second
+
+    /** The stores of a backup file that are synced (content, not this device's own: of those only the shared keys). */
     fun content(stores: JSONObject): JSONObject {
         val out = JSONObject()
-        for (name in stores.keys()) if (!deviceOnly.containsMatchIn(name)) out.put(name, stores.get(name))
+        for (name in stores.keys()) {
+            if (!deviceOnly.containsMatchIn(name)) { out.put(name, stores.get(name)); continue }
+            val keys = sharedKeys(name) ?: continue
+            val all = stores.optJSONObject(name) ?: continue
+            val part = JSONObject()
+            for (k in all.keys()) if (keys.containsMatchIn(k)) part.put(k, all.get(k))
+            if (part.length() > 0) out.put(name, part)
+        }
         return out
     }
 
@@ -166,8 +186,13 @@ object BackupMerge {
         if (items.isEmpty() || items.any { it !is JSONObject }) null
         else timeKeys.firstOrNull { k -> items.all { (it as JSONObject).opt(k) is Number } }
 
-    /** An entry whose fields are all plain values (one progress, one bookmark): taken whole, never mixed. */
-    private fun isRecord(o: JSONObject) = o.keys().asSequence().all { val v = o.opt(it); v !is JSONObject && v !is JSONArray }
+    /**
+     * One entry (a progress, a bookmark) with a time stamp: taken whole from the side that changed it last. A map
+     * without one (title → progress, title → watched) is merged entry by entry: it used to be taken whole too, so
+     * one device's progress replaced the other's (a film watched on the tablet lost its place after the TV synced).
+     */
+    private fun isRecord(o: JSONObject) = o.keys().asSequence().all { val v = o.opt(it); v !is JSONObject && v !is JSONArray } &&
+        timeKeys.any { o.opt(it) is Number }
 
     private fun newer(l: JSONObject, r: JSONObject): JSONObject {
         val k = timeKeys.firstOrNull { l.opt(it) is Number && r.opt(it) is Number } ?: return l

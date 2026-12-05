@@ -33,7 +33,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -361,14 +360,14 @@ fun ProviderTestsScreen() {
                 Row(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(10.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     when (r.state) {
                         2 -> Icon(Icons.Filled.CheckCircle, null, tint = Palette.watched)
-                        3 -> Icon(Icons.Filled.Error, null, tint = Color(0xFFFF6B6B))
+                        3 -> Icon(Icons.Filled.Error, null, tint = Palette.error)
                         1 -> Spinner(Modifier.size(24.dp))
                         else -> Box(Modifier.size(24.dp))
                     }
                     Column(Modifier.weight(1f).padding(start = 12.dp)) {
                         Text(r.api.name + "  ·  " + languageName((r.api.lang as String?) ?: "?"), style = MaterialTheme.typography.titleSmall)
                         Text(r.detail + if (t < 0) "" else "", style = MaterialTheme.typography.bodySmall, maxLines = 3, overflow = TextOverflow.Ellipsis,
-                            color = if (r.state == 3) Color(0xFFFF6B6B) else Palette.muted)
+                            color = if (r.state == 3) Palette.error else Palette.muted)
                     }
                 }
             }

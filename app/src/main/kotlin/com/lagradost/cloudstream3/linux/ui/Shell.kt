@@ -16,44 +16,96 @@ import kotlinx.coroutines.launch
  * Live TV's source and search), then search and the profile. Transparent over a banner,
  * solid once something scrolls beneath it.
  */
-class TopBar(private val window: AppWindow) : StackPane() {
-    private val actions = HBox(10.0).apply { alignment = Pos.CENTER_LEFT }
-    private val search = button("Search", Icons.SEARCH, "topbar-search") { window.searchFrom(tab) }
-    private val profile = HBox(9.0).apply { styleClass += "topbar-profile"; alignment = Pos.CENTER }
+class TopBar(private val window: AppWindow) : VBox() {
+    private val actions = HBox(10.0).apply { alignment = Pos.CENTER_LEFT; isPickOnBounds = false }
+    private val tabs = HBox(2.0).apply { styleClass += "nav-tabs"; alignment = Pos.CENTER }
+    private val round = HBox(10.0).apply { alignment = Pos.CENTER }
+    private val clock = label("", "nav-clock")
     private var page: Node? = null
     private var tab = Tab.HOME
+    private val actionRow = hbox(10.0, actions).pad(0.0, 40.0, 0.0, 40.0)
 
     init {
-        styleClass += "topbar"
-        minHeight = HEIGHT; maxHeight = HEIGHT
-        val row = hbox(14.0, actions, spacer(), search, profile).pad(0.0, 28.0, 0.0, 32.0)
-        children += row
+        // As on Android: one floating pill (Home button, "Stream Goat", the tabs), then the date and time and round
+        // buttons on the right. The page's own controls (Home's extension picker, Live TV's sources and search) sit
+        // on a row of their own under it, so they never squeeze the tabs.
+        // The app's logo (it also goes Home), not a second Home button next to the Home tab.
+        val home = StackPane(Logo(40.0)).apply { styleClass += "nav-logo"; onClick { window.show(Tab.HOME) }; tooltip("Home") }
+        val word = hbox(4.0, label("Stream", "nav-word"), label("Goat", "nav-word-accent")).pad(0.0, 10.0, 0.0, 12.0)
+        val pill = hbox(0.0, home, word, tabs).apply {
+            styleClass += "nav-pill"; alignment = Pos.CENTER_LEFT; maxWidth = Region.USE_PREF_SIZE; maxHeight = Region.USE_PREF_SIZE; minWidth = Region.USE_PREF_SIZE
+        }
+        clock.minWidth = 0.0
+        round.minWidth = Region.USE_PREF_SIZE
+        val row = hbox(14.0, pill, spacer(), clock, round).pad(0.0, 28.0, 0.0, 28.0).apply {
+            alignment = Pos.CENTER_LEFT; minHeight = BAR; maxHeight = BAR; prefHeight = BAR
+        }
+        actionRow.apply { alignment = Pos.CENTER_LEFT; minHeight = ROW; maxHeight = ROW; prefHeight = ROW; isPickOnBounds = false; isVisible = false; styleClass += "topbar-actions" }
+        row.styleClass += "topbar-row"
+        children += listOf(row, actionRow)
+        minHeight = HEIGHT; prefHeight = HEIGHT; maxHeight = HEIGHT
         isPickOnBounds = false
         row.isPickOnBounds = false
         render()
+        val ticker = javafx.animation.Timeline(javafx.animation.KeyFrame(javafx.util.Duration.seconds(20.0), { tickClock() }))
+        ticker.cycleCount = javafx.animation.Animation.INDEFINITE
+        ticker.play()
+        tickClock()
+    }
+
+    private fun tickClock() {
+        val now = java.util.Date()
+        clock.text = java.text.SimpleDateFormat("EEEE, MMMM d  ·  HH:mm", java.util.Locale.getDefault()).format(now)
     }
 
     fun render() {
+        val kids = Profiles.isKids
+        tabs.children.setAll(listOf(Tab.HOME, Tab.LIVE, Tab.LIBRARY).filter { (!kids || it.forKids) && (it != Tab.LIVE || com.lagradost.cloudstream3.linux.LiveTv.availableToProfile) }.map { t ->
+            label(t.label, "nav-tab").apply {
+                if (t == tab) styleClass += "active"
+                onClick { window.show(t) }
+            }
+        })
+        fun roundButton(t: Tab, iconName: String, action: () -> Unit) = StackPane(icon(iconName, 20.0)).apply {
+            styleClass += "nav-round"
+            if (t == tab) styleClass += "active"
+            onClick { action() }
+            tooltip(t.label)
+        }
         val p = Profiles.current
-        profile.children.setAll(Avatars.node(p.avatar, 30.0, round = true), label(p.name, "topbar-name"), icon(Icons.EXPAND, 12.0))
-        profile.onClick { ProfileMenu.show(profile) }
+        val avatar = StackPane(Avatars.node(p.avatar, 44.0, round = true)).apply {
+            styleClass += "nav-avatar"; onClick { ProfileMenu.show(this) }; tooltip(p.name)
+        }
+        round.children.setAll(listOfNotNull(
+            roundButton(Tab.SEARCH, Icons.SEARCH) { window.searchFrom(tab) },
+            if (!kids) roundButton(Tab.EXTENSIONS, Icons.EXTENSION) { window.show(Tab.EXTENSIONS) } else null,
+            if (!kids) roundButton(Tab.SETTINGS, Icons.SETTINGS) { window.show(Tab.SETTINGS) } else null,
+            StackPane(icon(Icons.FULLSCREEN, 18.0)).apply { styleClass += "nav-round"; onClick { window.stage.isFullScreen = !window.stage.isFullScreen }; tooltip("Fullscreen (F11)") },
+            avatar,
+        ))
     }
 
     fun pageChanged(node: Node, tab: Tab) {
         page = node
         this.tab = tab
-        actions.children.setAll((node as? TopBarActions)?.topBarActions().orEmpty())
-        search.isVisible = tab != Tab.SEARCH && (node as? TopBarActions)?.hasOwnSearch != true
-        search.isManaged = search.isVisible
+        val list = (node as? TopBarActions)?.topBarActions().orEmpty()
+        actions.children.setAll(list)
+        actionRow.isVisible = list.isNotEmpty()
+        render()
     }
 
+    /** The bar (and the controls row when it shows) get a solid background over scrolled content. */
     fun setSolid(solid: Boolean) {
-        styleClass.remove("solid")
-        if (solid) styleClass += "solid"
+        for (n in children) { n.styleClass.remove("solid"); if (solid) n.styleClass += "solid" }
     }
 
     companion object {
-        const val HEIGHT = 68.0
+        /** The bar itself. */
+        const val BAR = 68.0
+        /** The row of page controls under it (Home, Live TV). */
+        const val ROW = 50.0
+        /** Room a page with its own controls leaves at the top (Home's and Live TV's banners start under both). */
+        const val HEIGHT = BAR + ROW
     }
 }
 

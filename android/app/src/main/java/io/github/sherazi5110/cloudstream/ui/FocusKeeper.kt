@@ -11,6 +11,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.composed
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
@@ -208,6 +211,38 @@ object FocusKeeper {
             return
         }
         nearest(from, pool(top, was))?.let { tryFocus(it) }
+    }
+
+    /**
+     * Settings on TV: ↑/↓ to the nearest item on the next line above or below inside [area] (the section's content),
+     * never further, keeping to the same side. The usual search skipped lines (a chip row next to a full-width
+     * switch). False when there's nothing there (then the usual search runs: the top bar, the list on the left).
+     */
+    fun moveLine(down: Boolean, area: Rect): Boolean {
+        val cur = current?.takeIf { it.alive && it.focused } ?: return false
+        val from = cur.bounds() ?: return false
+        if (!area.overlaps(from)) return false
+        val pool = items.filter { it !== cur && it.alive && !it.area.overlay && !it.area.nav }.mapNotNull { i -> i.bounds()?.let { i to it } }
+            .filter { (_, b) -> b.center.x >= area.left && b.center.x <= area.right }
+            .filter { (_, b) -> if (down) b.top >= from.bottom - 4f else b.bottom <= from.top + 4f }
+        if (pool.isEmpty()) return false
+        // The next line: the items whose edge is nearest; then the one nearest sideways.
+        val edge = if (down) pool.minOf { it.second.top } else pool.maxOf { it.second.bottom }
+        val line = pool.filter { (_, b) -> if (down) b.top <= edge + 12f else b.bottom >= edge - 12f }
+        val pick = line.minBy { (_, b) -> kotlin.math.abs(b.center.x - from.center.x).coerceAtMost(kotlin.math.abs(b.left - from.left)) }.first
+        return tryFocus(pick)
+    }
+
+    /**
+     * ↓ from the top bar: the nearest item on the page below it (the bar sits over the page, so the remote's own
+     * search sometimes found nothing to go to and the selection stayed in the bar). True when it moved.
+     */
+    fun enterPage(): Boolean {
+        val from = current?.bounds() ?: return false
+        val below = items.filter { !it.area.overlay && !it.area.nav && it.alive }.mapNotNull { i -> i.bounds()?.let { i to it } }
+            .filter { (_, b) -> b.top >= from.bottom - 4 && b.height > 0 && b.width > 0 }
+        val pick = below.minByOrNull { (_, b) -> val dx = b.center.x - from.center.x; val dy = (b.top - from.bottom) * 3f; dx * dx + dy * dy }?.first ?: return false
+        return tryFocus(pick)
     }
 
     /** Where the selection may go: inside the open panel; else the page (and the bars only if it was in a bar). */
@@ -413,11 +448,32 @@ private data class DetachWatchElement(val item: FocusKeeper.Item) : androidx.com
  * Returns the modifier for the content.
  */
 @Composable
-fun backToHeader(header: FocusRequester): Modifier {
-    var inside by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    androidx.activity.compose.BackHandler(enabled = inside) {
-        runCatching { header.requestFocus() }
-        if (inside) Nav.back()   // the header couldn't take it: leave as before
+fun backToHeader(header: FocusRequester): Modifier = backToHeaderPair(header).first
+
+/**
+ * Back from the content goes to the header (Settings' section list, My list's tabs). The content counts as where you
+ * are from the moment it gets the selection until the header gets it, even if the selection is lost for a moment in
+ * between (a chip that redraws, a text box's keyboard closing): Back used to go Home then. Returns the modifiers for
+ * the content and for the header's area.
+ */
+@Composable
+fun backToHeaderPair(header: FocusRequester): Pair<Modifier, Modifier> {
+    var inContent by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = inContent) {
+        inContent = false
+        if (runCatching { header.requestFocus() }.isFailure) Nav.back()
     }
-    return Modifier.onFocusChanged { inside = it.hasFocus }
+    return Modifier.onFocusChanged { if (it.hasFocus) inContent = true } to Modifier.onFocusChanged { if (it.hasFocus) inContent = false }
+}
+
+/** Makes a text box or slider a place the remote's line moves (Settings) can land on. */
+fun Modifier.remoteStop(): Modifier = composed {
+    val requester = androidx.compose.runtime.remember { FocusRequester() }
+    val area = LocalFocusArea.current
+    val kept = androidx.compose.runtime.remember(area) { FocusKeeper.Item(requester, area) }
+    androidx.compose.runtime.DisposableEffect(kept) { FocusKeeper.register(kept); onDispose { FocusKeeper.unregister(kept) } }
+    this.watchDetach(kept)
+        .then(Modifier.onPlaced { FocusKeeper.placed(kept, it) })
+        .focusRequester(requester)
+        .onFocusChanged { FocusKeeper.focusChanged(kept, it.isFocused || it.hasFocus) }
 }

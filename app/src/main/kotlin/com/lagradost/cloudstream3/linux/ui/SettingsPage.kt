@@ -44,19 +44,23 @@ import java.io.File
 class SettingsPage : StackPane(), Refreshable {
     private data class Category(val id: String, val title: String, val icon: String, val build: () -> List<Node>)
 
+    // The same menu, in the same order and with the same names, as the Android app's (plus the desktop's keyboard
+    // shortcuts). Ids stay the old ones where other code opens a page by id ("storage" is General).
     private val categories = listOf(
+        Category("extensions", "Extensions", Icons.EXTENSION) { extensions().take(1) },
+        Category("providers", "Providers", Icons.NETWORK) { extensions().drop(1).take(1) },
+        Category("storage", "General", Icons.STORAGE) { storage().let { listOf(it[1], siteAddresses(), it[0], it[4]) } },
+        Category("updates", "Updates and backup", Icons.DOWNLOAD) { listOf(about()[2]) + storage().let { listOf(it[2], it[3]) } },
         Category("profiles", "Profiles", Icons.PEOPLE, ::profiles),
         Category("appearance", "Appearance", Icons.PALETTE, ::appearance),
-        Category("playback", "Playback", Icons.PLAY_CIRCLE, ::playback),
-        Category("livetv", "Live TV sources", Icons.TV, ::liveTv),
+        Category("playback", "Player", Icons.PLAY_CIRCLE, ::playback),
+        Category("livetv", "Live TV", Icons.TV, ::liveTv),
         Category("wetrakr", "WeTrakr sync", Icons.HISTORY, ::wetrakr),
         Category("metadata", "Metadata & integrations", Icons.SPARK, ::metadata),
-        Category("network", "Network & DNS", Icons.NETWORK, ::network),
-        Category("extensions", "Extensions", Icons.EXTENSION, ::extensions),
-        Category("developer", "Developer & logs", Icons.CODE, ::developer),
-        Category("storage", "Storage", Icons.STORAGE, ::storage),
+        Category("network", "Network", Icons.NETWORK, ::network),
+        Category("developer", "App logs", Icons.CODE, ::developer),
         Category("shortcuts", "Keyboard shortcuts", Icons.KEYBOARD, ::shortcuts),
-        Category("about", "About", Icons.INFO, ::about),
+        Category("about", "About", Icons.INFO) { about().take(2) },
     )
 
     /** Sub-pages opened from a category (not in the list on the left). */
@@ -73,7 +77,7 @@ class SettingsPage : StackPane(), Refreshable {
     init {
         nav.styleClass += "settings-nav"
         search.textProperty().addListener { _, _, q -> if (q.isBlank()) open(current) else showSearch(q) }
-        val left = VBox(14.0, label("Settings", "h2"), search, nav).apply { minWidth = 250.0; maxWidth = 250.0 }
+        val left = VBox(14.0, label("Settings", "h2"), search, nav).apply { minWidth = 290.0; maxWidth = 290.0 }
         val right = pageScroll(body.pad(6.0, 6.0, 40.0, 6.0))
         HBox.setHgrow(right, Priority.ALWAYS)
         children += HBox(26.0, left, right).pad(22.0, 32.0, 0.0, 22.0)
@@ -147,9 +151,9 @@ class SettingsPage : StackPane(), Refreshable {
 
     // ---------- building blocks ----------
 
-    private fun section(title: String, vararg rows: Node) = vbox(10.0,
-        label(title.uppercase(), "section-label"),
-        VBox(*rows).apply { styleClass += "card"; pad(4.0, 18.0) },
+    private fun section(title: String, vararg rows: Node) = vbox(6.0,
+        label(title, "settings-heading"),
+        VBox(*rows).apply { styleClass += "settings-rows" },
     )
 
     private fun row(title: String, description: String?, control: Node): Node {
@@ -272,6 +276,7 @@ class SettingsPage : StackPane(), Refreshable {
                     ThemeMode.AMOLED -> "#000000"
                     ThemeMode.MIDNIGHT -> "#0a0f1c"
                     ThemeMode.DARK -> "#0b0b10"
+                    ThemeMode.CINEMA -> "#0b1216"
                 }
                 val dot = Region().apply { style = "-fx-background-color: ${p.accent}; -fx-background-radius: 999;"; setMinSize(14.0, 14.0); setMaxSize(14.0, 14.0) }
                 val text = label(p.label, "bold").apply { style = "-fx-text-fill: ${if (p.mode == ThemeMode.LIGHT) "#15151b" else "white"};" }
@@ -286,6 +291,7 @@ class SettingsPage : StackPane(), Refreshable {
         val modes = FlowPane(12.0, 12.0).apply {
             ThemeMode.entries.forEach { m ->
                 val preview = when (m) {
+                    ThemeMode.CINEMA -> "#0b1216" to "#1f2e39"
                     ThemeMode.DARK -> "#0b0b10" to "#1d1d26"
                     ThemeMode.AMOLED -> "#000000" to "#131316"
                     ThemeMode.MIDNIGHT -> "#0a0f1c" to "#18223a"
@@ -502,13 +508,20 @@ class SettingsPage : StackPane(), Refreshable {
     }
 
     private fun extensions(): List<Node> = listOf(
-        section("Extensions",
+        section("Extension updates",
             row("Manage extensions", "Repositories, installing, updating and removing extensions.",
                 button("Open", Icons.EXTENSION, "btn-accent", "btn-small") { Nav.window.show(Tab.EXTENSIONS) }),
-            row("Update on startup", "Checks your repositories for newer versions each time the app starts.",
+            row("Update extensions automatically", "When the app starts.",
                 Switch(Settings.autoUpdateExtensions) { Settings.autoUpdateExtensions = it }),
-            row("Install new extensions automatically", "At startup, installs every extension of your repositories that isn't installed yet (in your languages, not broken or adult ones).",
+            row("Install new extensions automatically", "Every extension of your repositories that isn't installed yet (in your languages), when the app starts.",
                 Switch(Settings.autoInstallExtensions) { Settings.autoInstallExtensions = it }),
+            row("Translated extensions", "Android extensions are converted for ${com.lagradost.cloudstream3.linux.Os.name} once and cached. Clearing forces a fresh conversion on next start.",
+                button("Clear", Icons.DELETE, "btn-ghost", "btn-small") {
+                    StorageInfo.clear(File(com.lagradost.cloudstream3.linux.Platform.context.getCacheDir(), "translated"))
+                    Toasts.show("Cleared — restart to re-translate")
+                }),
+        ),
+        section("Extension languages",
             row("Extension languages", "Only extensions in these languages show on Home and in Search. None picked = all.", multiChips(
                 (Engine.allProviders().filter { it !is StremioApi }.mapNotNull { runCatching { (it.lang as String?)?.trim()?.lowercase() }.getOrNull()?.takeIf { l -> l.isNotEmpty() } } + listOf("en", "hi")).distinct().sortedBy { langName(it) },
                 ::langName, { Settings.extensionLanguages }) { Settings.extensionLanguages = it }),
@@ -516,13 +529,7 @@ class SettingsPage : StackPane(), Refreshable {
                 listOf("Movie", "TvSeries", "Anime", "AsianDrama", "Cartoon", "Documentary", "Live"),
                 { mediaLabels[it] ?: it },
                 { Settings.mediaTypes }) { Settings.mediaTypes = it }),
-            row("Translated extensions", "Android extensions are converted for ${com.lagradost.cloudstream3.linux.Os.name} once and cached. Clearing forces a fresh conversion on next start.",
-                button("Clear", Icons.DELETE, "btn-ghost", "btn-small") {
-                    StorageInfo.clear(File(com.lagradost.cloudstream3.linux.Platform.context.getCacheDir(), "translated"))
-                    Toasts.show("Cleared — restart to re-translate")
-                }),
         ),
-        siteAddresses(),
     )
 
     /** Toggle chips over [options] for a set setting; picking none means "all". */
@@ -561,7 +568,7 @@ class SettingsPage : StackPane(), Refreshable {
                 button(null, Icons.REFRESH, "btn-ghost", "btn-small") { field.clear(); save() }.tooltip("Use the default address"),
             ))
         }
-        return section("Site addresses",
+        return section("Site addresses (clone site)",
             row("When a site moves", "Streaming sites often change domain before their extension is updated. Enter the new address (e.g. https://newsite.example) to keep using the extension.", Region()),
             *rows.ifEmpty { listOf(label("No extensions installed.", "muted")) }.toTypedArray(),
         )
@@ -718,7 +725,7 @@ class SettingsPage : StackPane(), Refreshable {
         }
         return listOf(
             section("Space used", *rows.toTypedArray()),
-            section("Folders",
+            section("Downloads",
                 row("App data", AppDirs.data.absolutePath, button("Open", Icons.FOLDER, "btn-ghost", "btn-small") { openFolder(AppDirs.data) }),
                 row("Downloads", com.lagradost.cloudstream3.linux.Downloads.folder().absolutePath + "\nMovies and episodes you download for offline viewing.", hbox(8.0,
                     button("Change…", Icons.EDIT, "btn-ghost", "btn-small") {
@@ -744,7 +751,7 @@ class SettingsPage : StackPane(), Refreshable {
                 row("Ask which source and quality", "When you press Download, choose the source and, for streams, the quality. Off: the best one is picked.",
                     Switch(Settings.downloadAsk) { Settings.downloadAsk = it }),
             ),
-            section("Google Drive backup", *cloudBackupRows(::row) { open("storage") }.toTypedArray()),
+            section("Google Drive backup", *cloudBackupRows(::row) { open("updates") }.toTypedArray()),
             section("Backup file",
                 row("Back up", "Settings, profiles, My list, history and progress, repositories, the list of extensions and their settings, Live TV sources and Stremio add-ons, in one file. It also works with the Android app.",
                     button("Back up…", Icons.DOWNLOAD, "btn-ghost", "btn-small") {
@@ -1069,11 +1076,12 @@ class SettingsPage : StackPane(), Refreshable {
                 label("v${AppInfo.VERSION}", "tag", "accent")),
             row("Created by", AppInfo.CREDIT, label("", "muted")),
             row("Built on", "The upstream CloudStream library, libVLC through vlcj (player), JavaFX. Online subtitles: OpenSubtitles via the Stremio addon protocol.", label("", "muted")),
+            row("Avatars", "Profile avatars from DiceBear (dicebear.com): Adventurer and Lorelei by Lisa Wischofsky, Big Smile by Ashley Seo, Micah by Micah Lanier, Personas by Draftbit (CC BY 4.0; Lorelei CC0), Notionists by Zoish (CC0), Avataaars by Pablo Stanley (free for any use).", label("", "muted")),
             row("Report a glitch or problem", "Opens a short form, then GitHub's new-issue page with your version, system, last steps and the app's recent errors filled in (needs a GitHub account). " +
                 "To include a picture of a page, press ${if (com.lagradost.cloudstream3.linux.Os.isMac) "⌘⇧R" else "F12"} there, or choose Report a glitch in the profile menu.",
                 button("Report", Icons.BUG, "btn-ghost", "btn-small") { GlitchWindow.reportWithoutPicture(Nav.window.stage) }),
         ),
-        section("Updates",
+        section("App updates",
             row("Check for updates", "Small updates (only Stream Goat's own code changed) install from here and apply when the app restarts; " +
                 "bigger ones open the download page. You have ${AppInfo.VERSION} (build ${Updates.build}).", updateButton()),
             row("Check automatically", "Once a day when the app starts.", Switch(Settings.checkUpdates) { Settings.checkUpdates = it }),

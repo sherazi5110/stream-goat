@@ -10,6 +10,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.async
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -83,10 +85,13 @@ object Metadata {
     private val cacheDir get() = File(App.context.cacheDir, "metadata").apply { mkdirs() }
     private val permits = Semaphore(4)
     private val memory = object : LinkedHashMap<String, JSONObject>(256, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JSONObject>) = size > 2000
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JSONObject>) = size > Memory.metadataKept
     }
 
     private fun clearMemory() = synchronized(memory) { memory.clear() }
+
+    /** Memory is short: the answers stay on disk (7 days), only the memory copies go. */
+    fun trimMemory() = clearMemory()
 
     fun clearCache() {
         clearMemory()
@@ -113,6 +118,13 @@ object Metadata {
             return JSONObject(r.body.string())
         }
     }
+
+    /** A TMDB request for Discover (its lists and genres), in the chosen language. */
+    internal fun tmdbGet(path: String, params: Map<String, String> = emptyMap()): JSONObject? =
+        tmdb(path, params + ("language" to language))
+
+    /** TMDB's poster or backdrop address for an image path. */
+    internal fun tmdbImage(path: String?, size: String) = image(path, size)
 
     /** Checks a key; returns null when it works, else the reason. */
     suspend fun testKey(key: String): String? = withContext(Dispatchers.IO) {
@@ -276,6 +288,102 @@ object Metadata {
     // ---------- ratings on posters ----------
 
     /** A short score for a poster card ("TMDB 7.9" / "AniList 8.4"), or null. Cached; at most 4 lookups at once. */
+    private val adultChecks = kotlinx.coroutines.sync.Semaphore(2)
+
+    // MyAnimeList (through Jikan, free, no key): it lists far more adult anime than AniList. Jikan allows about 3
+    // requests a second, so they go one at a time; each title is asked once and the answer kept on the device.
+    private val malGate = kotlinx.coroutines.sync.Mutex()
+    private val malScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO)
+    private val malPending = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Boolean>>()
+
+    private val tmdbAdultGate = kotlinx.coroutines.sync.Semaphore(6)
+
+    /**
+     * TMDB says this title is adult: its search with adult titles included finds one with this exact name marked
+     * "adult" (TMDB hides those from normal searches). Fast, and covers films as well as anime. Needs a TMDB key.
+     */
+    suspend fun adultOnTmdb(title: String): Boolean = withContext(Dispatchers.IO) {
+        if (!hasTmdb) return@withContext false
+        val (clean, _) = cleanTitle(title)
+        if (clean.length < 2) return@withContext false
+        val found = tmdbAdultGate.withPermit {
+            runCatching { cached(cacheKey("tmdbAdult", clean)) {
+                val r = tmdb("/search/multi", mapOf("query" to clean, "include_adult" to "true")) ?: return@cached null
+                JSONObject().put("adult", tmdbAdultMatch(r, clean))
+            } }.getOrNull()
+        }
+        found?.optBoolean("adult") == true
+    }
+
+    /** In a TMDB search answer: an adult entry whose name (or original name) is [title]. */
+    internal fun tmdbAdultMatch(answer: JSONObject, title: String): Boolean {
+        val want = normalize(title)
+        val a = answer.optJSONArray("results") ?: return false
+        return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.any { o ->
+            o.optBoolean("adult") && listOf("title", "name", "original_title", "original_name").any { k -> o.optString(k).takeIf { it.isNotBlank() }?.let { normalize(it) == want } == true }
+        }
+    }
+
+    /** MyAnimeList says this title is adult (rated Rx, or the Hentai genre), matched by one of its names. */
+    suspend fun adultOnMal(title: String): Boolean {
+        val (clean, _) = cleanTitle(title)
+        if (clean.length < 3) return false
+        // Runs on its own: a row that stops waiting still gets the answer kept for next time.
+        return malPending.getOrPut(clean) {
+            malScope.async {
+                val found = cached(cacheKey("malAdult", clean)) {
+                    malGate.withLock {
+                        kotlinx.coroutines.delay(400)
+                        val url = (System.getProperty("cs.jikan") ?: "https://api.jikan.moe/v4") + "/anime?sfw=false&limit=5&q=" + URLEncoder.encode(clean, "UTF-8")
+                        app.baseClient.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
+                            if (r.isSuccessful) JSONObject().put("adult", malAdultMatch(JSONObject(r.body.string()), clean) != null) else null
+                        }
+                    }
+                }
+                found?.optBoolean("adult") == true
+            }
+        }.await()
+    }
+
+    /** The adult entry of a Jikan search answer whose name is [title], or null. */
+    internal fun malAdultMatch(answer: JSONObject, title: String): JSONObject? {
+        val want = normalize(title)
+        val data = answer.optJSONArray("data") ?: return null
+        return (0 until data.length()).mapNotNull { data.optJSONObject(it) }.firstOrNull { a ->
+            val adult = a.optString("rating").startsWith("Rx") ||
+                listOf("genres", "explicit_genres").any { g -> a.optJSONArray(g)?.let { arr -> (0 until arr.length()).any { arr.optJSONObject(it)?.optString("name").equals("Hentai", true) } } == true }
+            val names = buildList {
+                add(a.optString("title")); add(a.optString("title_english")); add(a.optString("title_japanese"))
+                a.optJSONArray("title_synonyms")?.let { s -> for (i in 0 until s.length()) add(s.optString(i)) }
+                a.optJSONArray("titles")?.let { t -> for (i in 0 until t.length()) add(t.optJSONObject(i)?.optString("title").orEmpty()) }
+            }.filter { it.isNotBlank() && it != "null" }
+            adult && names.any { n -> normalize(n).let { it == want || (want.length >= 8 && (it.startsWith(want) || want.startsWith(it))) } }
+        }
+    }
+
+    /**
+     * Whether AniList says this title is adult (isAdult, or the Hentai genre): for titles from extensions that list
+     * anime, whose adult titles often have ordinary-looking names. Only a close name match counts; cached on disk.
+     */
+    suspend fun adultOnAniList(item: SearchResponse): Boolean = withContext(Dispatchers.IO) {
+        val (title, _) = cleanTitle(item.name)
+        if (title.length < 3) return@withContext false
+        // AniList's adult entries with this name (titles, alternative names): only a close match counts.
+        val m = adultChecks.withPermit { runCatching { anilistAdult(title) }.getOrNull() } ?: return@withContext false
+        val want = normalize(title)
+        val names = listOfNotNull(m.optJSONObject("title")?.let { t -> listOf("romaji", "english", "native").mapNotNull { k -> t.optString(k).takeIf { it.isNotBlank() && it != "null" } } })
+            .flatten() + (m.optJSONArray("synonyms")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty())
+        names.any { n -> normalize(n).let { it == want || (want.length >= 8 && (it.startsWith(want) || want.startsWith(it))) } }
+    }
+
+    private suspend fun anilistAdult(title: String): JSONObject? = cached(cacheKey("anilistAdult", title)) {
+        val query = "query(\$s:String){Media(search:\$s,type:ANIME,isAdult:true){title{romaji english native} synonyms}}"
+        val body = JSONObject().put("query", query).put("variables", JSONObject().put("s", title)).toString()
+        val request = Request.Builder().url(anilistBase).post(body.toRequestBody("application/json".toMediaType()))
+            .header("Accept", "application/json").build()
+        app.baseClient.newCall(request).execute().use { r -> if (r.isSuccessful) JSONObject(r.body.string()).optJSONObject("data")?.optJSONObject("Media") else null }
+    }
+
     suspend fun posterRating(item: SearchResponse): String? {
         if (!posterRatings) return null
         val (title, year) = cleanTitle(item.name)
@@ -451,8 +559,8 @@ object Metadata {
         }
     }
 
-    internal suspend fun anilistMedia(title: String): JSONObject? = cached(cacheKey("anilist2", title)) {
-        val query = "query(\$s:String){Media(search:\$s,type:ANIME){idMal averageScore bannerImage description(asHtml:false) title{romaji english}}}"
+    internal suspend fun anilistMedia(title: String): JSONObject? = cached(cacheKey("anilist3", title)) {
+        val query = "query(\$s:String){Media(search:\$s,type:ANIME){idMal averageScore bannerImage description(asHtml:false) title{romaji english native} isAdult genres}}"
         val body = JSONObject().put("query", query).put("variables", JSONObject().put("s", title)).toString()
         val request = Request.Builder().url(anilistBase).post(body.toRequestBody("application/json".toMediaType()))
             .header("Accept", "application/json").build()

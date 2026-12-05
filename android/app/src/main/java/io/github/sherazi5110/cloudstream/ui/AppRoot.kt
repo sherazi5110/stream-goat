@@ -39,7 +39,6 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -98,13 +97,22 @@ fun AppRoot() {
     BackHandler(enabled = Nav.stack.isNotEmpty() || Nav.tab != Tab.HOME) { Nav.back() }
     // Leaving the Music section stops the music (it keeps playing with the screen off or the app in the background).
     androidx.compose.runtime.LaunchedEffect(Nav.tab) {
-        if (Nav.tab != Tab.MUSIC && io.github.sherazi5110.cloudstream.Music.current != null) io.github.sherazi5110.cloudstream.Music.stop()
+        if (Nav.tab != Tab.MUSIC && io.github.sherazi5110.cloudstream.Music.current != null && !io.github.sherazi5110.cloudstream.Settings.musicBackground)
+            io.github.sherazi5110.cloudstream.Music.pauseForLeaving()
     }
     FocusKeeperRoot { keeper ->
+    // The page and the glass background are what glass bars, sheets and menus blur (the bars are drawn beside
+    // them, not inside, as the blur needs).
+    val haze = androidx.compose.runtime.remember { dev.chrisbanes.haze.HazeState() }
     BoxWithConstraints(keeper.fillMaxSize().background(Palette.background)) {
-        if (ThemeState.mode == ThemeMode.GLASS) GlassBackdrop(Modifier.fillMaxSize())
+        if (ThemeState.mode == ThemeMode.GLASS) GlassBackdrop(Modifier.fillMaxSize().hazeSource(haze, zIndex = 0f))
         val wide = isTv || maxWidth > maxHeight
-        CompositionLocalProvider(LocalWide provides wide) {
+        // TV: every page scrolls only when what's selected would leave the screen. Android TV's own rule re-aims the
+        // page at a fixed point on every press, so moving along a row (Live TV, Sports, My list, Discover, View all…)
+        // nudged the page up and down. Home, rows and title pages keep their own rules.
+        @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+        val calm = if (isTv) arrayOf(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) else emptyArray()
+        CompositionLocalProvider(LocalWide provides wide, Glass.LocalHaze provides (if (top is Screen.Player || top is Screen.WebPlayer) null else haze), *calm) {
             if (top is Screen.Player) {
                 PlayerScreen(top)
                 return@CompositionLocalProvider
@@ -113,26 +121,24 @@ fun AppRoot() {
                 WebPlayerScreen(top)
                 return@CompositionLocalProvider
             }
-            if (wide) Row(Modifier.fillMaxSize()) {
-                Rail()
-                Box(Modifier.weight(1f).fillMaxHeight()) {
+            if (wide) Box(Modifier.fillMaxSize()) {
+                // The top bar floats over the page; pages other than Home start below it (Home's artwork runs under it).
+                val underBar = top == null && Nav.tab == Tab.HOME
+                Box(Modifier.fillMaxSize().hazeSource(haze, zIndex = 1f).then(if (top == null && !underBar) Modifier.statusBarsPadding().padding(top = TopNavHeight) else Modifier)) {
                     Content(top, saved)
-                    if (top == null) MiniPlayer(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).widthIn(max = 720.dp))
                 }
-            } else if (Palette.isGlass && top == null) {
-                // Liquid glass on phones: the page runs under the floating tab bar, which blurs it.
-                val haze = dev.chrisbanes.haze.rememberHazeState()
-                Box(Modifier.fillMaxSize()) {
-                    CompositionLocalProvider(LocalBottomInset provides 88.dp) {
-                        Box(Modifier.fillMaxSize().hazeSource(haze)) { Content(top, saved) }
-                    }
-                    CompositionLocalProvider(Glass.LocalHaze provides haze) {
-                        Column(Modifier.align(Alignment.BottomCenter)) { MiniPlayer(); BottomBar() }
-                    }
+                if (top == null) {
+                    TopNav(Modifier.align(Alignment.TopCenter))
+                    MiniPlayer(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).widthIn(max = 720.dp))
                 }
             } else Column(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) { Content(top, saved) }
-                if (top == null) { MiniPlayer(Modifier.padding(top = 6.dp)); BottomBar() }
+                // Phone: Live TV, Sports, Music and YouTube open with the section chips (Home draws its own, in its list).
+                val chips = top == null && Nav.tab in sectionTabs() && Nav.tab != Tab.HOME
+                Column(Modifier.weight(1f)) {
+                    if (chips) SectionChips(Modifier.statusBarsPadding())
+                    Box(Modifier.weight(1f).hazeSource(haze, zIndex = 1f)) { Content(top, saved) }
+                }
+                if (top == null) { MiniPlayer(Modifier.padding(top = 6.dp)); FloatingBar() }
             }
             ProfileOverlays()
             UpdateDialog()
@@ -167,6 +173,7 @@ private fun Content(top: Screen?, holder: androidx.compose.runtime.saveable.Save
         is Screen.ProviderTests -> ProviderTestsScreen()
         is Screen.AddFromPhone -> AddFromPhoneScreen()
         is Screen.SettingsPage -> holder.SaveableStateProvider("settings|${top.section}") { SettingsPageScreen(top) }
+        Screen.Discover -> holder.SaveableStateProvider("discover") { DiscoverScreen() }
         is Screen.Player, is Screen.WebPlayer -> Unit
     }
 }
@@ -203,110 +210,3 @@ fun TopBar(modifier: Modifier = Modifier, start: @Composable () -> Unit = {}) {
 /** Space a page leaves at its end for a tab bar floating over it (liquid glass on phones). */
 val LocalBottomInset = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
 
-/** The pill bars' look: a dark rounded capsule with a faint edge, the chosen tab a lighter pill inside it. */
-private val pillColor: Color get() = Color(0xFF16161B).copy(alpha = 0.94f)
-private val pillEdge: Color get() = Color.White.copy(alpha = 0.10f)
-private val chosenColor: Color get() = Color.White.copy(alpha = 0.14f)
-
-/**
- * Portrait: a floating pill: Home · Live TV · Sports · Search · Music · YouTube · My list | Settings. The chosen tab
- * shows its name where there's room. Settings always stays in view: with Sports, Music and YouTube added, the row was
- * wider than a phone and Settings went off the right edge (issue #74); now narrow phones get compact tabs that scroll.
- */
-@Composable
-private fun BottomBar() {
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 12.dp, end = 12.dp, top = 6.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
-        val tabs = visibleTabs(listOf(Tab.HOME, Tab.LIVE, Tab.SPORTS, Tab.SEARCH, Tab.MUSIC, Tab.YOUTUBE, Tab.LIBRARY))
-        // Room for every tab at full size with the chosen one's name (about 48 units each, plus ~75 for the name)?
-        val compact = maxWidth < (48 * (tabs.size + 1) + 75 + 40).dp
-        NavArea("bottom bar", listOf(androidx.compose.ui.focus.FocusDirection.Down)) { nav ->
-        Row(
-            nav.then(if (Palette.isGlass) Modifier.glassPanel(RoundedCornerShape(50)) else Modifier.shadow(12.dp, RoundedCornerShape(50))
-                .background(pillColor, RoundedCornerShape(50)).border(1.dp, pillEdge, RoundedCornerShape(50))).padding(5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Row(
-                Modifier.weight(1f, fill = false).horizontalScroll(rememberScrollState()),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                tabs.forEach { tab -> PillItem(tab, tab.icon(), vertical = false, compact = compact) }
-            }
-            Box(Modifier.padding(horizontal = if (compact) 3.dp else 6.dp).width(1.dp).height(22.dp).background(Color.White.copy(alpha = 0.18f)))
-            PillItem(Tab.MORE, Icons.Filled.Settings, vertical = false, compact = compact)
-        }
-        }
-    }
-}
-
-/** Wide (tablet, TV, landscape): a vertical pill beside the page, the logo above it and the profile below. */
-@Composable
-private fun Rail() {
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxHeight().width(84.dp).systemBarsPadding().padding(vertical = 14.dp)) {
-        val tabs = visibleTabs(listOf(Tab.HOME, Tab.LIVE, Tab.SPORTS, Tab.SEARCH, Tab.MUSIC, Tab.YOUTUBE, Tab.LIBRARY, Tab.EXTENSIONS))
-        val settings = !ProfileUi.current.kids
-        val count = tabs.size + if (settings) 1 else 0
-        // Everything has to fit the screen's height: a TV is only 540 units tall to the app, where 48-unit buttons
-        // pushed Settings and the profile off the bottom. The buttons (and the gaps) shrink to fit, down to 34.
-        val logo = if (maxHeight < 600.dp) 34.dp else 42.dp
-        val avatar = if (maxHeight < 600.dp) 30.dp else 36.dp
-        val free = maxHeight - logo - avatar - 16.dp /* breathing room */ - 12.dp /* pill padding */ - (if (settings) 7.dp else 0.dp)
-        val gap = if (free / count >= 54.dp) 6.dp else 3.dp
-        val item = ((free - gap * (count - 1)) / count).coerceIn(34.dp, 48.dp)
-        // Reached with ← from the page; a lost selection never lands here by itself (it used to: the Home icon).
-        NavArea("side bar", listOf(androidx.compose.ui.focus.FocusDirection.Left)) { nav ->
-        Column(nav.fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-            Logo(logo)
-            Spacer(Modifier.weight(1f))
-            Column(
-                (if (Palette.isGlass) Modifier.glassPanel(RoundedCornerShape(50), blur = false) else Modifier.shadow(12.dp, RoundedCornerShape(50))
-                    .background(pillColor, RoundedCornerShape(50)).border(1.dp, pillEdge, RoundedCornerShape(50))).padding(6.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(gap),
-            ) {
-                tabs.forEach { PillItem(it, it.icon(), vertical = true, size = item) }
-                if (settings) {
-                    Box(Modifier.padding(vertical = 2.dp).height(1.dp).width(22.dp).background(Color.White.copy(alpha = 0.18f)))
-                    PillItem(Tab.MORE, Icons.Filled.Settings, vertical = true, size = item)
-                }
-            }
-            Spacer(Modifier.weight(1f))
-            ProfileButton(avatar)
-        }
-        }
-    }
-}
-
-/** One tab in a pill bar: chosen = a lighter inner pill (with its name in the bottom bar). */
-@Composable
-private fun PillItem(tab: Tab, icon: ImageVector, vertical: Boolean, size: androidx.compose.ui.unit.Dp = 48.dp, compact: Boolean = false) {
-    val selected = (Nav.tab == tab || (tab == Tab.MORE && Nav.tab == Tab.EXTENSIONS && !vertical)) && (Nav.stack.isEmpty() || !vertical)
-    val shape = RoundedCornerShape(50)
-    val tint = if (selected) Color.White else Palette.muted
-    Row(
-        Modifier.card(shape, focusScale = 1.1f) { Nav.select(tab) }
-            .background(if (selected) chosenColor else Color.Transparent, shape)
-            .then(if (selected && !vertical) Modifier.border(1.dp, Color.White.copy(alpha = 0.12f), shape) else Modifier)
-            .animateContentSize()
-            .then(if (vertical) Modifier.size(size) else Modifier.height(44.dp).padding(horizontal = if (compact) 10.dp else if (selected) 16.dp else 13.dp)),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
-    ) {
-        Icon(icon, tab.label, tint = if (selected && vertical) Palette.accent else tint, modifier = Modifier.size(if (vertical) (size * 0.5f).coerceIn(20.dp, 24.dp) else 22.dp))
-        if (selected && !vertical && !compact) {
-            Spacer(Modifier.width(8.dp))
-            Text(tab.label, style = MaterialTheme.typography.labelLarge, color = tint, maxLines = 1)
-        }
-    }
-}
-
-/** Tabs this profile sees: no Live TV for kids unless allowed, no Extensions for kids. */
-private fun visibleTabs(tabs: List<Tab>): List<Tab> = tabs.filter { t ->
-    when (t) {
-        Tab.LIVE -> io.github.sherazi5110.cloudstream.LiveTv.availableToProfile
-        Tab.EXTENSIONS -> !ProfileUi.current.kids
-        Tab.YOUTUBE -> !ProfileUi.current.kids && io.github.sherazi5110.cloudstream.Settings.showYouTube
-        else -> true
-    }
-}

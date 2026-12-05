@@ -29,6 +29,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import com.lagradost.cloudstream3.TvType
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -81,7 +86,7 @@ object Engine {
     fun providers(): List<MainAPI> = allProviders().filter { ContentFilter.allows(it) }
 
     /** Every loaded extension and add-on, whatever the profile. */
-    fun allProviders(): List<MainAPI> = (loadedExtensions() + StremioAddons.apis())
+    fun allProviders(): List<MainAPI> = (loadedExtensions() + StremioAddons.apis() + ListSources.apis())
         .onEach { SiteOverrides.apply(it) }
         .sortedBy { it.name.lowercase() }
 
@@ -123,10 +128,13 @@ object Engine {
     fun home(apis: List<MainAPI>): Flow<HomeSection> = channelFlow {
         apis.forEachIndexed { p, api ->
             Catalogs.enabled(api).forEachIndexed { position, entry ->
+                // An adult catalog ("Hentai", "18+"…) of an ordinary extension: not loaded with adult content off.
+                if (!ContentFilter.nsfwAllowed && AdultTitles.adultSection(entry.section.name)) return@forEachIndexed
                 launch(dispatcher) {
                     val response = homePage(api, entry.section, 1)
                     response?.items?.map { it.copy(list = ContentFilter.filter(it.list)) }
-                        ?.filter { it.list.isNotEmpty() }?.forEachIndexed { i, list ->
+                        ?.map { it.copy(list = withoutAdultAnime(it.name, it.list)) }
+                        ?.filter { it.list.isNotEmpty() && (ContentFilter.nsfwAllowed || !AdultTitles.adultSection(it.name)) }?.forEachIndexed { i, list ->
                         send(HomeSection(p * 1_000_000 + position * 100 + i, api, entry.section, list))
                     }
                 }
@@ -149,12 +157,54 @@ object Engine {
     /** The last thing that went wrong loading an extension's Home (shown when Home stays empty). */
     val homeErrors = java.util.concurrent.ConcurrentHashMap<String, String>()
 
+    private val animeRow = Regex("japan|anime|animation|donghua|china|chinese|korea|hentai|ova|manga", RegexOption.IGNORE_CASE)
+    private val animeTypes = setOf(TvType.Anime, TvType.AnimeMovie, TvType.OVA)
+
+    /**
+     * Adult content off: titles checked on TMDB (adult films and anime, every title, fast) and, for anime and titles
+     * that read as Japanese, on AniList and MyAnimeList, before they show (Home rows, View all, Search). Answers are
+     * kept on the device; a title whose checks don't answer in time is let through.
+     */
+    /** Adult checks already answered (title key → adult), and the ones still running. */
+    private val adultAnswers = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+    private val adultRunning = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.Deferred<Unit>>()
+
+    /**
+     * Rows wait for these checks at most [waitMs] (2.5 s), so Home isn't held up by slow lookups: a title not answered
+     * by then shows, its check carries on and is kept, and it is hidden the next time the row loads.
+     */
+    suspend fun withoutAdultAnime(rowName: String, items: List<SearchResponse>, waitMs: Long = 2_500): List<SearchResponse> {
+        if (ContentFilter.nsfwAllowed || items.isEmpty()) return items
+        val wholeRow = animeRow.containsMatchIn(rowName)
+        if (adultAnswers.size > 20_000) adultAnswers.clear()
+        val keys = items.map { item ->
+            val anime = wholeRow || item.type in animeTypes || AdultTitles.romaji(item.name)
+            val key = (if (anime) "a:" else "t:") + item.name
+            if (!adultAnswers.containsKey(key)) adultRunning.getOrPut(key) {
+                App.scope.async(Dispatchers.IO) {
+                    try {
+                        val adult = withTimeoutOrNull(20_000) {
+                            Metadata.adultOnTmdb(item.name) ||
+                                (anime && Metadata.anilist && (Metadata.adultOnAniList(item) || Metadata.adultOnMal(item.name)))
+                        }
+                        if (adult != null) adultAnswers[key] = adult
+                    } catch (_: Throwable) {
+                    } finally { adultRunning.remove(key) }
+                }
+            }
+            key
+        }
+        withTimeoutOrNull(waitMs) { keys.mapNotNull { adultRunning[it] }.awaitAll() }
+        return items.filterIndexed { i, _ -> adultAnswers[keys[i]] != true }
+    }
+
     /** One batch per provider, in completion order. */
-    fun search(query: String, apis: List<MainAPI> = providers()): Flow<SearchBatch> = channelFlow {
+    fun search(query: String, apis: List<MainAPI> = providers().filter { it !is WeTrakrApi && it !is MdbListApi }): Flow<SearchBatch> = channelFlow {
         apis.forEach { api ->
             launch(dispatcher) {
                 val batch = try {
                     val results = withTimeout(api.searchTimeoutMs ?: DEFAULT_TIMEOUT) { api.search(query, 1)?.items.orEmpty() }.let(ContentFilter::filter)
+                        .let { withoutAdultAnime(query, it) }
                     SearchBatch(api, results, null)
                 } catch (t: Throwable) {
                     log(api, "search", t)
@@ -209,6 +259,9 @@ object Engine {
     private val sessionScope = CoroutineScope(SupervisorJob() + dispatcher)
 
     private fun key(api: MainAPI, data: String) = api.name + "\u0000" + data
+
+    /** Memory is short: forget finished source searches (they run again when needed). */
+    fun trimSessions() = synchronized(sessions) { sessions.entries.removeIf { (_, s) -> s.done } }
 
     private fun session(api: MainAPI, data: String): Session = synchronized(sessions) {
         val now = System.currentTimeMillis()

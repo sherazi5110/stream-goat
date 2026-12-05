@@ -433,6 +433,8 @@ object CloudBackup {
     private suspend fun synced(stores: Set<String>) {
         runCatching { Library.notifyChanged() }
         if (stores.any { it.startsWith("rebuild_preference") }) runCatching { PluginManager.installMissing(includeNew = false) }
+        // Another device's theme: shown at once.
+        if (stores.any { it.startsWith("profile_settings") }) javafx.application.Platform.runLater { runCatching { com.lagradost.cloudstream3.linux.ui.Theme.changed() } }
     }
 
     /**

@@ -71,6 +71,14 @@ suspend fun cli(args: List<String>): Int {
     Network.init()
     val pos = args.positional()
     val needsPlugins = pos[0] in setOf("providers", "home", "search", "info", "links", "doctor")
+    // Extensions start work on the main (JavaFX) thread when they load (StreamPlay does): start JavaFX as the window
+    // would, or that work waited forever and the command never finished. Without a display it can't start; skipped.
+    if (needsPlugins && !java.awt.GraphicsEnvironment.isHeadless()) runCatching {
+        val started = java.util.concurrent.CountDownLatch(1)
+        javafx.application.Platform.startup { started.countDown() }
+        javafx.application.Platform.setImplicitExit(false)
+        started.await(10, java.util.concurrent.TimeUnit.SECONDS)
+    }
     if (needsPlugins) PluginManager.loadAll().forEach { (n, e) -> System.err.println("warn: $n failed to load: $e") }
 
     when (pos[0]) {

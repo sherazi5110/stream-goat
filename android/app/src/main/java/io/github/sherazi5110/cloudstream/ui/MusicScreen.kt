@@ -1,5 +1,8 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,7 +61,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -98,6 +100,8 @@ import kotlinx.coroutines.launch
  */
 object MusicUi {
     var page by mutableStateOf("home")            // home, explore, library
+    /** Quick picks as they were when the Music tab opened: kept while songs play (they used to change with each one). */
+    var quickPicks by mutableStateOf<List<Music.Track>>(emptyList())
     var searching by mutableStateOf(false)
     var query by mutableStateOf("")
     var results by mutableStateOf<List<Music.Track>>(emptyList())
@@ -137,8 +141,14 @@ private val PageSide @Composable get() = if (isWide) 40.dp else 16.dp
 @Composable
 fun MusicScreen() {
     val scope = rememberCoroutineScope()
+    // The first time: your country and song languages, for the charts.
+    var setup by remember { mutableStateOf(!io.github.sherazi5110.cloudstream.Settings.musicSetupDone) }
+    if (setup) SimpleDialog("Set up Music", { setup = false; io.github.sherazi5110.cloudstream.Settings.musicSetupDone = true }, confirm = "Done",
+        onConfirm = { setup = false; io.github.sherazi5110.cloudstream.Settings.musicSetupDone = true }) { MusicChoices() }
     // Home's shelves load once when the tab opens (suggestions follow the last song played).
     LaunchedEffect(Unit) {
+        // Nothing playing: the last song is ready to continue where it stopped.
+        Music.restoreLast()
         runCatching { if (Music.popular.isEmpty()) Music.loadPopular() }
         (Music.current ?: WebHistory.songs.items.firstOrNull()?.let { Music.Track(it.id, it.title, it.subtitle, it.image, 0) })
             ?.let { runCatching { Music.loadSuggestions(it) } }
@@ -173,11 +183,14 @@ fun MusicScreen() {
     // Tablet and TV: the player sits on the right of the section while a song plays (no pop-up, no mini player),
     // with Up next and recommended songs under it; the pages (Home, Explore, Library, search) are on the left.
     val docked = isWide && Music.current != null
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.18f), Color.Black, Color.Black)))) {
+    Box(Modifier.fillMaxSize().then(if (Palette.isGlass) Modifier
+        else Modifier.background(Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.18f), Color.Black, Color.Black))))) {
       Row(Modifier.fillMaxSize()) {
         Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding()) {
             val mood = MusicUi.mood
             val open = MusicUi.openList
+            // Home · Explore · Library and Search (it went missing in 12.0.0's first builds).
+            if (!MusicUi.searching && mood == null && open == null) TopBar()
             when {
                 MusicUi.searching -> SearchPage(::search)
                 mood != null -> TrackListPage(mood.first, mood.second, onBack = { MusicUi.mood = null })
@@ -189,7 +202,6 @@ fun MusicScreen() {
                         else -> "Delete" to { MusicLibrary.deletePlaylist(open); MusicUi.openList = null }
                     })
                 else -> {
-                    TopBar()
                     when (MusicUi.page) {
                         "explore" -> ExplorePage(::openMood)
                         "library" -> LibraryPage()
@@ -215,8 +227,8 @@ private fun TopBar() {
     // when the song list changed as a song started).
     NavArea("music tabs", listOf(androidx.compose.ui.focus.FocusDirection.Up)) { nav ->
     Row(nav.fillMaxWidth().padding(horizontal = PageSide, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(30.dp).background(Color(0xFFFF0033), CircleShape), contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
+        Box(Modifier.size(30.dp).background(Palette.accentBrush, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.PlayArrow, null, tint = Palette.onAccent, modifier = Modifier.size(20.dp))
         }
         Text("Music", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
         Spacer(Modifier.width(20.dp))
@@ -240,7 +252,17 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun HomePage(openMood: (String) -> Unit) {
-    val quick = Music.suggestions.ifEmpty { Music.popular }
+    val live = Music.suggestions.ifEmpty { Music.popular }
+    // Taken once (and again when you come back to Music), not every time a song starts or is picked.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { MusicUi.quickPicks = emptyList() } }
+    if (MusicUi.quickPicks.isEmpty() && live.isNotEmpty()) MusicUi.quickPicks = live
+    val quick = MusicUi.quickPicks.ifEmpty { live }
+    // The charts for your country, languages and the world (Settings → Music), once a day.
+    var charts by remember { mutableStateOf<List<io.github.sherazi5110.cloudstream.MusicCharts.Chart>>(emptyList()) }
+    val choices = io.github.sherazi5110.cloudstream.Settings.musicCountry + io.github.sherazi5110.cloudstream.Settings.musicLanguages
+    LaunchedEffect(choices, io.github.sherazi5110.cloudstream.Settings.musicSetupDone) {
+        charts = runCatching { io.github.sherazi5110.cloudstream.MusicCharts.load() }.getOrDefault(emptyList())
+    }
     val recent = MusicUi.tracks(WebHistory.songs.items.take(20))
     val liked = MusicUi.tracks(MusicLibrary.favourites.items.take(20))
     val downloads = MusicUi.tracks(MusicLibrary.downloads.items.take(20))
@@ -253,13 +275,18 @@ private fun HomePage(openMood: (String) -> Unit) {
             }
         }
         if (quick.isNotEmpty()) item {
+            val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
             ShelfTitle("Quick picks", "Play all") { Music.play(quick.first(), quick) }
             // Four rows of songs that scroll sideways, like YouTube Music.
-            LazyHorizontalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().height(280.dp),
-                contentPadding = PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                items(quick.take(24).size, key = { "q" + quick[it].url }) { i -> SongRow(quick[i], quick, Modifier.width(rowWidth)) }
+            // With a mouse: ‹ › at its ends and dragging move it, like the other rows.
+            MouseScrollArrows(grid) {
+                LazyHorizontalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().height(280.dp), state = grid,
+                    contentPadding = PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    items(quick.take(24).size, key = { "q" + quick[it].url }) { i -> SongRow(quick[i], quick, Modifier.width(rowWidth)) }
+                }
             }
         }
+        charts.forEach { c -> item(key = "chart|" + c.key) { Shelf(c.title, c.tracks) } }
         if (recent.isNotEmpty()) item { Shelf("Listen again", recent) }
         if (liked.isNotEmpty()) item { Shelf("Your liked songs", liked) }
         if (Music.popular.isNotEmpty()) item { Shelf("Trending", Music.popular) }
@@ -431,9 +458,10 @@ private fun TrackListPage(title: String, tracks: List<Music.Track>, onBack: () -
 // ---------- pieces ----------
 
 @Composable
-private fun ShelfTitle(title: String, action: String? = null, onAction: (() -> Unit)? = null) {
+private fun ShelfTitle(title: String, action: String? = null, extra: (@Composable () -> Unit)? = null, onAction: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = PageSide, end = PageSide, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        extra?.invoke()
         if (action != null && onAction != null) Text(action, style = MaterialTheme.typography.labelLarge, modifier = Modifier
             .card(RoundedCornerShape(50)) { onAction() }.border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(50))
             .padding(horizontal = 14.dp, vertical = 6.dp))
@@ -504,7 +532,7 @@ private fun SongMenu(t: Music.Track) {
     Box(Modifier.fillMaxSize().freshOkOnly().background(Color.Black.copy(alpha = 0.55f))
         .pointerInput(Unit) { detectTapGestures { close() } },
         contentAlignment = Alignment.BottomCenter) {
-        Column(trap.widthIn(max = 900.dp).fillMaxWidth().background(Color(0xFF212121), RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+        Column(trap.widthIn(max = 900.dp).fillMaxWidth().background(Palette.panel, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
             .pointerInput(Unit) { detectTapGestures { } }
             .padding(bottom = 12.dp + LocalBottomInset.current)) {
             Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -595,7 +623,9 @@ private fun NewPlaylistDialog() {
 private fun FullPlayer() {
     val t = Music.current ?: return
     val wide = isWide
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF2B2420), Color(0xFF121212)))).statusBarsPadding()) {
+    Box(Modifier.fillMaxSize().background(if (Palette.isGlass) Color(0xFF0B0820) else Palette.background)
+        .background(Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.30f), Color.Transparent)))
+        .pointerInput(Unit) { detectTapGestures { } }.statusBarsPadding()) {
         if (wide) Row(Modifier.fillMaxSize()) {
             Column(Modifier.weight(1f).padding(24.dp)) { PlayerMain(t, Modifier.weight(1f)) }
             UpNext(Modifier.weight(1f).fillMaxHeight().padding(top = 12.dp, end = 16.dp))
@@ -611,7 +641,9 @@ private fun FullPlayer() {
 private fun DockedPlayer(modifier: Modifier) {
     val t = Music.current ?: return
     Column(modifier.fillMaxHeight().statusBarsPadding().padding(top = 12.dp, end = 16.dp, bottom = 12.dp + LocalBottomInset.current)
-        .clip(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(Color(0xFF2B2420), Color(0xFF141214)))).padding(18.dp)) {
+        .then(if (Palette.isGlass) Modifier.glassPanel(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.18f), Color.Transparent)))
+            else Modifier.clip(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.surface, Palette.accent, 0.22f), Palette.surface))))
+        .padding(18.dp)) {
         PlayerMain(t, Modifier.weight(0.85f), docked = true)
         UpNext(Modifier.weight(1f).fillMaxWidth())
     }
@@ -661,9 +693,9 @@ private fun PlayerMain(t: Music.Track, artModifier: Modifier, docked: Boolean = 
     Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
         IconAction(Icons.Filled.Shuffle, "Shuffle", tint = if (Music.shuffle) Palette.accent else Color.White) { Music.shuffle = !Music.shuffle }
         IconAction(Icons.Filled.SkipPrevious, "Previous") { Music.previous() }
-        Box(Modifier.size(72.dp).focusRequester(playPause).card(CircleShape) { Music.toggle() }.background(Color.White, CircleShape), contentAlignment = Alignment.Center) {
-            if (Music.loading) CircularProgressIndicator(Modifier.size(32.dp), color = Color.Black)
-            else Icon(if (Music.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play/pause", tint = Color.Black, modifier = Modifier.size(40.dp))
+        Box(Modifier.size(72.dp).focusRequester(playPause).card(CircleShape) { Music.toggle() }.background(Palette.accentBrush, CircleShape), contentAlignment = Alignment.Center) {
+            if (Music.loading) CircularProgressIndicator(Modifier.size(32.dp), color = Palette.onAccent)
+            else Icon(if (Music.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, "Play/pause", tint = Palette.onAccent, modifier = Modifier.size(40.dp))
         }
         IconAction(Icons.Filled.SkipNext, "Next") { Music.next() }
         IconAction(if (Music.repeat == 2) Icons.Filled.RepeatOne else Icons.Filled.Repeat, "Repeat",
@@ -673,7 +705,7 @@ private fun PlayerMain(t: Music.Track, artModifier: Modifier, docked: Boolean = 
 
 @Composable
 private fun ActionPill(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(Modifier.card(RoundedCornerShape(50)) { onClick() }.background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
+    Row(Modifier.card(RoundedCornerShape(50), focusScale = 1f) { onClick() }.background(Color.White.copy(alpha = 0.1f), RoundedCornerShape(50))
         .padding(horizontal = 16.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
         Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp))
@@ -705,7 +737,7 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
     // Music lives in its own section: its player shows only there (and it stops when you leave, see AppRoot).
     // Tablet and TV have the docked player instead; phones get this bar.
     if (Nav.tab != Tab.MUSIC || MusicUi.playerOpen || isWide) return
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF212121))) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Palette.surface)) {
         // The buttons sit beside the song (→ from it), not inside the bar's selectable area.
         ActionRow(onClick = { Nav.tab = Tab.MUSIC; MusicUi.playerOpen = true }, modifier = Modifier.fillMaxWidth().padding(4.dp),
             shape = RoundedCornerShape(12.dp), padding = PaddingValues(4.dp), focusScale = 1.01f,

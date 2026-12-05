@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.PlayCircle
@@ -43,7 +44,6 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -54,6 +54,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.layout
+import kotlinx.coroutines.launch
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
@@ -90,8 +92,15 @@ fun DetailsScreen(screen: Screen.Details) {
     }
 
     val r = response
+    // Adult content off: an anime AniList marks as adult stays hidden here too (its name may look ordinary).
+    val adultOnAniList by androidx.compose.runtime.produceState(false, r?.url) {
+        val rr = r ?: return@produceState
+        if (!ContentFilter.nsfwAllowed && io.github.sherazi5110.cloudstream.Metadata.anilist &&
+            rr.type in setOf(com.lagradost.cloudstream3.TvType.Anime, com.lagradost.cloudstream3.TvType.AnimeMovie, com.lagradost.cloudstream3.TvType.OVA))
+            value = io.github.sherazi5110.cloudstream.Metadata.adultOnAniList(io.github.sherazi5110.cloudstream.Discover.Title(rr.name, rr.url, rr.type, null, null, null, null))
+    }
     when {
-        api != null && r != null && !ContentFilter.allows(r) -> Column { BackBar(""); EmptyState("Hidden", "Adult content is turned off.", Modifier.fillMaxWidth()) }
+        api != null && r != null && (!ContentFilter.allows(r) || adultOnAniList) -> Column { BackBar(""); EmptyState("Hidden", "Adult content is turned off.", Modifier.fillMaxWidth()) }
         api != null && r != null -> Details(api, r)
         error != null -> Column {
             BackBar(screen.name)
@@ -139,7 +148,13 @@ private fun Details(api: MainAPI, r: LoadResponse) {
     }
     // Kept when you play an episode and come back (the player replaces this page meanwhile).
     var season by androidx.compose.runtime.saveable.rememberSaveable(r.url) { mutableStateOf(target?.season ?: seasons.keys.firstOrNull()) }
-    val episodes = seasons[season].orEmpty()
+    val seasonEpisodes = seasons[season].orEmpty()
+    // A long season (One Piece: 1000+ episodes) in ranges of 50, opening on the one with the episode to play next.
+    val ranges = remember(seasonEpisodes) { if (seasonEpisodes.size > EPISODE_RANGE) seasonEpisodes.chunked(EPISODE_RANGE) else emptyList() }
+    var range by androidx.compose.runtime.saveable.rememberSaveable(r.url, season, dub) {
+        mutableStateOf(ranges.indexOfFirst { part -> part.any { it.data == target?.data } }.coerceAtLeast(0))
+    }
+    val episodes = if (ranges.isEmpty()) seasonEpisodes else ranges[range.coerceIn(0, ranges.lastIndex)]
     val bookmarked = remember(libraryVersion, r) { Library.isBookmarked(api.name, r.url) }
     val allWatched = remember(libraryVersion, r) { playables.isNotEmpty() && playables.all { Library.isWatched(api.name, it.data) } }
     val playFocus = remember { FocusRequester() }
@@ -160,7 +175,7 @@ private fun Details(api: MainAPI, r: LoadResponse) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             info?.tmdbVote?.takeIf { it > 0 }?.let { Pill("%.1f".format(it), label = "TMDB", labelColor = Palette.tmdb) }
             info?.imdbRating?.let { Pill("%.1f".format(it), label = "IMDb", labelColor = Palette.imdb) }
-            info?.anilistScore?.let { Pill("%.1f".format(it), label = "AniList", labelColor = Color(0xFF3DB4F2)) }
+            info?.anilistScore?.let { Pill("%.1f".format(it), label = "AniList", labelColor = Palette.anilist) }
             if (info == null) r.score?.toString(10)?.takeIf { it != "0" }?.let { Pill(it, label = "★", labelColor = Palette.imdb) }
             Tag(r.type.name)
             r.year?.let { Tag("$it") }
@@ -201,58 +216,88 @@ private fun Details(api: MainAPI, r: LoadResponse) {
             ActionButton(if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder, if (bookmarked) "In My list" else "Add to My list") {
                 Library.toggleBookmark(Bookmark(api.name, r.url, r.name, r.posterUrl, r.type.name, System.currentTimeMillis()))
             }
+            // Your own lists (Movies, Anime, With family…): pick which ones this title is in.
+            var listsOpen by remember { mutableStateOf(false) }
+            ActionButton(Icons.AutoMirrored.Filled.PlaylistAdd, "Lists") { listsOpen = true }
+            if (listsOpen) ListsDialog(Bookmark(api.name, r.url, r.name, r.posterUrl, r.type.name, System.currentTimeMillis())) { listsOpen = false }
         }
     }
 
-    Box(Modifier.fillMaxSize()) {
-        // The artwork, blurred and dimmed, behind the whole page.
-        NetImage(backdrop, Modifier.fillMaxSize().blur(24.dp), r.posterHeaders, placeholder = false)
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-            0f to Palette.background.copy(alpha = 0.55f), 0.5f to Palette.background.copy(alpha = 0.82f), 1f to Palette.background.copy(alpha = 0.95f))))
+    val cast = r.actors?.takeIf { it.isNotEmpty() }?.map { Triple(it.actor.name, it.roleString ?: it.voiceActor?.name, it.actor.image) }
+        ?: info?.cast?.takeIf { extras && it.isNotEmpty() }?.map { Triple(it.name, it.role, it.photo) }
+    val similarShown = r.recommendations.isNullOrEmpty() && extras && !info?.similar.isNullOrEmpty()
+    val recsShown = !r.recommendations?.let(ContentFilter::filter).isNullOrEmpty()
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
 
+    Box(Modifier.fillMaxSize().pageBackground()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val columns = if (wide) ((maxWidth - edge * 2) / 270.dp).toInt().coerceIn(2, 6) else 1
+            val heroHeight = (maxHeight * 0.8f).coerceIn(380.dp, 760.dp)
+            // Where each part starts, for the section chips: hero (0), chips (1), then cast, episodes, more like this.
+            var at = 2
+            val castAt = if (cast != null) at++ else -1
+            val episodesAt = if (isSeries) at.also { at += 1 + (if (wide) episodes.chunked(columns).size else episodes.size) } else -1
+            val similarAt = if (similarShown) at++ else -1
+            val recsAt = if (recsShown) at++ else -1
             // On TV, lists normally scroll so the focused button sits a third of the way down: here that pushed the
             // poster and title off the top as soon as Play got the focus. This page scrolls only when it must.
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) {
-            LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 32.dp)) {
-                item(key = "top") {
-                    Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = edge - 4.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White, modifier = Modifier
-                            .size(44.dp).card(CircleShape) { Nav.back() }.background(Color.Black.copy(alpha = 0.35f), CircleShape).padding(10.dp))
-                        Spacer(Modifier.weight(1f))
-                        Text(api.name, style = MaterialTheme.typography.labelSmall, modifier = Modifier
-                            .border(1.dp, Palette.outline, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 4.dp))
-                    }
-                }
+            LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = if (io.github.sherazi5110.cloudstream.App.isTv) 96.dp else 32.dp)) {
                 item(key = "hero") {
-                    if (wide) Row(Modifier.padding(horizontal = edge, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        NetImage(r.posterUrl, Modifier.width(220.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(12.dp)), r.posterHeaders)
-                        Column(Modifier.padding(start = 32.dp).widthIn(max = 860.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                    if (wide) Box(Modifier.fillMaxWidth().height(heroHeight)) {
+                        // The artwork fills the top of the page and fades into it, the details over it (as on Home).
+                        NetImage(backdrop, Modifier.fillMaxSize().artworkFade(
+                            listOf(0f to 1f, 0.32f to 0.85f, 0.6f to 0.3f, 0.85f to 0f),
+                            listOf(0f to 0.55f, 0.2f to 0f, 0.62f to 0f, 1f to 1f)), r.posterHeaders, alignment = Alignment.TopCenter, placeholder = false)
+                        Box(Modifier.fillMaxSize().grain())
+                        BackRow(api.name, Modifier.align(Alignment.TopStart).padding(horizontal = edge - 4.dp))
+                        Column(Modifier.align(Alignment.BottomStart).padding(start = edge + 8.dp, end = edge, bottom = 16.dp).widthIn(max = 820.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)) {
                             TitleOrLogo(r, 110.dp, info?.logo?.takeIf { art })
                             pills()
-                            plot?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Palette.muted, maxLines = 5, overflow = TextOverflow.Ellipsis) }
+                            plot?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Palette.text.copy(alpha = 0.8f), maxLines = 3, overflow = TextOverflow.Ellipsis) }
                             r.tags?.takeIf { it.isNotEmpty() }?.let { Genres(it) }
                             actions()
                         }
-                    } else Column(Modifier.padding(horizontal = edge), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            NetImage(r.posterUrl, Modifier.width(118.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)), r.posterHeaders)
-                            Column(Modifier.padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                TitleOrLogo(r, 64.dp, info?.logo?.takeIf { art })
-                                pills()
+                    } else Column {
+                        // Phone: the artwork on top, then a sheet over it with the title, Play and the actions.
+                        Box(Modifier.fillMaxWidth().height(340.dp)) {
+                            NetImage(backdrop, Modifier.fillMaxSize(), r.posterHeaders, placeholder = false)
+                            Box(Modifier.fillMaxSize().grain().background(Brush.verticalGradient(
+                                0f to Color.Black.copy(alpha = 0.45f), 0.3f to Color.Transparent, 0.75f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.5f))))
+                            BackRow(api.name, Modifier.align(Alignment.TopStart).padding(horizontal = 12.dp))
+                            trailerUrl?.let { url ->
+                                Chip("▶  Trailer", false, Modifier.align(Alignment.BottomStart).padding(start = 16.dp, bottom = 42.dp), compact = true) {
+                                    runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                                }
                             }
                         }
-                        PlayButton(Playback.resumeLabel(api, r, target), Modifier.fillMaxWidth().focusRequester(playFocus)) {
-                            target?.let { Playback.play(api, r, it) } ?: io.github.sherazi5110.cloudstream.App.toast("Nothing to play yet")
+                        Column(Modifier.pullUp(28.dp).fillMaxWidth()
+                            .background(if (Palette.isGlass) Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.16f), Color.Transparent))
+                                else Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.surface, Palette.accent, 0.08f), Palette.background)),
+                                RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                            .padding(horizontal = edge, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                            Box(Modifier.align(Alignment.CenterHorizontally).size(44.dp, 5.dp).background(Color.White.copy(alpha = 0.25f), RoundedCornerShape(3.dp)))
+                            TitleOrLogo(r, 64.dp, info?.logo?.takeIf { art })
+                            pills()
+                            PlayButton(Playback.resumeLabel(api, r, target), Modifier.fillMaxWidth().focusRequester(playFocus)) {
+                                target?.let { Playback.play(api, r, it) } ?: io.github.sherazi5110.cloudstream.App.toast("Nothing to play yet")
+                            }
+                            actions()
+                            plot?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Palette.muted) }
+                            r.tags?.takeIf { it.isNotEmpty() }?.let { Genres(it) }
                         }
-                        actions()
-                        plot?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Palette.muted) }
-                        r.tags?.takeIf { it.isNotEmpty() }?.let { Genres(it) }
                     }
                 }
-                val cast = r.actors?.takeIf { it.isNotEmpty() }?.map { Triple(it.actor.name, it.roleString ?: it.voiceActor?.name, it.actor.image) }
-                    ?: info?.cast?.takeIf { extras && it.isNotEmpty() }?.map { Triple(it.name, it.role, it.photo) }
+                item(key = "sections") {
+                    // Jump to a part of the page; Other extensions searches them all for this title.
+                    val jumps = listOfNotNull("Episodes" to episodesAt, "Cast" to castAt, "More like this" to maxOf(similarAt, recsAt)).filter { it.second >= 0 }
+                    androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = edge, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        items(jumps.size) { i -> Chip(jumps[i].first, i == 0 && isSeries, compact = true) { scope.launch { listState.animateScrollToItem(jumps[i].second) } } }
+                        item { Chip("Other extensions", false, compact = true) { Nav.search(r.name) } }
+                    }
+                }
                 cast?.let { cast ->
                     item(key = "cast") {
                         Column(Modifier.padding(top = 24.dp)) {
@@ -279,6 +324,10 @@ private fun Details(api: MainAPI, r: LoadResponse) {
                         if (keys.size > 1 || keys.firstOrNull() != null) Chips(
                             keys.map { k -> (k?.let { "Season $it" } ?: "Episodes") to seasons[k]!!.size }, keys.indexOf(season), edge,
                         ) { season = keys[it] }
+                        if (ranges.isNotEmpty()) Chips(
+                            ranges.map { part -> "${part.first().episode ?: ""}–${part.last().episode ?: ""}".let { l -> if (l == "–") "${ranges.indexOf(part) * EPISODE_RANGE + 1}–${ranges.indexOf(part) * EPISODE_RANGE + part.size}" else l } to null },
+                            range.coerceIn(0, ranges.lastIndex), edge,
+                        ) { range = it }
                     }
                     if (wide) {
                         uniqueItems(episodes.chunked(columns), key = { row -> "eps|${row.first().dub}|${row.first().data}" }) { row ->
@@ -326,6 +375,24 @@ private fun Details(api: MainAPI, r: LoadResponse) {
     }
 }
 
+/** Back, and which extension the title is from (over the artwork). */
+@Composable
+private fun BackRow(apiName: String, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().statusBarsPadding().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", size = 46.dp) { Nav.back() }
+        Spacer(Modifier.weight(1f))
+        Text(apiName, style = MaterialTheme.typography.labelMedium, modifier = Modifier
+            .background(Palette.bar, RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp))
+    }
+}
+
+/** Draws [by] higher than laid out, over what's above (the phone's sheet over the artwork). */
+private fun Modifier.pullUp(by: androidx.compose.ui.unit.Dp): Modifier = this.then(Modifier.layout { m, c ->
+    val p = m.measure(c)
+    val d = by.roundToPx()
+    layout(p.width, (p.height - d).coerceAtLeast(0)) { p.place(0, -d) }
+})
+
 @Composable
 private fun TitleOrLogo(r: LoadResponse, logoHeight: androidx.compose.ui.unit.Dp, metaLogo: String? = null) {
     var logoFailed by remember(r, metaLogo) { mutableStateOf(false) }
@@ -361,14 +428,14 @@ private fun Genres(tags: List<String>) {
 /** The white main button: "Play S1E1", "Resume S1 E2 · 11:08". */
 @Composable
 private fun PlayButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
+    val shape = RoundedCornerShape(50)
     Row(
-        modifier.widthIn(min = 200.dp).card(shape, focusScale = 1.04f, onClick = onClick).background(Color.White, shape)
-            .padding(horizontal = 20.dp, vertical = 11.dp),
+        modifier.widthIn(min = 200.dp).card(shape, focusScale = 1.04f, onClick = onClick).background(Palette.accentBrush, shape)
+            .padding(horizontal = 24.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(Icons.Filled.PlayArrow, null, tint = Color.Black, modifier = Modifier.size(22.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge, color = Color.Black, modifier = Modifier.padding(start = 8.dp), maxLines = 1)
+        Icon(Icons.Filled.PlayArrow, null, tint = Palette.onAccent, modifier = Modifier.size(22.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = Palette.onAccent, modifier = Modifier.padding(start = 8.dp), maxLines = 1)
     }
 }
 
@@ -391,17 +458,14 @@ private fun ActionButton(icon: androidx.compose.ui.graphics.vector.ImageVector, 
 private fun Chips(labels: List<Pair<String, Int?>>, selected: Int, edge: androidx.compose.ui.unit.Dp, onSelect: (Int) -> Unit) {
     LazyRow(contentPadding = PaddingValues(horizontal = edge, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(labels.size) { i ->
-            val shape = RoundedCornerShape(50)
             val (label, count) = labels[i]
-            Row(Modifier.card(shape) { onSelect(i) }
-                .background(if (i == selected) Palette.accent else Color.White.copy(alpha = 0.08f), shape)
-                .padding(horizontal = 14.dp, vertical = 7.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(label, style = MaterialTheme.typography.labelMedium)
-                count?.let { Text("$it", style = MaterialTheme.typography.labelMedium, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(start = 6.dp)) }
-            }
+            Chip(label + (count?.let { " · $it" } ?: ""), i == selected, compact = true) { onSelect(i) }
         }
     }
 }
+
+/** Episodes per range chip in a long season. */
+private const val EPISODE_RANGE = 50
 
 private fun Playable.code(): String = listOfNotNull(season?.let { "S$it" }, episode?.let { "EPISODE $it" }).joinToString(" · ")
 
@@ -514,12 +578,16 @@ private fun EpisodeRow(api: MainAPI, r: LoadResponse, ep: Playable, libraryVersi
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal val MinimalScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        // A margin from the edges: TVs and projectors cut a few percent off each side (overscan), which hid half
+        // the bottom row. Small moves are ignored, so moving along a row never nudges the page.
+        val margin = if (io.github.sherazi5110.cloudstream.App.isTv) containerSize * 0.07f else 0f
         val trailing = offset + size
-        return when {
-            offset >= 0f && trailing <= containerSize -> 0f
-            offset < 0f && trailing > containerSize -> 0f
-            kotlin.math.abs(offset) < kotlin.math.abs(trailing - containerSize) -> offset
-            else -> trailing - containerSize
+        val d = when {
+            offset >= margin && trailing <= containerSize - margin -> 0f
+            offset < margin && trailing > containerSize - margin -> 0f
+            offset < margin -> offset - margin
+            else -> trailing - (containerSize - margin)
         }
+        return if (kotlin.math.abs(d) < 6f) 0f else d
     }
 }

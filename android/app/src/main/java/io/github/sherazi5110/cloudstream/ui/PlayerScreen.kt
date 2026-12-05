@@ -63,7 +63,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -156,7 +155,7 @@ fun PlayerScreen(screen: Screen.Player) {
 
     // Choosing a source keeps the phone as it's held; it turns to landscape once a video plays.
     val turn = !isTv && (c.started || sheet != Sheet.SOURCES)
-    LaunchedEffect(turn) { if (turn) activity?.requestedOrientation = orientationOf(Settings.playerOrientation) }
+    LaunchedEffect(turn, c.videoTall) { if (turn) activity?.requestedOrientation = orientationOf(Settings.playerOrientation, c.videoTall) }
     // Full screen, landscape on phones, screen kept on.
     DisposableEffect(Unit) {
         val window = activity?.window
@@ -202,8 +201,23 @@ fun PlayerScreen(screen: Screen.Player) {
     androidx.compose.runtime.SideEffect { FocusKeeper.paused = c.started && !controls && sheet == null }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { FocusKeeper.paused = false } }
 
+    // Live TV, full screen (like TiviMate): ← a see-through channel list over the picture, → or Info the channel's
+    // banner (now, next, quality), Menu the channel's menu. ↑/↓ change channel.
+    val liveChannels = screen.channels; val liveChannel = screen.channel
+    var liveList by remember(screen) { mutableStateOf(false) }
+    var liveMenu by remember(screen) { mutableStateOf(false) }
+    var bannerUntil by remember(screen) { mutableStateOf(if (liveChannel != null) System.currentTimeMillis() + 5000 else 0L) }
+    var bannerTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(bannerUntil) { val wait = bannerUntil - System.currentTimeMillis(); if (wait > 0) { delay(wait); bannerTick++ } }
+    val showBanner = { bannerUntil = System.currentTimeMillis() + 5000 }
+    // The channel list or menu closed: the picture takes the remote again (↑/↓ change channel, ← the list…).
+    LaunchedEffect(liveList, liveMenu) { if (liveChannel != null && !liveList && !liveMenu && !controls && sheet == null) { delay(50); runCatching { rootFocus.requestFocus() } } }
+
     BackHandler {
         when {
+            liveMenu -> liveMenu = false
+            liveList -> liveList = false
+            sheet == Sheet.SOURCES && !c.started && c.current == null -> Nav.back()
             sheet != null -> sheet = null
             countdownLeft > 0 -> countdownCancelled = true
             isTv && controls && c.started -> controls = false
@@ -233,10 +247,16 @@ fun PlayerScreen(screen: Screen.Player) {
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!controls && sheet == null && countdownLeft > 0) { playNext(); true }
                         else if (!controls && sheet == null && c.activeSegment != null) { c.skipSegment(); true }
                         else if (!controls && c.started && sheet == null) { c.togglePause(); controls = true; true } else false
-                    KeyEvent.KEYCODE_DPAD_LEFT -> if (!controls && c.started && sheet == null) { c.seekBy(-10_000); true } else false
-                    KeyEvent.KEYCODE_DPAD_RIGHT -> if (!controls && c.started && sheet == null) { c.seekBy(10_000); true } else false
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_MENU ->
-                        if (!controls && c.started && sheet == null) { controls = true; true } else false
+                    // Live TV with the picture alone on screen: the channel keys of a TV remote.
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (liveChannel != null && liveChannels != null && !controls && sheet == null && !liveList && !liveMenu) {
+                        zap(if (e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
+                    } else if (!controls && c.started && sheet == null && !liveList && !liveMenu) { controls = true; true } else false
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (liveChannel != null && liveChannels != null && !controls && sheet == null && !liveList && !liveMenu) { liveList = true; true }
+                        else if (!controls && c.started && sheet == null && !liveList && !liveMenu) { c.seekBy(-10_000); true } else false
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> if (liveChannel != null && !controls && sheet == null && !liveList && !liveMenu) { showBanner(); true }
+                        else if (e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && !controls && c.started && sheet == null && !liveList && !liveMenu) { c.seekBy(10_000); true } else false
+                    KeyEvent.KEYCODE_MENU -> if (liveChannel != null && sheet == null && !liveList) { liveMenu = true; true }
+                        else if (!controls && c.started && sheet == null) { controls = true; true } else false
                     else -> false
                 }
             }
@@ -274,9 +294,9 @@ fun PlayerScreen(screen: Screen.Player) {
         if (!c.started) {
             LoadingOverlay(c, onChoose = { c.stopAutoPlay(); sheet = Sheet.SOURCES })
         } else {
-            if (!isTv) Gestures(locked, onTap = { controls = !controls; poke++ }, onSeek = { c.seekBy(it); poke++ }, onPinch = { pinch = (pinch * it).coerceIn(1f, 4f) })
-            // TV with a mouse: a click on the picture shows the controls (and settings buttons), another hides them.
-            else Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { controls = !controls; poke++ } })
+            // On a TV too: a remote sends no pointer events, but a mouse (an air mouse) then works as on a phone:
+            // click for the controls, double-click ±10 s, hold and drag for volume and brightness, the wheel for volume.
+            Gestures(locked, onTap = { controls = !controls; poke++ }, onSeek = { c.seekBy(it); poke++ }, onPinch = { pinch = (pinch * it).coerceIn(1f, 4f) })
             if (c.buffering && c.error == null) Spinner(Modifier.fillMaxSize())
             if (c.slowWarning && c.error == null) {
                 Row(Modifier.align(Alignment.TopCenter).padding(top = 72.dp).widthIn(max = 640.dp)
@@ -319,8 +339,35 @@ fun PlayerScreen(screen: Screen.Player) {
             }
         }
 
+        if (liveChannel != null) {
+            bannerTick.let { }
+            if (!controls && sheet == null && !liveList && System.currentTimeMillis() < bannerUntil)
+                ChannelBanner(liveChannel, liveChannels, c.measured, Modifier.align(Alignment.BottomCenter))
+            if (liveList && liveChannels != null) LiveChannelList(liveChannels, liveChannel, Modifier.align(Alignment.CenterStart),
+                onPick = { ch -> liveList = false; if (ch.key != liveChannel.key) LivePlayback.play(scope, ch, liveChannels, replace = true) },
+                onClose = { liveList = false })
+            if (liveMenu) {
+                var fav by remember { mutableStateOf(liveChannel.key in io.github.sherazi5110.cloudstream.LiveTv.favourites()) }
+                SimpleDialog(liveChannel.name, { liveMenu = false }) {
+                    @Composable
+                    fun item(label: String, action: () -> Unit) {
+                        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp)
+                            .card(RoundedCornerShape(10.dp)) { liveMenu = false; action() }.background(Palette.surfaceHigh, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 14.dp, vertical = 11.dp))
+                    }
+                    item(if (fav) "★  Remove from favourites" else "☆  Add to favourites") { fav = io.github.sherazi5110.cloudstream.LiveTv.toggleFavourite(liveChannel) }
+                    if (liveChannels != null) item("☰  Channel list") { liveList = true }
+                    item("ⓘ  What's on") { showBanner() }
+                    item("⇄  Try another link") { sheet = Sheet.SOURCES }
+                    item("CC  Subtitles") { sheet = Sheet.SUBTITLES }
+                    item("♪  Audio") { sheet = Sheet.AUDIO }
+                }
+            }
+        }
+
         sheet?.let { s ->
-            if (s == Sheet.SOURCES) SourcesPanel(c) { sheet = null }
+            // Closed without picking (nothing playing or starting): back to the title page, not the loading screen.
+            if (s == Sheet.SOURCES) SourcesPanel(c) { if (!c.started && c.current == null) Nav.back() else sheet = null }
             else if (s == Sheet.SUB_STYLE) SubtitleStylePanel(c) { sheet = null }
             else if (s == Sheet.SUB_SYNC || s == Sheet.AUDIO_SYNC) SyncPanel(c, audio = s == Sheet.AUDIO_SYNC) { sheet = null }
             else SheetPanel(s, c, Modifier.align(Alignment.CenterEnd), onOpen = { sheet = it }) { sheet = null }
@@ -347,7 +394,7 @@ private fun NextEpisodeCard(c: PlayerController, left: Int, modifier: Modifier, 
     }
 }
 
-/** Swipes, taps and pinch on phones: left side brightness, right side volume, double-tap ±10 s. */
+/** Swipes, taps and pinch on phones (and a mouse): left side brightness, right side volume, double-tap ±10 s; a mouse wheel: volume. */
 @Composable
 private fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit, onPinch: (Float) -> Unit) {
     val context = LocalContext.current
@@ -364,6 +411,21 @@ private fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit,
                 onTap = { onTap() },
                 onDoubleTap = { p -> if (!locked) { val ms = if (p.x < size.width / 2) -10_000L else 10_000L; onSeek(ms); seekFlash = ms } },
             )
+        }
+        .pointerInput(locked) {
+            if (locked) return@pointerInput
+            // The mouse wheel: one volume step per notch, up for louder.
+            awaitPointerEventScope {
+                while (true) {
+                    val e = awaitPointerEvent()
+                    if (e.type != androidx.compose.ui.input.pointer.PointerEventType.Scroll) continue
+                    val dy = e.changes.sumOf { it.scrollDelta.y.toDouble() }
+                    if (dy == 0.0) continue
+                    audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, if (dy < 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER, 0)
+                    indicator = false to audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+                    e.changes.forEach { it.consume() }
+                }
+            }
         }
         .pointerInput(locked) {
             if (locked) return@pointerInput
@@ -462,12 +524,12 @@ private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (
             }
             if (!isTv) {
                 val ctx = androidx.compose.ui.platform.LocalContext.current
-                // Rotation: landscape (either way), portrait (vertical videos, shorts) or as the device is held; remembered.
+                // Rotation: as the video (portrait for tall videos), landscape, portrait or as the device is held; remembered.
                 RoundIcon(Icons.Filled.ScreenRotation, "Rotate") {
-                    val next = when (Settings.playerOrientation) { "LANDSCAPE" -> "PORTRAIT"; "PORTRAIT" -> "AUTO"; else -> "LANDSCAPE" }
+                    val next = when (Settings.playerOrientation) { "VIDEO" -> "LANDSCAPE"; "LANDSCAPE" -> "PORTRAIT"; "PORTRAIT" -> "AUTO"; else -> "VIDEO" }
                     Settings.playerOrientation = next
-                    ctx.findActivity()?.requestedOrientation = orientationOf(next)
-                    io.github.sherazi5110.cloudstream.App.toast(when (next) { "PORTRAIT" -> "Portrait"; "AUTO" -> "Rotates with the device"; else -> "Landscape" })
+                    ctx.findActivity()?.requestedOrientation = orientationOf(next, c.videoTall)
+                    io.github.sherazi5110.cloudstream.App.toast(when (next) { "VIDEO" -> "Turns to match the video"; "PORTRAIT" -> "Portrait"; "AUTO" -> "Rotates with the device"; else -> "Landscape" })
                     poke()
                 }
                 // Picture in picture: the video keeps playing in a small window over other apps.
@@ -625,9 +687,9 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
             Sheet.SUBTITLES -> buildList {
                 val spu = c.spuTracks()
                 val currentSpu = c.spuTrack()
-                add(Option("Off", null, currentSpu == -1 && c.selectedSubtitle == null) { c.setSpu(-1); onClose() })
-                spu.filter { it.id != -1 }.forEach { t -> add(Option(t.name, "In the video", t.id == currentSpu && c.selectedSubtitle == null) { c.setSpu(t.id); onClose() }) }
-                c.subtitles.forEach { s -> add(Option(s.lang, "From ${c.api.name}", s.url == c.selectedSubtitle) { c.addSubtitle(s); onClose() }) }
+                add(Option("Off", null, currentSpu == -1 && c.selectedSubtitle == null) { c.pickSpu(-1); onClose() })
+                spu.filter { it.id != -1 }.forEach { t -> add(Option(t.name, "In the video", t.id == currentSpu && c.selectedSubtitle == null) { c.pickSpu(t.id); onClose() }) }
+                c.subtitles.forEach { s -> add(Option(s.lang, "From ${c.api.name}", s.url == c.selectedSubtitle) { c.pickSubtitle(s); onClose() }) }
                 c.addedFiles.forEach { (f, name) -> add(Option(name, if ("→" in name) "Translated" else "Online", f.absolutePath == c.selectedSubtitle) { c.selectFile(f); onClose() }) }
                 add(Option("Sync subtitles", if (c.subtitleDelay == 0L) "Earlier or later, to match the voices" else delayText(c.subtitleDelay), false) { onOpen(Sheet.SUB_SYNC) })
                 add(Option("Subtitle style", "Size, colour, font, outline, background, position…", false) { onOpen(Sheet.SUB_STYLE) })
@@ -644,7 +706,7 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
                     onClose()
                 }
             }
-            Sheet.AUDIO -> c.audioTracks().filter { it.id != -1 }.map { t -> Option(t.name, null, t.id == c.audioTrack()) { c.setAudio(t.id); onClose() } } +
+            Sheet.AUDIO -> c.audioTracks().filter { it.id != -1 }.map { t -> Option(t.name, null, t.id == c.audioTrack()) { c.pickAudio(t.id); onClose() } } +
                 Option("Volume boost: ${c.boost}%", "Louder than the device's maximum, for quiet streams", c.boost > 100) { onOpen(Sheet.BOOST) } +
                 Option(if (Settings.passthrough) "Surround passthrough (5.1/7.1): On" else "Surround passthrough (5.1/7.1): Off",
                     "On: Dolby and DTS go as they are to your receiver or soundbar. Off: the app plays 5.1 itself (all channels on TVs and receivers, mixed to stereo on phones)",
@@ -709,8 +771,10 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
 }
 
 /** Settings.playerOrientation → the activity's requested orientation. */
-internal fun orientationOf(setting: String) = when (setting) {
+internal fun orientationOf(setting: String, videoTall: Boolean? = null) = when (setting) {
     "PORTRAIT" -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+    // As the video: a tall video (filmed on a phone) in portrait, everything else in landscape.
+    "VIDEO" -> if (videoTall == true) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     "AUTO" -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
 }
@@ -721,4 +785,62 @@ private fun inPip(): Boolean {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     androidx.compose.ui.platform.LocalConfiguration.current  // read so this recomposes when the window changes
     return android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N && ctx.findActivity()?.isInPictureInPictureMode == true
+}
+
+/** Live TV's banner: number, channel, what's on and next, time, progress, picture quality. Hides after 5 s. */
+@Composable
+private fun ChannelBanner(ch: io.github.sherazi5110.cloudstream.LiveTv.Channel, list: List<io.github.sherazi5110.cloudstream.LiveTv.Channel>?, quality: String?, modifier: Modifier) {
+    val now = System.currentTimeMillis()
+    val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+    val (cur, next) = remember(ch) { io.github.sherazi5110.cloudstream.LiveTv.nowNext(ch, now) }
+    val number = list?.indexOfFirst { it.key == ch.key }?.takeIf { it >= 0 }?.plus(1)
+    Row(modifier.padding(24.dp).widthIn(max = 900.dp).fillMaxWidth().background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(16.dp)).padding(18.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        ChannelLogo(ch, 64.dp)
+        Column(Modifier.weight(1f)) {
+            Text(listOfNotNull(number?.toString(), ch.name).joinToString("   "), style = MaterialTheme.typography.titleSmall, color = Palette.muted, maxLines = 1)
+            Text(cur?.title ?: ch.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(listOfNotNull(quality, cur?.let { "${time.format(Date(it.start))} – ${time.format(Date(it.stop))}" } ?: time.format(Date(now)))
+                .joinToString("   ·   "), style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            cur?.let { ProgressLine(((now - it.start).toFloat() / (it.stop - it.start).coerceAtLeast(1)).coerceIn(0f, 1f), Modifier.widthIn(max = 300.dp).padding(vertical = 6.dp)) }
+            next?.let { Text("Next  ${time.format(Date(it.start))}  ${it.title}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+        }
+    }
+}
+
+/** The see-through channel list over the picture (← while watching): OK switches channel, Back closes it. */
+@Composable
+private fun LiveChannelList(list: List<io.github.sherazi5110.cloudstream.LiveTv.Channel>, current: io.github.sherazi5110.cloudstream.LiveTv.Channel,
+                            modifier: Modifier, onPick: (io.github.sherazi5110.cloudstream.LiveTv.Channel) -> Unit, onClose: () -> Unit) {
+    val now = remember { System.currentTimeMillis() }
+    val start = remember { list.indexOfFirst { it.key == current.key }.coerceAtLeast(0) }
+    val state = androidx.compose.foundation.lazy.rememberLazyListState((start - 3).coerceAtLeast(0))
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
+    FocusOverlay("channel list") { trap ->
+        Column(trap.then(modifier).fillMaxHeight().width(420.dp).background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.88f), Color.Black.copy(alpha = 0.55f))))
+            .padding(vertical = 16.dp)) {
+            Text("Channels", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
+            LazyColumn(state = state, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                items(list.size, key = { list[it].key }) { i ->
+                    val ch = list[i]
+                    val cur = remember(ch) { io.github.sherazi5110.cloudstream.LiveTv.nowNext(ch, now).first }
+                    Row(Modifier.fillMaxWidth().then(if (i == start) Modifier.focusRequester(first) else Modifier)
+                        .card(RoundedCornerShape(10.dp), focusScale = 1.02f) { onPick(ch) }
+                        .background(if (ch.key == current.key) Palette.accent.copy(alpha = 0.22f) else Color.Transparent, RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("${i + 1}", style = MaterialTheme.typography.labelMedium, color = Palette.muted, modifier = Modifier.width(34.dp))
+                        ChannelLogo(ch, 32.dp)
+                        Column(Modifier.weight(1f)) {
+                            Text(ch.name, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            cur?.let {
+                                Text(it.title, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                ProgressLine(((now - it.start).toFloat() / (it.stop - it.start).coerceAtLeast(1)).coerceIn(0f, 1f), Modifier.padding(top = 4.dp))
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }

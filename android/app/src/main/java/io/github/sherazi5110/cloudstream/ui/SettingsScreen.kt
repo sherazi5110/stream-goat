@@ -1,6 +1,16 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.input.key.type
+
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+
+import androidx.compose.ui.layout.boundsInRoot
+
+import androidx.compose.ui.layout.onGloballyPositioned
+
 import androidx.compose.material.icons.filled.BugReport
+import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
@@ -36,6 +46,8 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Extension
 import androidx.compose.material.icons.filled.Backup
@@ -51,7 +63,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +82,7 @@ import io.github.sherazi5110.cloudstream.App
 import io.github.sherazi5110.cloudstream.DnsProvider
 import io.github.sherazi5110.cloudstream.LiveTv
 import io.github.sherazi5110.cloudstream.Metadata
+import io.github.sherazi5110.cloudstream.MdbList
 import io.github.sherazi5110.cloudstream.Network
 import io.github.sherazi5110.cloudstream.PluginManager
 import io.github.sherazi5110.cloudstream.Profiles
@@ -88,6 +100,8 @@ enum class Section(val title: String, val text: String, val icon: ImageVector) {
     APPEARANCE("Appearance", "Theme, accent colour, layout", Icons.Filled.Palette),
     PLAYER("Player", "Sources, quality, subtitles, audio", Icons.Filled.PlayCircle),
     LIVETV("Live TV", "M3U playlists, Xtream Codes, guides", Icons.Filled.LiveTv),
+    MUSIC("Music", "Charts for your country and languages, background play", Icons.Filled.MusicNote),
+    YOUTUBE("YouTube", "Phone or TV look", Icons.Filled.SmartDisplay),
     WETRAKR("WeTrakr sync", "Mark what you watch on WeTrakr", Icons.Filled.Sync),
     HIDDEN("Hidden content", "Titles you hid, with Restore", Icons.Filled.VisibilityOff),
     METADATA("Metadata & integrations", "TMDB, IMDb ratings, AniList", Icons.Filled.Star),
@@ -98,14 +112,28 @@ enum class Section(val title: String, val text: String, val icon: ImageVector) {
 
 /** Settings (the "More" tab on phones): sections in a list; on wide screens the section shows beside it. */
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen() = TvCalmScroll { SettingsScreenContent() }
+
+/**
+ * TV: Settings scrolls only when what's selected would leave the screen. Android TV's own rule places every request
+ * at a fixed point, and a text box asks twice (the box, then its cursor), so the page bounced while typing.
+ */
+@Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun TvCalmScroll(content: @Composable () -> Unit) {
+    if (isTv) androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) { content() }
+    else content()
+}
+
+@Composable
+private fun SettingsScreenContent() {
     var selected by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Section.PROFILES) }
     val wide = isWide
     // Back inside a section goes to the section list first (it used to leave Settings for Home at once).
     val selectedRow = remember { androidx.compose.ui.focus.FocusRequester() }
-    val content = backToHeader(selectedRow)
+    val (content, list) = backToHeaderPair(selectedRow)
     Row(Modifier.fillMaxSize().statusBarsPadding()) {
-        Column(Modifier.then(if (wide) Modifier.width(300.dp) else Modifier.fillMaxWidth()).fillMaxHeight()
+        Column(list.then(if (wide) Modifier.width(300.dp) else Modifier.fillMaxWidth()).fillMaxHeight()
             .verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = LocalBottomInset.current), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
                 Text("Settings", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
@@ -132,7 +160,17 @@ fun SettingsScreen() {
                 }
             }
         }
-        if (wide) Column(content.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()).padding(24.dp).widthIn(max = 760.dp)) {
+        // TV: ↑/↓ move one line at a time inside the section (the usual search skipped lines).
+        var area by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
+        if (wide) Column(content.weight(1f).fillMaxHeight()
+            .onGloballyPositioned { area = it.boundsInRoot() }
+            .onPreviewKeyEvent { e ->
+                val k = e.nativeKeyEvent.keyCode
+                isTv && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown &&
+                    (k == android.view.KeyEvent.KEYCODE_DPAD_DOWN || k == android.view.KeyEvent.KEYCODE_DPAD_UP) &&
+                    area?.let { FocusKeeper.moveLine(k == android.view.KeyEvent.KEYCODE_DPAD_DOWN, it) } == true
+            }
+            .verticalScroll(rememberScrollState()).padding(24.dp).widthIn(max = 760.dp)) {
             Text(selected.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 12.dp))
             SectionContent(selected)
         }
@@ -143,10 +181,10 @@ fun SettingsScreen() {
 @Composable
 fun SettingsPageScreen(screen: Screen.SettingsPage) {
     val section = Section.valueOf(screen.section)
-    Column(Modifier.fillMaxSize()) {
+    TvCalmScroll { Column(Modifier.fillMaxSize()) {
         BackBar(section.title)
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) { SectionContent(section) }
-    }
+    } }
 }
 
 @Composable
@@ -158,6 +196,8 @@ private fun SectionContent(s: Section) {
         Section.APPEARANCE -> AppearanceSection()
         Section.PLAYER -> PlayerSection()
         Section.LIVETV -> LiveTvSection()
+        Section.MUSIC -> MusicSettings()
+        Section.YOUTUBE -> YouTubeSettings()
         Section.WETRAKR -> WeTrakrSection()
         Section.METADATA -> MetadataSection()
         Section.NETWORK -> NetworkSection()
@@ -218,18 +258,11 @@ private fun ProfilesSection() {
 private fun AppearanceSection() {
     var intro by remember { mutableStateOf(Settings.startupAnimation) }
     SwitchRow("Startup animation", "The short Stream Goat intro when the app opens (tap to skip).", intro) { intro = it; Settings.startupAnimation = it }
-    Heading("Presets")
-    ChoiceChips(ThemePreset.entries, { it.label }, { ThemeState.preset == it }) { ThemeState.apply(it) }
-    Heading("Theme")
-    ChoiceChips(ThemeMode.entries, { it.label }, { ThemeState.mode == it }) { ThemeState.changeMode(it) }
-    Heading("Accent colour")
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Accent.entries.forEach { a ->
-            val on = ThemeState.accentHex.equals(a.hex, true)
-            Box(Modifier.size(40.dp).card(CircleShape) { ThemeState.changeAccent(a.hex) }.background(colorOf(a.hex), CircleShape)
-                .then(if (on) Modifier.border(3.dp, Color.White, CircleShape) else Modifier))
-        }
-    }
+    Heading("Language")
+    ChoiceChips(io.github.sherazi5110.cloudstream.I18n.languages.keys.toList(), { io.github.sherazi5110.cloudstream.I18n.languages.getValue(it) },
+        { it == Settings.appLanguage }) { io.github.sherazi5110.cloudstream.I18n.change(it) }
+    Hint("The app's own words. Titles, plots and extension names come from the extensions.")
+    ThemeSettings()
     Heading("Logo")
     // The goat: a rainbow, or the accent colour.
     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -267,6 +300,38 @@ private fun AppearanceSection() {
     SwitchRow("YouTube tab", "YouTube's TV app: made for Android TV and a remote, not for touch screens. Off hides the tab.", yt) {
         yt = it; io.github.sherazi5110.cloudstream.Settings.showYouTube = it
         if (!it && Nav.tab == Tab.YOUTUBE) Nav.select(Tab.HOME)
+    }
+    var live by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.showLiveTv) }
+    SwitchRow("Live TV tab", "Off hides the tab (your sources and favourites stay).", live) {
+        live = it; io.github.sherazi5110.cloudstream.Settings.showLiveTv = it
+        if (!it && Nav.tab == Tab.LIVE) Nav.select(Tab.HOME)
+    }
+    var music by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.showMusic) }
+    SwitchRow("Music tab", "Off hides the tab (your playlists and liked songs stay).", music) {
+        music = it; io.github.sherazi5110.cloudstream.Settings.showMusic = it
+        if (!it && Nav.tab == Tab.MUSIC) Nav.select(Tab.HOME)
+    }
+
+    // How much memory the app allows itself: TV sticks and 1–2 GB phones stay smooth on Saver.
+    Heading("Memory use")
+    var memMode by remember { mutableStateOf(Settings.memoryMode) }
+    val mem = io.github.sherazi5110.cloudstream.Memory
+    ChoiceChips(listOf("") + io.github.sherazi5110.cloudstream.Memory.Level.entries.map { it.name },
+        { if (it.isEmpty()) "Automatic (${mem.automatic.label})" else io.github.sherazi5110.cloudstream.Memory.Level.valueOf(it).label }, { it == memMode }) {
+        memMode = it; Settings.memoryMode = it; mem.trim(deep = true)
+    }
+    Hint(when (mem.level) {
+        io.github.sherazi5110.cloudstream.Memory.Level.SAVER -> "Saver: fewer pictures and titles kept in memory, a small video buffer, extensions load two at a time, no blur. For TV sticks and phones with 1–2 GB."
+        io.github.sherazi5110.cloudstream.Memory.Level.BALANCED -> "Balanced: for devices with 3–4 GB."
+        io.github.sherazi5110.cloudstream.Memory.Level.PERFORMANCE -> "Performance: keeps more in memory for faster scrolling and going back. For devices with 6 GB or more."
+    } + " This device has ${if (mem.deviceMb > 0) "%.1f GB".format(mem.deviceMb / 1024.0) else "unknown"} RAM. Some changes apply after a restart.")
+    var usage by remember { mutableStateOf("Stream Goat is using ${mem.usedMb()} MB of ${mem.maxMb()} MB it may use.") }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(usage, style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+        PillButton("Free memory now", null, primary = false, compact = true) {
+            mem.trim(deep = true); System.gc()
+            usage = "Stream Goat is using ${mem.usedMb()} MB of ${mem.maxMb()} MB it may use."
+        }
     }
 
     Heading("Pictures")
@@ -350,16 +415,21 @@ private fun PlayerSection() {
     Heading("Audio language")
     var audio by remember { mutableStateOf(Settings.audioLanguage) }
     LanguageChips(audio) { audio = it; Settings.audioLanguage = it }
-    OutlinedTextField(audio, { audio = it; Settings.audioLanguage = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(audio, { audio = it; Settings.audioLanguage = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp),
         label = { Text("Or type codes, in order, e.g. hi,en") })
     Hint("Sources whose names say this language (\"Hindi\", \"Dual audio [Hindi + English]\") come first, and in a source with several " +
         "audio tracks this one is picked. Leave empty for the stream's default.")
     Heading("Subtitles")
     var subs by remember { mutableStateOf(Settings.subtitleLanguage) }
     LanguageChips(subs) { subs = it; Settings.subtitleLanguage = it }
-    OutlinedTextField(subs, { subs = it; Settings.subtitleLanguage = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(subs, { subs = it; Settings.subtitleLanguage = it.trim() }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp),
         label = { Text("Or type codes, in order, e.g. en or ar,en") })
-    Hint("Turned on by themselves when the source has them. Online subtitles (OpenSubtitles, no account) are in the player's Subtitles menu.")
+    Hint("In your order: the first language found is turned on (in the video, else the source's subtitles), otherwise the next one. " +
+        "Online subtitles (OpenSubtitles, no account) are also in the player's Subtitles menu.")
+    var online by remember { mutableStateOf(Settings.subtitleOnline) }
+    SwitchRow("Find them online when the source has none", "Searches OpenSubtitles for your languages, in the same order.", online) {
+        online = it; Settings.subtitleOnline = it
+    }
     Heading("Sound")
     var level by remember { mutableStateOf(Settings.levelAudio) }
     SwitchRow("Even out loud and quiet sounds", "Quieter music and explosions, clearer voices: good on TVs and at night. Also in the player's Audio menu.", level) {
@@ -369,7 +439,7 @@ private fun PlayerSection() {
     var rotation by remember { mutableStateOf(Settings.playerOrientation) }
     if (!isTv) {
         Text("Rotation", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 4.dp))
-        ChoiceChips(listOf("LANDSCAPE", "PORTRAIT", "AUTO"), { mapOf("LANDSCAPE" to "Landscape", "PORTRAIT" to "Portrait", "AUTO" to "As the device is held")[it]!! }, { it == rotation }) {
+        ChoiceChips(listOf("VIDEO", "LANDSCAPE", "PORTRAIT", "AUTO"), { mapOf("VIDEO" to "As the video", "LANDSCAPE" to "Landscape", "PORTRAIT" to "Portrait", "AUTO" to "As the device is held")[it]!! }, { it == rotation }) {
             rotation = it; Settings.playerOrientation = it
         }
     }
@@ -380,6 +450,64 @@ private fun PlayerSection() {
     }
     Hint("The player's resize button switches between Fit, Fill and Stretch with one tap.")
     TorrentSettings()
+}
+
+/** Settings → Music: the charts' country and languages, background play, quality, and the setup again. */
+@Composable
+internal fun MusicSettings() {
+    Heading("Charts")
+    MusicChoices()
+    Heading("Playing")
+    var bg by remember { mutableStateOf(Settings.musicBackground) }
+    SwitchRow("Play in the background", "Music keeps playing after you leave Music (it always does with the screen off). Its notification controls it.", bg) {
+        bg = it; Settings.musicBackground = it
+    }
+    var hq by remember { mutableStateOf(Settings.musicHighQuality) }
+    SwitchRow("High quality", "The best sound YouTube has. Off: up to 160 kbps, less data.", hq) { hq = it; Settings.musicHighQuality = it }
+    PillButton("Run the setup again", null, primary = false, compact = true, modifier = Modifier.padding(top = 10.dp)) {
+        Settings.musicSetupDone = false; Nav.select(Tab.MUSIC)
+    }
+}
+
+/** The country and song languages for Music's charts (Settings → Music, and Music's first-time setup). */
+@Composable
+internal fun MusicChoices() {
+    var country by remember { mutableStateOf(Settings.musicCountry.ifBlank { java.util.Locale.getDefault().country.lowercase() }) }
+    var langs by remember { mutableStateOf(Settings.musicLanguages) }
+    var picking by remember { mutableStateOf(false) }
+    Text("Your country", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 6.dp))
+    Box {
+        Chip("🌍 " + java.util.Locale("", country.uppercase()).getDisplayCountry(java.util.Locale.ENGLISH).ifBlank { country.uppercase() } + " ▾", true) { picking = true }
+        androidx.compose.material3.DropdownMenu(picking, { picking = false }, Modifier.heightIn(max = 420.dp).freshOkOnly()) {
+            java.util.Locale.getISOCountries().map { it to java.util.Locale("", it).getDisplayCountry(java.util.Locale.ENGLISH) }.sortedBy { it.second }.forEach { (cc, name) ->
+                androidx.compose.material3.DropdownMenuItem(text = { Text(name) }, onClick = {
+                    picking = false; country = cc.lowercase(); Settings.musicCountry = country
+                })
+            }
+        }
+    }
+    Text("Song languages (pick one or more)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 14.dp, bottom = 6.dp))
+    ChoiceChips(io.github.sherazi5110.cloudstream.MusicCharts.languages.keys.toList(), { l -> langs.indexOf(l).takeIf { it >= 0 }?.let { "${it + 1}. $l" } ?: l }, { it in langs }) { l ->
+        langs = if (l in langs) langs - l else langs + l
+        Settings.musicLanguages = langs
+    }
+    Hint("Music's Home shows the top songs in your country, in each language and worldwide, from free public charts (Apple Music, Deezer). They play from YouTube.")
+}
+
+/** Settings → YouTube: its look on phones and tablets. */
+@Composable
+internal fun YouTubeSettings() {
+    var look by remember { mutableStateOf(Settings.youtubeLook) }
+    Heading("Look")
+    ChoiceChips(listOf("auto", "phone", "tv"), { when (it) { "phone" -> "Phone"; "tv" -> "TV"; else -> "Automatic" } }, { it == look }) {
+        look = it; Settings.youtubeLook = it
+    }
+    Hint("Automatic: YouTube's phone site on phones and tablets (touch), its TV app on TVs (remote). Both without ads.")
+    var yt by remember { mutableStateOf(Settings.showYouTube) }
+    SwitchRow("YouTube tab", "Off hides the tab.", yt) {
+        yt = it; Settings.showYouTube = it
+        if (!it && Nav.tab == Tab.YOUTUBE) Nav.select(Tab.HOME)
+    }
 }
 
 @Composable
@@ -433,14 +561,14 @@ private fun LiveTvSection() {
         }
     }
     ChoiceChips(LiveTv.Kind.entries, { it.label }, { it == kind }) { kind = it }
-    OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), label = {
+    OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = {
         Text(when (kind) { LiveTv.Kind.M3U -> "Playlist address (.m3u)"; LiveTv.Kind.XTREAM -> "Server address"; LiveTv.Kind.STREMIO -> "Add-on manifest address" })
     })
-    if (kind != LiveTv.Kind.STREMIO) OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Name (optional)") })
-    if (kind == LiveTv.Kind.M3U) OutlinedTextField(epg, { epg = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("XMLTV guide address (optional)") })
+    if (kind != LiveTv.Kind.STREMIO) OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Name (optional)") })
+    if (kind == LiveTv.Kind.M3U) OutlinedTextField(epg, { epg = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("XMLTV guide address (optional)") })
     if (kind == LiveTv.Kind.XTREAM) {
-        OutlinedTextField(user, { user = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Username") })
-        OutlinedTextField(pass, { pass = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp), label = { Text("Password") },
+        OutlinedTextField(user, { user = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Username") })
+        OutlinedTextField(pass, { pass = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Password") },
             visualTransformation = PasswordVisualTransformation())
     }
     Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -532,11 +660,74 @@ private fun LiveTvSection() {
 
 @Composable
 private fun MetadataSection() {
+    Heading("MDBList")
+    var mdbKey by remember { mutableStateOf(Settings.mdblistKey) }
+    androidx.compose.material3.OutlinedTextField(mdbKey, { mdbKey = it.trim(); Settings.mdblistKey = it.trim() }, singleLine = true,
+        label = { Text("API key (optional)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+        modifier = Modifier.remoteStop().fillMaxWidth())
+    Hint("MDBList (mdblist.com) is a free site of movie and show lists (\"Trending this week\", \"Best horror\"…). Each list you add becomes a row on Home. " +
+        "Easiest: add your free key (mdblist.com → sign in → Preferences → API key), then Browse lists and tap the ones you want. The key also shows lists you make on the site. Kept on this device only.")
+    var links by remember { mutableStateOf(Settings.mdblistLinks.joinToString("\n")) }
+    var browsing by remember { mutableStateOf(false) }
+    PillButton("Browse lists", null, primary = true, compact = true, modifier = Modifier.padding(top = 4.dp)) { browsing = true }
+    if (browsing) MdbBrowse({ browsing = false }) { link ->
+        val now = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() }
+        val next = if (link in now) now - link else now + link
+        Settings.mdblistLinks = next; links = next.joinToString("\n")
+    }
+    // One list at a time: paste its link, Add; each added list has its own delete button.
+    var newLink by remember { mutableStateOf("") }
+    var linkError by remember { mutableStateOf<String?>(null) }
+    fun addLink() {
+        val found = Regex("(?:https?://)?(?:www\\.)?mdblist\\.com/lists/[^\\s]+").findAll(newLink).map { it.value.trim().trimEnd('/') }.toList()
+        if (found.isEmpty()) { linkError = "That isn't a list link: it looks like https://mdblist.com/lists/user/list-name"; return }
+        val now = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() }
+        val next = now + found.map { if (it.startsWith("http")) it else "https://$it" }.filter { it !in now }
+        Settings.mdblistLinks = next; links = next.joinToString("\n"); newLink = ""; linkError = null
+    }
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.OutlinedTextField(newLink, { newLink = it; linkError = null }, singleLine = true,
+            label = { Text("Paste a list's link") }, placeholder = { Text("https://mdblist.com/lists/user/list-name") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { addLink() }), modifier = Modifier.remoteStop().weight(1f))
+        PillButton("Add", Icons.Filled.Add, compact = true, modifier = Modifier.padding(start = 10.dp)) { addLink() }
+    }
+    linkError?.let { Hint(it) }
+    val shownLinks = links.lines().map { it.trim() }.filter { it.isNotEmpty() }
+    // Up and down change the order of the rows on Home.
+    fun move(from: Int, to: Int) {
+        val next = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() }.toMutableList()
+        if (from !in next.indices || to !in next.indices) return
+        next.add(to, next.removeAt(from))
+        Settings.mdblistLinks = next; links = next.joinToString("\n")
+    }
+    shownLinks.forEachIndexed { index, link ->
+        Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(link.substringAfter("/lists/").replace('/', ' ').replace('-', ' '), style = MaterialTheme.typography.bodyLarge,
+                maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            if (index > 0) IconAction(Icons.Filled.KeyboardArrowUp, "Move up") { move(index, index - 1) }
+            if (index < shownLinks.lastIndex) IconAction(Icons.Filled.KeyboardArrowDown, "Move down") { move(index, index + 1) }
+            IconAction(Icons.Filled.Delete, "Remove") {
+                val next = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() && it != link }
+                Settings.mdblistLinks = next; links = next.joinToString("\n")
+            }
+        }
+    }
+    Hint("Pick MDBList in Home's extension picker to see your lists, a row each. Opening a title searches all your extensions for it.")
+    val checkScope = rememberCoroutineScope()
+    var report by remember { mutableStateOf<List<String>?>(null) }
+    PillButton("Check lists", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
+        report = listOf("Checking…")
+        checkScope.launch {
+            report = MdbList.check().map { r -> if (r.row != null) "✓ ${r.name}: ${r.row.items.size} titles" else "✗ ${r.name}: ${r.problem}" }
+        }
+    }
+    report?.forEach { Hint(it) }
     val scope = rememberCoroutineScope()
     var key by remember { mutableStateOf(Metadata.tmdbKey) }
     var status by remember { mutableStateOf<String?>(null) }
     Hint("Add your free TMDB key (themoviedb.org → Settings → API) for ratings on posters, wide backdrops and title logos, cast with photos, trailers and similar titles. IMDb ratings (Cinemeta) and AniList scores need no key.")
-    OutlinedTextField(key, { key = it.trim(); Metadata.tmdbKey = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(key, { key = it.trim(); Metadata.tmdbKey = it.trim() }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp),
         label = { Text("TMDB API key (v3) or read access token (v4)") })
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         PillButton("Test key", null, primary = false, compact = true) {
@@ -559,7 +750,7 @@ private fun MetadataSection() {
     var anilist by remember { mutableStateOf(Metadata.anilist) }
     SwitchRow("AniList scores for anime", null, anilist) { anilist = it; Metadata.anilist = it }
     var lang by remember { mutableStateOf(Metadata.language) }
-    OutlinedTextField(lang, { lang = it.trim(); Metadata.language = it.trim() }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(lang, { lang = it.trim(); Metadata.language = it.trim() }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp),
         label = { Text("Language, e.g. en-US") })
     Heading("Cache")
     var stats by remember { mutableStateOf(Metadata.cacheStats()) }
@@ -615,6 +806,7 @@ private fun AboutSection() {
         }
     }
     Hint("GPL-3.0. Extensions and their content come from third parties; this app hosts nothing.")
+    Hint("Profile avatars from DiceBear (dicebear.com): Adventurer and Lorelei by Lisa Wischofsky, Big Smile by Ashley Seo, Micah by Micah Lanier, Personas by Draftbit (CC BY 4.0; Lorelei CC0), Notionists by Zoish (CC0), Avataaars by Pablo Stanley (free for any use).")
 }
 
 /** Settings → Player → Torrents: off until the person has read what it means. */
@@ -649,16 +841,20 @@ private fun TorrentSettings() {
 /** Common languages as chips that add or remove their code in a "hi,en" setting (order kept). */
 @Composable
 private fun LanguageChips(value: String, onChange: (String) -> Unit) {
-    val codes = listOf("en", "hi", "ur", "ta", "te", "ml", "bn", "pa", "ja", "ko", "zh", "es", "fr", "de", "ar", "tr", "pt", "ru", "id")
     val chosen = value.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }
+    // The chosen ones first, in your order (numbered), then the rest.
+    val all = listOf("en", "hi", "ur", "ar", "es", "fr", "de", "it", "pt", "tr", "ru", "hr", "sr", "bs", "mk", "sl", "sq", "pl", "cs",
+        "sk", "hu", "ro", "bg", "el", "nl", "sv", "no", "da", "fi", "uk", "fa", "he", "ta", "te", "ml", "bn", "pa", "ja", "ko", "zh",
+        "id", "ms", "vi", "th")
+    val codes = chosen.filter { it in all } + all.filterNot { it in chosen }
     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
         items(codes.size) { i ->
             val code = codes[i]
             val on = code in chosen || io.github.sherazi5110.cloudstream.Engine.languageName(code).lowercase() in chosen
-            Text(io.github.sherazi5110.cloudstream.Engine.languageName(code), style = MaterialTheme.typography.labelLarge, modifier = Modifier
-                .card(RoundedCornerShape(50)) { onChange((if (on) chosen.filterNot { it == code } else chosen + code).joinToString(",")) }
-                .background(if (on) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                .padding(horizontal = 14.dp, vertical = 8.dp))
+            val rank = chosen.indexOf(code).takeIf { it >= 0 }?.let { "${it + 1}. " } ?: ""
+            Chip(rank + io.github.sherazi5110.cloudstream.Engine.languageName(code), on) {
+                onChange((if (on) chosen.filterNot { it == code } else chosen + code).joinToString(","))
+            }
         }
     }
 }
@@ -770,3 +966,43 @@ private fun HiddenTitlesSection() {
 }
 
 
+
+/** MDBList's popular lists (or a search): tap one to add it to Home, again to remove it. */
+@Composable
+private fun MdbBrowse(onClose: () -> Unit, onToggle: (String) -> Unit) {
+    var query by remember { mutableStateOf("") }
+    var lists by remember { mutableStateOf<List<MdbList.ListInfo>?>(null) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var asked by remember { mutableStateOf("") }
+    var on by remember { mutableStateOf(Settings.mdblistLinks.map { it.trim() }.toSet()) }
+    androidx.compose.runtime.LaunchedEffect(asked) {
+        lists = null; error = null
+        runCatching { MdbList.browse(asked) }.onSuccess { lists = it }.onFailure { error = it.message ?: it.toString(); lists = emptyList() }
+    }
+    SimpleDialog("MDBList lists", onClose, confirm = "Done", onConfirm = onClose) {
+        androidx.compose.material3.OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Search lists (e.g. netflix, horror, anime)") },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { asked = query }), modifier = Modifier.remoteStop().fillMaxWidth())
+        Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Search", null, primary = false, compact = true) { asked = query }
+            if (asked.isNotEmpty()) PillButton("Popular", null, primary = false, compact = true) { query = ""; asked = "" }
+        }
+        error?.let { Hint(it) }
+        val l = lists
+        if (l == null) Spinner(Modifier.fillMaxWidth().then(Modifier.heightIn(min = 120.dp)))
+        else if (l.isEmpty() && error == null) Hint("No lists found.")
+        else androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxWidth().heightIn(max = 420.dp)) {
+            items(l.size) { i ->
+                val it = l[i]
+                val added = it.link in on
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(it.name, style = MaterialTheme.typography.titleSmall)
+                        Text("by ${it.user} · ${it.items} titles · ${it.likes} likes", style = MaterialTheme.typography.bodySmall)
+                    }
+                    Chip(if (added) "✓ On Home" else "Add", added, compact = true) { onToggle(it.link); on = if (added) on - it.link else on + it.link }
+                }
+            }
+        }
+    }
+}

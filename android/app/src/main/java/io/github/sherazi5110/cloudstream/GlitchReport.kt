@@ -54,6 +54,7 @@ object GlitchReport {
         is Screen.Repository -> "Repository: ${screen.name}"
         Screen.AddFromPhone -> "Add from phone"
         Screen.ProviderTests -> "Test all extensions"
+        Screen.Discover -> "Discover"
     }
 
     /** Starts a report about what [activity] shows now: takes the picture first, then opens the form. */

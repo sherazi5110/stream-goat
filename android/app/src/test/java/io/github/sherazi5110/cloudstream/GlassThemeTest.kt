@@ -39,6 +39,8 @@ class GlassThemeTest {
     @After
     fun tearDown() { setMode(ThemeMode.DARK) }
 
+    @Test fun tabletHome() = paparazzi.snapshot("glass-tablet-home") { CloudStreamTheme { AppRoot() } }
+
     @Test fun sourcesPanel() {
         val links = kotlinx.coroutines.runBlocking {
             listOf("HubDrive HubCloud [FSLv2] 1080p WEB-DL x264 2.1 GB", "Hblinks HubCloud [Pixeldrain] 1080p 10bit HEVC 1.4 GB",

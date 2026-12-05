@@ -32,7 +32,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -77,23 +76,27 @@ private val gridCells @Composable get() = if (isWide) GridCells.Adaptive(140.dp)
 fun CatalogScreen(screen: Screen.Catalog) {
     val api = remember(screen) { Engine.provider(screen.apiName) }
     val section = remember(api) { api?.let { Catalogs.all(it).firstOrNull { e -> e.section.name == screen.sectionName }?.section } }
-    val items = remember(screen) { mutableStateListOf<SearchResponse>() }
-    var page by remember(screen) { mutableStateOf(0) }
-    var hasNext by remember(screen) { mutableStateOf(true) }
-    var loading by remember(screen) { mutableStateOf(false) }
-    val grid = rememberLazyGridState()
+    // Kept while a title opened from here is on screen: back comes to the same titles at the same place.
+    val kept = remember(screen) { CatalogMemory.of(screen) }
+    val items = kept.items
+    var page by kept.page
+    var hasNext by kept.hasNext
+    var loading by kept.loading
+    val grid = kept.grid
     val nearEnd by remember { derivedStateOf { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 >= items.size - 12 } }
 
     // One loop per screen: wait until the user nears the end, load the next page, repeat until the
     // extension says there are no more. (Keying an effect on `loading` would cancel its own request.)
     LaunchedEffect(screen) {
         if (api == null || section == null) { hasNext = false; return@LaunchedEffect }
+        loading = false   // a load stopped by leaving the page starts again
         while (hasNext) {
             snapshotFlow { nearEnd }.first { it }
             loading = true
             val response = Engine.homePage(api, section, page + 1)
             val list = response?.items?.firstOrNull { it.name == screen.title } ?: response?.items?.firstOrNull()
-            val fresh = ContentFilter.filter(list?.list.orEmpty()).filter { n -> items.none { it.url == n.url } }
+            val fresh = io.github.sherazi5110.cloudstream.Engine.withoutAdultAnime(screen.title,
+                ContentFilter.filter(list?.list.orEmpty()).filter { n -> items.none { it.url == n.url } })
             items.addAll(fresh)
             hasNext = response?.hasNext == true && fresh.isNotEmpty()
             page++
@@ -217,8 +220,9 @@ fun SearchScreen() {
 fun LibraryScreen() {
     var bookmarks by remember { mutableStateOf(Library.bookmarks()) }
     var history by remember { mutableStateOf(Library.history()) }
+    var lists by remember { mutableStateOf(Library.lists()) }
     androidx.compose.runtime.DisposableEffect(Unit) {
-        val off = Library.onChange { bookmarks = Library.bookmarks(); history = Library.history() }
+        val off = Library.onChange { bookmarks = Library.bookmarks(); history = Library.history(); lists = Library.lists() }
         onDispose { off() }
     }
     // Saved with the tab: playing a download and coming back shows Downloads again, not My list.
@@ -230,20 +234,30 @@ fun LibraryScreen() {
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             listOf("My list", "History", "Downloads").forEachIndexed { i, label ->
-                Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier
-                    .then(if (tab == i) Modifier.focusRequester(tabFocus) else Modifier)
-                    .card(RoundedCornerShape(50)) { tab = i }
-                    .background(if (tab == i) Palette.accent else Palette.surfaceHigh, RoundedCornerShape(50))
-                    .padding(horizontal = 16.dp, vertical = 8.dp))
+                Chip(label, tab == i, if (tab == i) Modifier.focusRequester(tabFocus) else Modifier) { tab = i }
             }
         }
         Box(content.weight(1f)) {
         if (tab == 2) DownloadsTab()
-        else if (tab == 0) {
-            if (bookmarks.isEmpty()) EmptyState("Your list is empty", "Tap + My list on a title page to keep it here.", Modifier.fillMaxWidth())
+        else if (tab == 0) Column {
+            // My list, then your own lists (issue #90): hold a list's chip to rename or delete it.
+            var listId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+            val chosen = lists.firstOrNull { it.id == listId }
+            var editing by remember { mutableStateOf<io.github.sherazi5110.cloudstream.UserList?>(null) }
+            var creating by remember { mutableStateOf(false) }
+            androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                item(key = "all") { ListChip("My list · ${bookmarks.size}", chosen == null) { listId = null } }
+                uniqueItems(lists, key = { "list|${it.id}" }) { l -> ListChip("${l.name} · ${l.items.size}", chosen?.id == l.id, onLongClick = { editing = l }) { listId = l.id } }
+                item(key = "new") { ListChip("+ New list", false) { creating = true } }
+            }
+            if (creating) NameDialog("New list", "") { name -> creating = false; name?.let { listId = io.github.sherazi5110.cloudstream.Library.createList(it).id } }
+            editing?.let { l -> ListEditDialog(l, onClose = { editing = null }, onDeleted = { if (listId == l.id) listId = null }) }
+            val shown = chosen?.items ?: bookmarks
+            if (shown.isEmpty()) EmptyState(if (chosen == null) "Your list is empty" else "${chosen.name} is empty",
+                if (chosen == null) "Tap + My list on a title page to keep it here." else "Tap Lists on a title page to add it here.", Modifier.fillMaxWidth())
             else LazyVerticalGrid(gridCells, contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + LocalBottomInset.current),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                uniqueItems(bookmarks, key = { "${it.apiName}|${it.url}" }) { b ->
+                uniqueItems(shown, key = { "${it.apiName}|${it.url}" }) { b ->
                     Column {
                         Box(Modifier.fillMaxWidth().height(if (isWide) 210.dp else 160.dp).card { Nav.open(Screen.Details(b.apiName, b.url, b.name, b.posterUrl)) }) {
                             NetImage(b.posterUrl, Modifier.fillMaxSize())
@@ -267,6 +281,54 @@ fun LibraryScreen() {
             }
         }
         }
+    }
+}
+
+@Composable
+private fun ListChip(label: String, on: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) =
+    Chip(label, on, compact = true, onLongClick = onLongClick, onClick = onClick)
+
+/** A name for a list: null when cancelled. */
+@Composable
+internal fun NameDialog(title: String, initial: String, onDone: (String?) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    SimpleDialog(title, { onDone(null) }, confirm = "Save", onConfirm = { onDone(name.trim().ifBlank { null }) }) {
+        androidx.compose.material3.OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name, e.g. Anime or With family") },
+            modifier = Modifier.fillMaxWidth())
+    }
+}
+
+@Composable
+private fun ListEditDialog(l: io.github.sherazi5110.cloudstream.UserList, onClose: () -> Unit, onDeleted: () -> Unit) {
+    var renaming by remember { mutableStateOf(false) }
+    if (renaming) { NameDialog("Rename list", l.name) { n -> renaming = false; n?.let { Library.renameList(l.id, it) }; onClose() }; return }
+    SimpleDialog(l.name, onClose) {
+        PillButton("Rename", null, primary = false, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { renaming = true }
+        PillButton("Delete list (${l.items.size} titles)", null, primary = false, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            Library.deleteList(l.id); onDeleted(); onClose()
+        }
+    }
+}
+
+/** Which of your lists [b] is in: tap a list to add or take it out, or make a new one. */
+@Composable
+internal fun ListsDialog(b: io.github.sherazi5110.cloudstream.Bookmark, onClose: () -> Unit) {
+    var lists by remember { mutableStateOf(Library.lists()) }
+    var inLists by remember { mutableStateOf(Library.listsWith(b.apiName, b.url)) }
+    var creating by remember { mutableStateOf(false) }
+    if (creating) { NameDialog("New list", "") { n -> creating = false
+        n?.let { val l = Library.createList(it); Library.toggleInList(l.id, b); lists = Library.lists(); inLists = Library.listsWith(b.apiName, b.url) } }; return }
+    SimpleDialog("Add ${b.name} to…", onClose, confirm = "Done", onConfirm = onClose) {
+        lists.forEach { l ->
+            val on = l.id in inLists
+            ActionRow(onClick = { Library.toggleInList(l.id, b); inLists = Library.listsWith(b.apiName, b.url) },
+                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp), padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                background = if (on) Palette.accent.copy(alpha = 0.25f) else Palette.surfaceHigh, actions = {}) {
+                Text((if (on) "✓  " else "") + l.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+                Text("${l.items.size}", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            }
+        }
+        PillButton("+ New list", null, primary = false, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) { creating = true }
     }
 }
 
@@ -306,4 +368,19 @@ internal fun RecentSearches(
             }
         }
     }
+}
+
+/** "View all" pages you opened lately: their titles, pages loaded and scroll position (the last 6). */
+internal object CatalogMemory {
+    class Page {
+        val items = mutableStateListOf<SearchResponse>()
+        val page = mutableStateOf(0)
+        val hasNext = mutableStateOf(true)
+        val loading = mutableStateOf(false)
+        val grid = androidx.compose.foundation.lazy.grid.LazyGridState()
+    }
+    private val pages = object : LinkedHashMap<String, Page>(8, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Page>) = size > 6
+    }
+    fun of(s: Screen.Catalog): Page = pages.getOrPut("${s.apiName}|${s.sectionName}|${s.title}") { Page() }
 }

@@ -22,6 +22,9 @@ import io.github.sherazi5110.cloudstream.ui.Tab
  */
 class MainActivity : com.lagradost.cloudstream3.MainActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before super: Android brings back an extension's window (CNCVerse's donation dialog) when the app is
+        // reopened, and couldn't find its class, so the app closed at start.
+        supportFragmentManager.fragmentFactory = ExtensionFragments
         super.onCreate(savedInstanceState)
         // Light icons on dark bars, whatever the system theme.
         enableEdgeToEdge(
@@ -29,6 +32,10 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         CommonActivity.activity = this
+        Smoothness.track(this)
+        // TV: the on-screen keyboard covers the bottom of the screen instead of resizing the page, which moved the
+        // settings up and down (it shook) while it opened.
+        if (App.isTv) window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         handle(intent)
         // The intro plays once per launch (not after rotation or returning to the app). It must never hold the
         // app up: besides its own clocks, this timer ends it and redraws the window, whatever the animation does.
@@ -111,5 +118,29 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         if (intent.action != Intent.ACTION_VIEW) return
         PendingRepo.url = data
         Nav.select(Tab.EXTENSIONS)
+    }
+}
+
+/** Windows (fragments) Android brings back: an extension's from its own code, else left out instead of closing the app. */
+object ExtensionFragments : androidx.fragment.app.FragmentFactory() {
+    override fun instantiate(classLoader: ClassLoader, className: String): androidx.fragment.app.Fragment =
+        runCatching { super.instantiate(classLoader, className) }.getOrElse { first ->
+            PluginManager.loaded.values.firstNotNullOfOrNull { p ->
+                runCatching { super.instantiate(p.loader, className) }.getOrNull()
+            } ?: run {
+                android.util.Log.w("MainActivity", "Left out $className (its extension isn't loaded)", first)
+                Gone()
+            }
+        }
+
+    /** Takes the missing window's place and removes itself. */
+    class Gone : androidx.fragment.app.Fragment() {
+        override fun onStart() {
+            super.onStart()
+            view?.post { runCatching { parentFragmentManager.beginTransaction().remove(this).commitAllowingStateLoss() } }
+                ?: android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    runCatching { parentFragmentManager.beginTransaction().remove(this).commitAllowingStateLoss() }
+                }
+        }
     }
 }

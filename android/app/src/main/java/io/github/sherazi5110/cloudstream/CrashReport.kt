@@ -30,7 +30,11 @@ object CrashReport {
         pending = readPending()
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-            val extension = runCatching { if (thread !== Looper.getMainLooper().thread) extensionOf(error) else null }.getOrNull()
+            val main = thread === Looper.getMainLooper().thread
+            // On the main thread only an extension's coroutine error is let go: it arrives here from the coroutine
+            // (the screen's loop keeps running), e.g. SimpCity showing a login window after its screen closed.
+            val fromCoroutine = main && Thread.currentThread().stackTrace.any { it.className.startsWith("kotlinx.coroutines.") }
+            val extension = runCatching { if (!main || fromCoroutine) extensionOf(error) else null }.getOrNull()
             if (extension != null) {
                 Log.e(TAG, "$extension failed in a background thread (${thread.name}); the app keeps running", error)
                 runCatching { App.toast("$extension had an error and stopped: ${error.message ?: error.javaClass.simpleName}") }
@@ -39,6 +43,77 @@ object CrashReport {
             runCatching { file.writeText(report("Stream Goat closed because of an error", thread, error)) }
             previous?.uncaughtException(thread, error)
         }
+    }
+
+    /**
+     * The screen's thread, kept running through an error that isn't the app's own and leaves nothing broken: VLC's
+     * layout sums dividing by a stream's zero size, and an extension's code run from a screen event (NordicBytes
+     * looking for the official app's player). Any other error closes the app with a report, as before.
+     */
+    fun guardMainThread() {
+        if (Build.FINGERPRINT == "robolectric") return
+        android.os.Handler(Looper.getMainLooper()).post {
+            while (true) {
+                try { Looper.loop() } catch (e: Throwable) {
+                    val what = survivable(e) ?: throw e
+                    Log.e(TAG, "$what failed on the main thread; the app keeps running", e)
+                    GlitchReport.step("Error kept from closing the app: $what: ${e.javaClass.simpleName}")
+                    lastToast.let { if (System.currentTimeMillis() - it > 10_000) {
+                        lastToast = System.currentTimeMillis()
+                        runCatching { App.toast("$what had an error: ${e.message?.take(80) ?: e.javaClass.simpleName}") }
+                    } }
+                }
+            }
+        }
+    }
+
+    @Volatile private var lastToast = 0L
+
+    /**
+     * Open files and connections, counted every 30 s. Android closes an app with over 1024 open in some native code
+     * ("FD_SET: file descriptor 1470 >= FD_SETSIZE 1024"): past 800, what they are is kept for the next crash report,
+     * to find what leaks them.
+     */
+    fun watchOpenFiles() {
+        if (Build.FINGERPRINT == "robolectric") return
+        prefs.edit().remove("openFiles").apply()
+        Thread({
+            var worst = 0
+            while (true) {
+                runCatching {
+                    val fds = File("/proc/self/fd").listFiles().orEmpty()
+                    if (fds.size > 800 && fds.size > worst + 50) {
+                        worst = fds.size
+                        val kinds = fds.mapNotNull { f -> runCatching { android.system.Os.readlink(f.path) }.getOrNull() }
+                            .groupingBy { openFileKind(it) }.eachCount().entries.sortedByDescending { it.value }
+                        val playing = prefs.getString("playing", null)
+                        prefs.edit().putString("openFiles", "${fds.size} open at ${date(System.currentTimeMillis())}: " +
+                            kinds.joinToString(", ") { "${it.value} ${it.key}" } + (playing?.let { "; playing $it" } ?: "")).apply()
+                    }
+                }
+                Thread.sleep(30_000)
+            }
+        }, "open-files").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    /** "socket", "pipe", "dmabuf (video)", or the folder of a file. */
+    internal fun openFileKind(target: String): String = when {
+        target.startsWith("socket:") -> "socket"
+        target.startsWith("pipe:") -> "pipe"
+        target.startsWith("anon_inode:") -> target.removePrefix("anon_inode:").trim('[', ']')
+        target.startsWith("/dmabuf") || target.contains("dmabuf") -> "dmabuf (video)"
+        target.startsWith("/dev/") -> target
+        else -> target.substringBeforeLast('/').split('/').take(5).joinToString("/")
+    }
+
+    /** Whose error [e] is, when the app can carry on after it; null when it can't. */
+    internal fun survivable(e: Throwable): String? {
+        val frames = e.stackTrace
+        if (frames.take(3).any { it.className.startsWith("org.videolan.libvlc.VideoHelper") }) return "VLC"
+        // Starting a screen that then failed can't be carried on from.
+        if (frames.any { it.methodName == "performLaunchActivity" || it.methodName == "handleLaunchActivity" }) return null
+        if (e is OutOfMemoryError || e is StackOverflowError) return null
+        return runCatching { extensionOf(e) }.getOrNull()
     }
 
     /** What is playing, kept on disk so a crash of the video engine itself (no Java error) can still say it. */
@@ -116,6 +191,9 @@ object CrashReport {
                 appendLine("When: ${date(last.timestamp)}")
                 // What the screen was waiting for: the main thread's stack from Android's report.
                 if (last.reason == ApplicationExitInfo.REASON_ANR) mainThreadStack(last)?.let { appendLine(); appendLine(it) }
+                // Which library crashed: the readable lines of Android's tombstone (abort message, libraries, functions).
+                if (last.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) nativeStack(last)?.let { appendLine(); appendLine(it) }
+                if (last.reason == ApplicationExitInfo.REASON_CRASH_NATIVE) prefs.getString("openFiles", null)?.let { appendLine(); appendLine("Open files: $it") }
             }
         }.getOrNull()
     }
@@ -128,6 +206,65 @@ object CrashReport {
         val end = text.indexOf("\n\n", start + 1).takeIf { it > 0 } ?: text.length
         text.substring(start + 1, end).lines().take(40).joinToString("\n")
     }.getOrNull()
+
+    /**
+     * A native crash's tombstone (Android 12+ gives it as protobuf): its readable strings in order, which are the
+     * abort message, the crashing thread and its frames' libraries and functions. Build ids and short register
+     * names are left out.
+     */
+    private fun nativeStack(info: ApplicationExitInfo): String? = runCatching {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+        val bytes = info.traceInputStream?.use { it.readBytes() } ?: return null
+        tombstoneLines(bytes).takeIf { it.isNotEmpty() }?.joinToString("\n", prefix = "Native details:\n")
+    }.getOrNull()
+
+    /** The text fields of a protobuf message, in order, found by walking it (a field that isn't text is tried as a message). */
+    internal fun tombstoneLines(bytes: ByteArray, max: Int = 60): List<String> {
+        val out = LinkedHashSet<String>()
+        fun varint(at: IntArray, end: Int): Long? {
+            var v = 0L; var shift = 0
+            while (at[0] < end && shift < 64) {
+                val b = bytes[at[0]++].toInt() and 0xff
+                v = v or ((b and 0x7f).toLong() shl shift)
+                if (b < 0x80) return v
+                shift += 7
+            }
+            return null
+        }
+        // False when [from, end) isn't a well-formed message.
+        fun walk(from: Int, end: Int, depth: Int): Boolean {
+            val at = intArrayOf(from)
+            val found = mutableListOf<IntRange>()
+            while (at[0] < end) {
+                val key = varint(at, end) ?: return false
+                if (key shr 3 == 0L) return false
+                when ((key and 7).toInt()) {
+                    0 -> varint(at, end) ?: return false
+                    1 -> at[0] += 8
+                    5 -> at[0] += 4
+                    2 -> {
+                        val len = varint(at, end) ?: return false
+                        if (len < 0 || at[0] + len > end) return false
+                        found += at[0] until (at[0] + len).toInt()
+                        at[0] += len.toInt()
+                    }
+                    else -> return false
+                }
+                if (at[0] > end) return false
+            }
+            for (r in found) {
+                if (out.size >= max) break
+                val text = r.all { val c = bytes[it].toInt() and 0xff; c in 0x20..0x7e || c == 0x0a || c == 0x09 }
+                if (text && r.count() > 0) {
+                    val t = String(bytes, r.first, r.count()).trim()
+                    if (t.length >= 4 && !t.matches(Regex("[0-9a-fA-F]{16,}"))) out += t
+                } else if (depth < 8 && r.count() > 1) walk(r.first, r.last + 1, depth + 1)
+            }
+            return true
+        }
+        walk(0, bytes.size, 0)
+        return out.toList()
+    }
 
     internal fun header(): String {
         val version = runCatching { App.context.packageManager.getPackageInfo(App.context.packageName, 0).versionName }.getOrNull()

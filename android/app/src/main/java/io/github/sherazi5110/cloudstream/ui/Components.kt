@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -50,6 +49,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.draw.shadow
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -67,6 +68,7 @@ import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
 import coil3.request.ImageRequest
 import coil3.request.crossfade
+import coil3.request.allowHardware
 import com.lagradost.cloudstream3.SearchResponse
 import io.github.sherazi5110.cloudstream.App
 import io.github.sherazi5110.cloudstream.R
@@ -94,7 +96,8 @@ private fun Modifier.cardImpl(
     shape: Shape, focusScale: Float, onFocus: (() -> Unit)?, onLongClick: (() -> Unit)?, selectFirst: Boolean, onClick: () -> Unit,
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
-    val scale by animateFloatAsState(if (focused) focusScale else 1f, label = "focus")
+    val scale by animateFloatAsState(if (focused) focusScale else 1f,
+        androidx.compose.animation.core.tween((150 * ThemeState.motion.factor).toInt()), label = "focus")
     // TV with a mouse used to need two clicks (one to select); a click now opens, as in the official app.
     val firstClickSelects = false
     val requester = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -145,14 +148,39 @@ private fun Modifier.cardImpl(
  */
 @OptIn(ExperimentalFoundationApi::class)
 internal val RevealScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
-    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float =
-        offset - containerSize * 0.04f   // the row's own side padding
+    // TV rows: the selected poster keeps a poster's space from each edge (so the next one shows); in between the row
+    // stays still. It used to slide on every press, pinning the selected poster to the left (measured: 10 slides in
+    // 10 presses, now only near the edges).
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float {
+        val margin = minOf(size, containerSize * 0.25f)
+        return when {
+            size >= containerSize - 2 * margin -> offset - (containerSize - size) / 2f
+            offset >= margin && offset + size <= containerSize - margin -> 0f
+            offset + size > containerSize - margin -> offset + size - (containerSize - margin)
+            else -> offset - margin
+        }
+    }
 }
 
 /**
  * Pages of rows on TV, as in the official app (MainActivity.centerView): the selected row is brought to the middle
  * of the screen, so the rows above and below show and nothing sits under the top bar.
  */
+/**
+ * Home on TV while browsing rows: the selected row settles in the lower half, under the selected title's synopsis
+ * at the top (it used to sit in the middle, under it).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+internal val LowerScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
+    // A row already in the middle of the screen stays put: moving along it used to nudge the page up and down on
+    // every press (it looked like an earthquake).
+    override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
+        size >= containerSize * 0.55f -> offset
+        offset >= containerSize * 0.22f && offset + size <= containerSize * 0.94f -> 0f
+        else -> (offset - containerSize * 0.44f).let { if (kotlin.math.abs(it) < 12f) 0f else it }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 internal val CenterScroll = object : androidx.compose.foundation.gestures.BringIntoViewSpec {
     override fun calculateScrollDistance(offset: Float, size: Float, containerSize: Float): Float = when {
@@ -172,62 +200,7 @@ fun TvRowScroll(
     content: @Composable (androidx.compose.foundation.lazy.LazyListState) -> Unit,
 ) {
     val state = androidx.compose.foundation.lazy.rememberLazyListState()
-    // A mouse (a TV's air mouse, a phone or tablet with a mouse): its wheel only scrolls the page up and down, so
-    // a row shows ‹ › buttons at its ends while the pointer is over it, to move it back and forward.
-    var hovered by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
-    val rowWithArrows: @Composable () -> Unit = {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.pointerInput(Unit) {
-            // Seen before the cards: hold the mouse button and drag to move the row (as in the official app);
-            // a drag doesn't open the card it started on.
-            var downX = 0f
-            var lastX = 0f
-            var pressed = false
-            var dragging = false
-            awaitPointerEventScope {
-                while (true) {
-                    val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
-                    val c = e.changes.firstOrNull { it.type == androidx.compose.ui.input.pointer.PointerType.Mouse } ?: continue
-                    when (e.type) {
-                        androidx.compose.ui.input.pointer.PointerEventType.Exit -> hovered = false
-                        androidx.compose.ui.input.pointer.PointerEventType.Press -> { hovered = true; pressed = true; dragging = false; downX = c.position.x; lastX = downX }
-                        androidx.compose.ui.input.pointer.PointerEventType.Move -> {
-                            hovered = true
-                            if (pressed && c.pressed) {
-                                if (!dragging && kotlin.math.abs(c.position.x - downX) > viewConfiguration.touchSlop) dragging = true
-                                if (dragging) { state.dispatchRawDelta(lastX - c.position.x); c.consume() }
-                                lastX = c.position.x
-                            }
-                        }
-                        androidx.compose.ui.input.pointer.PointerEventType.Release -> { if (dragging) c.consume(); pressed = false; dragging = false }
-                        else -> hovered = true
-                    }
-                }
-            }
-        }) {
-            content(state)
-            val step = with(androidx.compose.ui.platform.LocalDensity.current) { (maxWidth * 0.8f).toPx() }
-            @Composable
-            fun Arrow(forward: Boolean, align: Alignment) {
-                val can = if (forward) state.canScrollForward else state.canScrollBackward
-                if (hovered && can) androidx.compose.foundation.layout.Box(
-                    Modifier.align(align).padding(horizontal = 6.dp).size(52.dp)
-                        .background(Color.Black.copy(alpha = 0.62f), CircleShape)
-                        .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
-                        .clickable(interactionSource = null, indication = null) {
-                            scope.launch { state.animateScrollBy(if (forward) step else -step) }
-                        }
-                        .focusProperties { canFocus = false },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(if (forward) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
-                        if (forward) "Forward" else "Back", tint = Color.White, modifier = Modifier.size(34.dp))
-                }
-            }
-            Arrow(false, Alignment.CenterStart)
-            Arrow(true, Alignment.CenterEnd)
-        }
-    }
+    val rowWithArrows: @Composable () -> Unit = { MouseScrollArrows(state) { content(state) } }
     if (isTv) androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides RevealScroll) {
         // Right on the last card stays put (it used to jump to the profile button at the far side of the screen).
         androidx.compose.foundation.layout.Box(Modifier
@@ -237,6 +210,68 @@ fun TvRowScroll(
             .then(if (first != null) Modifier.focusRestorer(first) else Modifier.focusRestorer())) { rowWithArrows() }
     }
     else rowWithArrows()
+}
+
+/**
+ * A mouse (a TV's air mouse, a phone or tablet with a mouse): its wheel only scrolls the page up and down, so a
+ * sideways list shows ‹ › buttons at its ends while the pointer is over it, and can be dragged with the button held.
+ */
+@Composable
+fun MouseScrollArrows(state: androidx.compose.foundation.gestures.ScrollableState, content: @Composable () -> Unit) {
+    var hovered by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.pointerInput(Unit) {
+        // Seen before the cards: hold the mouse button and drag to move the row (as in the official app);
+        // a drag doesn't open the card it started on.
+        var downX = 0f
+        var lastX = 0f
+        var pressed = false
+        var dragging = false
+        awaitPointerEventScope {
+            while (true) {
+                val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                val c = e.changes.firstOrNull { it.type == androidx.compose.ui.input.pointer.PointerType.Mouse } ?: continue
+                when (e.type) {
+                    androidx.compose.ui.input.pointer.PointerEventType.Exit -> hovered = false
+                    androidx.compose.ui.input.pointer.PointerEventType.Press -> { hovered = true; pressed = true; dragging = false; downX = c.position.x; lastX = downX }
+                    androidx.compose.ui.input.pointer.PointerEventType.Move -> {
+                        hovered = true
+                        if (pressed && c.pressed) {
+                            if (!dragging && kotlin.math.abs(c.position.x - downX) > viewConfiguration.touchSlop) dragging = true
+                            if (dragging) { state.dispatchRawDelta(lastX - c.position.x); c.consume() }
+                            lastX = c.position.x
+                        }
+                    }
+                    androidx.compose.ui.input.pointer.PointerEventType.Release -> { if (dragging) c.consume(); pressed = false; dragging = false }
+                    else -> hovered = true
+                }
+            }
+        }
+    }) {
+        content()
+        val step = with(androidx.compose.ui.platform.LocalDensity.current) { (maxWidth * 0.8f).toPx() }
+        @Composable
+        fun Arrow(forward: Boolean, align: Alignment) {
+            val can = if (forward) state.canScrollForward else state.canScrollBackward
+            if (hovered && can) androidx.compose.foundation.layout.Box(
+                Modifier.align(align).padding(horizontal = 6.dp).size(52.dp)
+                    .background(Color.Black.copy(alpha = 0.62f), CircleShape)
+                    .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                    // Before clickable, so it applies to the arrow itself: a click never selects it (when it
+                    // vanished at the row's end the selection had nowhere to stay).
+                    .focusProperties { canFocus = false }
+                    .clickable(interactionSource = null, indication = null) {
+                        scope.launch { state.animateScrollBy(if (forward) step else -step) }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (forward) Icons.AutoMirrored.Filled.KeyboardArrowRight else Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    if (forward) "Forward" else "Back", tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+        }
+        Arrow(false, Alignment.CenterStart)
+        Arrow(true, Alignment.CenterEnd)
+    }
 }
 
 /**
@@ -269,6 +304,8 @@ fun NetImage(
     alignment: Alignment = Alignment.Center,
     /** A grey box behind the image (posters); off for logos drawn over artwork. */
     placeholder: Boolean = true,
+    /** The loaded picture (for its colours: "Colours from artwork"). */
+    onImage: ((coil3.Image) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     if (url.isNullOrBlank()) {
@@ -278,9 +315,11 @@ fun NetImage(
     val request = remember(url, headers) {
         ImageRequest.Builder(context).data(io.github.sherazi5110.cloudstream.Images.sized(url)).crossfade(!isTv).apply {
             if (!headers.isNullOrEmpty()) httpHeaders(NetworkHeaders.Builder().apply { headers.forEach { (k, v) -> set(k, v) } }.build())
+            if (onImage != null) allowHardware(false)
         }.build()
     }
     AsyncImage(model = request, contentDescription = null, contentScale = contentScale, alignment = alignment,
+        onSuccess = onImage?.let { cb -> { st: coil3.compose.AsyncImagePainter.State.Success -> cb(st.result.image) } },
         modifier = if (placeholder) modifier.background(Palette.surfaceHigh) else modifier)
 }
 
@@ -313,12 +352,16 @@ fun PosterCard(
     // Hidden titles (long-press → Hide) don't show anywhere a poster is listed.
     if (io.github.sherazi5110.cloudstream.Hidden.isHidden(item.url)) return
     var menu by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var selected by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    var about by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    if (about) AboutTitle(item) { about = false }
     Column(modifier.width(width)) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(2f / 3f)
-                .card(onFocus = onFocus, onLongClick = onLongClick ?: { menu = true }, selectFirst = true, onClick = onClick)
+            Modifier.fillMaxWidth().aspectRatio(2f / 3f).onFocusChanged { selected = it.hasFocus }
+                .card(RoundedCornerShape(14.dp), focusScale = 1.08f, onFocus = onFocus, onLongClick = onLongClick ?: { menu = true }, selectFirst = true, onClick = onClick)
         ) {
             androidx.compose.material3.DropdownMenu(menu, { menu = false }, Modifier.freshOkOnly()) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("About this title") }, onClick = { menu = false; about = true })
                 androidx.compose.material3.DropdownMenuItem(text = { Text("Hide this title") }, onClick = {
                     menu = false
                     io.github.sherazi5110.cloudstream.Hidden.hide(item)
@@ -329,10 +372,19 @@ fun PosterCard(
             item.scoreText()?.let { ScoreBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             WatchedStamp(item)
             PosterRating(item, Modifier.align(Alignment.BottomStart).padding(6.dp))
+            // The remote's selection: an accent ▶ in the middle (OK opens the title).
+            if (selected && isTv) Box(Modifier.align(Alignment.Center).size(width * 0.36f).shadow(10.dp, CircleShape).background(Palette.accentBrush, CircleShape),
+                contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PlayArrow, null, tint = Palette.onAccent, modifier = Modifier.size(width * 0.2f))
+            }
         }
         Text(
-            item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp),
+            // Always two lines tall: rows of one- and two-line titles changed height as they scrolled, which moved the
+            // whole page up and down while moving along a row with the remote.
+            item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
+            color = if (selected) Palette.text else Palette.text.copy(alpha = 0.72f),
+            fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null,
+            modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
         )
     }
 }
@@ -425,15 +477,56 @@ fun PillButton(
     val shape = RoundedCornerShape(50)
     Row(
         modifier
-            .card(shape = shape, focusScale = 1.04f, onClick = onClick)
-            .background(if (primary) Palette.accent else Color.White.copy(alpha = 0.16f), shape)
+            .card(shape = shape, focusScale = 1f, onClick = onClick)
+            .then(if (primary) Modifier.background(Palette.accentBrush, shape) else Modifier.background(Color.White.copy(alpha = 0.16f), shape))
             .padding(horizontal = if (compact) 18.dp else 22.dp, vertical = if (compact) 9.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        icon?.let { Icon(it, null, tint = Color.White, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        val ink = if (primary) Palette.onAccent else Palette.text
+        icon?.let { Icon(it, null, tint = ink, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/**
+ * A pill chip (filters, tabs inside a page, choices): the accent when [selected], its text readable on it (black on
+ * gold). Every chip in the app is this one, so they all look and react the same.
+ */
+@Composable
+fun Chip(
+    label: String,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    compact: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier
+            .card(shape = shape, focusScale = 1f, onLongClick = onLongClick, onClick = onClick)
+            .then(if (selected) Modifier.background(Palette.accentBrush, shape)
+                else Modifier.background(Palette.surfaceHigh, shape).border(1.dp, Palette.outline.copy(alpha = 0.6f), shape))
+            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 6.dp else 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val ink = if (selected) Palette.onAccent else Palette.text
+        icon?.let { Icon(it, null, tint = ink, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** A round icon button (top bar: Search, Extensions, Settings; the player's corner buttons). */
+@Composable
+fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, size: androidx.compose.ui.unit.Dp = 48.dp, selected: Boolean = false, onClick: () -> Unit) {
+    Box(
+        modifier.size(size).card(CircleShape, focusScale = 1.08f, onClick = onClick)
+            .then(if (selected) Modifier.background(Palette.accentBrush, CircleShape)
+                else Modifier.barGlass(CircleShape, elevation = 8)),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, label, tint = if (selected) Palette.onAccent else Palette.text, modifier = Modifier.size(size * 0.46f)) }
 }
 
 /** A round icon with a caption under it (My list · Watched · Trailer · Sources). */
@@ -506,9 +599,9 @@ fun WatchedStamp(item: SearchResponse, modifier: Modifier = Modifier) {
     }.value ?: return
     if (stamp.big) StampMark(stamp.label, modifier)
     else Box(modifier.fillMaxSize().padding(6.dp), contentAlignment = Alignment.TopEnd) {
-        val color = if (stamp == io.github.sherazi5110.cloudstream.WeTrakrSync.Stamp.NEW_EPISODES) Color(0xFFFF9F1C) else Palette.accent
+        val color = if (stamp == io.github.sherazi5110.cloudstream.WeTrakrSync.Stamp.NEW_EPISODES) Palette.newEpisodes else Palette.accent
         Text((if (stamp == io.github.sherazi5110.cloudstream.WeTrakrSync.Stamp.CONTINUE) "▶ " else "") + stamp.label.uppercase(),
-            fontSize = 10.sp, fontWeight = FontWeight.Black, color = Color.White, maxLines = 1,
+            fontSize = 10.sp, fontWeight = FontWeight.Black, color = onColor(color), maxLines = 1,
             modifier = Modifier.background(color, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 3.dp))
     }
 }
@@ -580,4 +673,21 @@ inline fun <T> androidx.compose.foundation.lazy.grid.LazyGridScope.uniqueItems(
 ) {
     val keys = uniqueKeys(items, key)
     items(items.size, key = { keys[it] }) { content(items[it]) }
+}
+
+/** A title's synopsis without opening it (hold a poster → About this title): facts, plot, Play and More info. */
+@Composable
+fun AboutTitle(item: SearchResponse, onClose: () -> Unit) {
+    val details = rememberDetails(item.apiName, item.url)
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    SimpleDialog(item.name, onClose, extra = {
+        PillButton("More info", null, primary = false, compact = true) { onClose(); openTitle(item) }
+        Spacer(Modifier.width(8.dp))
+        PillButton("Play", Icons.Filled.PlayArrow, compact = true) { onClose(); Playback.playFrom(scope, item) }
+    }) {
+        MetaLine(item, details)
+        details?.tags?.takeIf { it.isNotEmpty() }?.let { Text(it.take(4).joinToString(", "), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp)) }
+        Text(details?.plot?.takeIf { it.isNotBlank() } ?: if (details == null) "Loading…" else "No description.", style = MaterialTheme.typography.bodyLarge,
+            color = Palette.text.copy(alpha = 0.85f), modifier = Modifier.padding(top = 10.dp))
+    }
 }

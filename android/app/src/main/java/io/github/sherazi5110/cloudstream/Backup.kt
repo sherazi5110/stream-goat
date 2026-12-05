@@ -96,12 +96,17 @@ object Backup {
     fun applyContent(merged: JSONObject, current: JSONObject): Set<String> {
         val changed = mutableSetOf<String>()
         for (name in (merged.keys().asSequence() + current.keys().asSequence()).toSet()) {
-            if (skip.containsMatchIn(name) || BackupMerge.deviceOnly.containsMatchIn(name)) continue
+            if (skip.containsMatchIn(name)) continue
+            val device = BackupMerge.deviceOnly.containsMatchIn(name)
+            val keys = if (device) BackupMerge.sharedKeys(name) ?: continue else null
             val m = merged.optJSONObject(name)
             val c = current.optJSONObject(name)
             if (m != null && c != null && BackupMerge.canon(m) == BackupMerge.canon(c)) continue
             if (m == null && c == null) continue
-            val edit = prefs(name).edit().clear()
+            val edit = if (keys == null) prefs(name).edit().clear() else prefs(name).edit().also { e ->
+                // A device's own store: only its shared settings (keys, theme) change; the rest stays this device's.
+                c?.keys()?.asSequence()?.filter { keys.containsMatchIn(it) && m?.has(it) != true }?.forEach { e.remove(it) }
+            }
             if (m != null) putAll(edit, m)
             edit.commit()
             changed += name

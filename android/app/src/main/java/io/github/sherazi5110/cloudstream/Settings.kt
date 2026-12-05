@@ -73,6 +73,50 @@ object Settings {
         get() = string("subtitle_language", "")
         set(v) = put("subtitle_language", v)
 
+    /** Your MDBList API key (mdblist.com → Preferences), for your own lists on Home. Kept on this device only. */
+    var mdblistKey: String
+        get() = string("mdblist_key", "")
+        set(v) = put("mdblist_key", v)
+    /** Public MDBList lists shown on Home, by their links. */
+    var mdblistLinks: List<String>
+        get() = string("mdblist_links", "").lines().map { it.trim() }.filter { it.isNotBlank() }
+        set(v) = put("mdblist_links", v.joinToString("\n"))
+
+    /** The app's language ("" = the device's; see I18n). */
+    var appLanguage: String
+        get() = string("app_language", "")
+        set(v) = put("app_language", v)
+
+    /** YouTube's look: "auto" (phone site on phones and tablets, TV app on TVs), "phone" or "tv". */
+    var youtubeLook: String
+        get() = string("youtube_look", "auto")
+        set(v) = put("youtube_look", v)
+
+    /** Music: your country for its charts (two letters; empty = the device's). */
+    var musicCountry: String
+        get() = string("music_country", "")
+        set(v) = put("music_country", v)
+    /** Music: song languages for its charts, in order. */
+    var musicLanguages: List<String>
+        get() = string("music_languages", "").split(',').map { it.trim() }.filter { it.isNotBlank() }
+        set(v) = put("music_languages", v.joinToString(","))
+    /** Music asked for the country and languages already (its first-time setup). */
+    var musicSetupDone: Boolean
+        get() = string("music_setup", "false").toBoolean()
+        set(v) = put("music_setup", v)
+    /** Music keeps playing after leaving the Music tab (it always does with the screen off). */
+    var musicBackground: Boolean
+        get() = string("music_background", "false").toBoolean()
+        set(v) = put("music_background", v)
+    var musicHighQuality: Boolean
+        get() = string("music_hq", "true").toBoolean()
+        set(v) = put("music_hq", v)
+
+    /** Subtitles in your languages from OpenSubtitles when the source has none (auto-load). */
+    var subtitleOnline: Boolean
+        get() = string("subtitle_online", "true").toBoolean()
+        set(v) = put("subtitle_online", v)
+
     /** Start the best source automatically once sources have been found. */
     var autoPlay: Boolean
         get() = string("auto_play", "true").toBoolean()
@@ -204,8 +248,13 @@ object Settings {
 
     /** The player's rotation on phones and tablets: LANDSCAPE (either way round), PORTRAIT or AUTO (as the device is held). */
     var playerOrientation: String
-        get() = string("player_orientation", "LANDSCAPE")
+        get() = string("player_orientation", "VIDEO")
         set(v) = put("player_orientation", v)
+
+    /** Memory use: "" = Automatic (by the device's RAM), or SAVER / BALANCED / PERFORMANCE. Applies fully after a restart. */
+    var memoryMode: String
+        get() = string("memory_mode", "")
+        set(v) = put("memory_mode", v)
 
     /** Lower-resolution posters and pictures (null = automatic: on for old or low-memory devices). */
     var lowResImages: Boolean?
@@ -246,11 +295,22 @@ object Settings {
     var liveCountry: String?
         get() = string("live_country", "").ifBlank { null }
         set(v) = put("live_country", v ?: "")
+    /** Live TV's source as last picked ("All sources ▾"): null = all of them. Kept when playing a channel and coming back. */
+    var liveSource: String?
+        get() = string("live_source", "").ifBlank { null }
+        set(v) = put("live_source", v ?: "")
 
     /** Whether the YouTube tab is shown (Settings → Appearance → Tabs). */
     var showYouTube: Boolean
         get() = string("show_youtube", "true").toBoolean()
         set(v) = put("show_youtube", v.toString())
+    /** Settings → Appearance → Tabs: the Live TV and Music tabs (off hides them, like YouTube). */
+    var showLiveTv: Boolean
+        get() = string("show_livetv", "true").toBoolean()
+        set(v) = put("show_livetv", v.toString())
+    var showMusic: Boolean
+        get() = string("show_music", "true").toBoolean()
+        set(v) = put("show_music", v.toString())
 
     var askEngine: Boolean
         get() = string("ask_engine", "false").toBoolean()
@@ -283,6 +343,11 @@ object Settings {
     var layout: String
         get() = string("layout", "auto")
         set(v) = put("layout", v)
+
+    /** Extensions pinned to the top of Home's extension picker (hold one to pin it), in pin order. */
+    var pinnedProviders: List<String>
+        get() = string("pinned_providers", "").split('\n').filter { it.isNotBlank() }
+        set(v) = put("pinned_providers", v.joinToString("\n"))
 
     var lastHomeProvider: String?
         get() = string("last_home_provider", "").ifBlank { null }

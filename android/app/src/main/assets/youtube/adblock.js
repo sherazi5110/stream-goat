@@ -3,8 +3,9 @@
 // so no ad is ever requested or shown. Runs before YouTube's own scripts.
 (function () {
   if (window.__sgAdblock) return; window.__sgAdblock = true;
-  // Use the whole screen: the TV app sizes itself 16:9 and leaves bars on phones and tablets.
-  try {
+  // Use the whole screen: the TV app sizes itself 16:9 and leaves bars on phones and tablets. Only the TV app
+  // (youtube.com/tv): on the phone site (m.youtube.com) this stopped the page scrolling and taking touches.
+  if (location.pathname.indexOf('/tv') === 0) try {
     var st = document.createElement('style');
     st.textContent = 'html,body{margin:0!important;padding:0!important;width:100%!important;height:100%!important;overflow:hidden!important}' +
       '#container{top:0!important;left:0!important;width:100vw!important;height:100vh!important}';

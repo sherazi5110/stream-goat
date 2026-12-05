@@ -33,11 +33,21 @@ class ScreenshotsTest {
         ThemeState.load()
         Nav.stack.clear()
         Nav.tab = Tab.HOME
+        // The test device reports no touchscreen, which the app takes for a TV box: these are phones.
+        io.github.sherazi5110.cloudstream.ui.tvForTests = false
     }
+
+    @org.junit.After fun tearDown() { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
 
     private fun shot(name: String) = paparazzi.snapshot(name) { CloudStreamTheme { AppRoot() } }
 
     @Test fun phoneHome() { shot("phone-home") }
+
+    /** Settings in Urdu: translated and laid out right to left. */
+    @Test fun phoneSettingsUrdu() {
+        I18n.use("ur", java.io.File("src/main/assets/i18n/ur.json").readText())
+        try { Nav.tab = Tab.MORE; shot("phone-settings-urdu") } finally { I18n.use("en", null) }
+    }
 
     @Test fun phoneSettings() { Nav.tab = Tab.MORE; shot("phone-settings") }
 
@@ -96,7 +106,62 @@ class TvHomeBannerTest {
             sections += Engine.HomeSection(0, api, com.lagradost.cloudstream3.MainPageData("Trending", ""),
                 com.lagradost.cloudstream3.HomePageList("Trending", items))
         }
-        paparazzi.snapshot("tv-home-banner") { CloudStreamTheme { io.github.sherazi5110.cloudstream.ui.WideHome(state) } }
+        paparazzi.snapshot("tv-home-banner") {
+            CloudStreamTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                    io.github.sherazi5110.cloudstream.ui.WideHome(state)
+                    io.github.sherazi5110.cloudstream.ui.TopNav()
+                }
+            }
+        }
+    }
+}
+
+/** The phone's Home: greeting, section chips, "From …", the hero card and the floating bar. */
+class PhoneHomeTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, maxPercentDifference = 0.1)
+
+    @Test
+    fun home() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        Nav.stack.clear(); Nav.tab = Tab.HOME
+        val api = object : com.lagradost.cloudstream3.MainAPI() { override var name = "MovieBox"; override val hasMainPage = true }
+        val items = (1..6).map { i ->
+            kotlinx.coroutines.runBlocking { api.newMovieSearchResponse("The Odyssey $i", "https://x/$i", com.lagradost.cloudstream3.TvType.Movie) { year = 2026 } }
+        }
+        val state = io.github.sherazi5110.cloudstream.ui.HomeState().apply {
+            providers = listOf(api); this.api = api
+            sections += Engine.HomeSection(0, api, com.lagradost.cloudstream3.MainPageData("Popular", ""), com.lagradost.cloudstream3.HomePageList("Popular", items))
+        }
+        paparazzi.snapshot("phone-home-new") {
+            CloudStreamTheme {
+                androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.weight(1f)) { io.github.sherazi5110.cloudstream.ui.PhoneHome(state) }
+                    io.github.sherazi5110.cloudstream.ui.FloatingBar()
+                }
+            }
+        }
+    }
+}
+
+/** Sports in the reference's style: a live match with its goals, the week and a league list. */
+class SportsCardsTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, maxPercentDifference = 0.1)
+
+    @Test
+    fun cards() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        fun side(n: String, s: String) = Sports.Side(n, n.take(3).uppercase(), null, s, false)
+        val live = Sports.Match("1", "Football", "LaLiga", "Real Madrid at Barcelona", "in", "67'", 0L, "Camp Nou", null,
+            listOf(side("Real Madrid", "1"), side("Barcelona", "2")), emptyList(), minute = 67)
+        val later = Sports.Match("2", "Football", "LaLiga", "Sevilla at Elche", "pre", "", 1_773_420_000_000L, null, null,
+            listOf(side("Sevilla", ""), side("Elche CF", "")), emptyList())
+        val events = listOf(Sports.Event(23, 1, "Lewandowski · Barcelona", true), Sports.Event(41, 0, "Mbappé · Real Madrid", true), Sports.Event(60, 1, "Yamal · Barcelona", true))
+        paparazzi.snapshot("sports-cards") { CloudStreamTheme { io.github.sherazi5110.cloudstream.ui.SportsShowcase(listOf(live, later), events) } }
     }
 }
 
@@ -116,8 +181,9 @@ class AvatarPicturesTest {
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                 ) {
-                    io.github.sherazi5110.cloudstream.ui.Avatars.pictures.forEach { io.github.sherazi5110.cloudstream.ui.Avatar("art:$it", 64.dp) }
-                    io.github.sherazi5110.cloudstream.ui.Avatar("cat:green", 64.dp)
+                    io.github.sherazi5110.cloudstream.ui.Avatars.groups.flatMap { it.second }.forEach { io.github.sherazi5110.cloudstream.ui.Avatar(it, 64.dp) }
+                    // An older profile's picture shows as one of the new avatars.
+                    io.github.sherazi5110.cloudstream.ui.Avatar("art:goat-blue", 64.dp)
                 }
             }
         }
