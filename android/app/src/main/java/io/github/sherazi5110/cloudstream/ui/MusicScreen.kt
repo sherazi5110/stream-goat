@@ -100,6 +100,8 @@ import kotlinx.coroutines.launch
  */
 object MusicUi {
     var page by mutableStateOf("home")            // home, explore, library
+    /** Quick picks as they were when the Music tab opened: kept while songs play (they used to change with each one). */
+    var quickPicks by mutableStateOf<List<Music.Track>>(emptyList())
     var searching by mutableStateOf(false)
     var query by mutableStateOf("")
     var results by mutableStateOf<List<Music.Track>>(emptyList())
@@ -250,7 +252,11 @@ private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun HomePage(openMood: (String) -> Unit) {
-    val quick = Music.suggestions.ifEmpty { Music.popular }
+    val live = Music.suggestions.ifEmpty { Music.popular }
+    // Taken once (and again when you come back to Music), not every time a song starts or is picked.
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { MusicUi.quickPicks = emptyList() } }
+    if (MusicUi.quickPicks.isEmpty() && live.isNotEmpty()) MusicUi.quickPicks = live
+    val quick = MusicUi.quickPicks.ifEmpty { live }
     // The charts for your country, languages and the world (Settings → Music), once a day.
     var charts by remember { mutableStateOf<List<io.github.sherazi5110.cloudstream.MusicCharts.Chart>>(emptyList()) }
     val choices = io.github.sherazi5110.cloudstream.Settings.musicCountry + io.github.sherazi5110.cloudstream.Settings.musicLanguages
