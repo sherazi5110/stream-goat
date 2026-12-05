@@ -29,7 +29,6 @@ library and downloads carry over.)*
 <a href="https://github.com/sherazi5110/stream-goat/releases/latest"><img src="https://img.shields.io/badge/Download-16a34a?style=for-the-badge&logo=github&logoColor=white" alt="Download"></a>
 <a href="https://sherazi5110.github.io/stream-goat/app/"><img src="https://img.shields.io/badge/Open%20the%20web%20version-2563eb?style=for-the-badge" alt="Open the web version"></a>
 <a href="INSTALL.md"><img src="https://img.shields.io/badge/Full%20install%20guide-7c3aed?style=for-the-badge" alt="Full install guide"></a>
-<a href="https://discord.gg/PUmEQzJSa"><img src="https://img.shields.io/badge/Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Discord"></a>
 <a href="https://github.com/sherazi5110/stream-goat/releases/tag/test-build"><img src="https://img.shields.io/badge/Test%20pre--release-f59e0b?style=for-the-badge" alt="Test pre-release"></a>
 </p>
 
@@ -161,14 +160,13 @@ The `.deb` and Flatpak bring everything they need (VLC is installed with the `.d
 
 - [INSTALL.md](INSTALL.md): installing on every system, and building from source.
 - [docs/](docs/): setup guides (Google Drive, WeTrakr, server mode) and release notes.
-- Questions and ideas: the [Discord](https://discord.gg/PUmEQzJSa) or [GitHub issues](https://github.com/sherazi5110/stream-goat/issues).
+- Questions and ideas: [GitHub issues](https://github.com/sherazi5110/stream-goat/issues).
 
 ## Support
 
 Stream Goat is free, with no ads and no tracking. If you enjoy it, you can support it here:
 
 [![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95-ffdd00?style=for-the-badge&labelColor=1a1205)](https://buymeacoffee.com/syedalihamza)
-[![Join the Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/PUmEQzJSa)
 
 ## License
 

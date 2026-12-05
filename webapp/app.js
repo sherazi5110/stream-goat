@@ -1113,8 +1113,7 @@ async function more() {
     <h2>About</h2>
     <p class="muted small"><b style="color:var(--accent)">Created by Syed Ali Hamza.</b> Stream Goat web, the free browser version of <a href="https://github.com/sherazi5110/stream-goat" style="color:var(--accent)">Stream Goat for Linux, Windows and Android</a>.
       It plays streams from Stremio add-ons; CloudStream extensions need the Linux, Windows or Android app. This page hosts no content.</p>
-    <div class="actions-line"><button class="btn small" id="glitch">Report a glitch or problem</button>
-      <a class="btn small" href="https://discord.gg/PUmEQzJSa" target="_blank" rel="noopener">Discord</a></div>
+    <div class="actions-line"><button class="btn small" id="glitch">Report a glitch or problem</button></div>
   </div>`;
   $view.querySelector("#glitch").addEventListener("click", reportGlitch);
   const form = $view.querySelector("#add");
