@@ -1,0 +1,71 @@
+# Closes issues that can't be acted on: a glitch report whose "What went wrong" is empty or a few words, or an
+# issue with almost no text. It says why, labels it "needs info", and reopens it by itself when the reporter edits
+# it with the missing details. Crash reports (they carry the error) and the maintainer's own issues aren't checked.
+name: Issue check
+
+on:
+  issues:
+    types: [opened, edited, reopened]
+
+permissions:
+  issues: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/github-script@v7
+        with:
+          script: |
+            const issue = context.payload.issue;
+            const owner = context.repo.owner, repo = context.repo.repo;
+            if (issue.pull_request) return;
+            if (['OWNER', 'MEMBER', 'COLLABORATOR'].includes(issue.author_association)) return;
+
+            const body = issue.body || '';
+            const title = issue.title || '';
+            const crash = /closed because of an error/i.test(title) || /Report from the app/.test(body) && /Exception|Error/.test(body);
+
+            // The person's own words: the "What went wrong" / "What happened" part of an app report, else the
+            // whole text without the app's details, quotes, code and HTML comments.
+            const strip = s => s.replace(/<!--[\s\S]*?-->/g, '').replace(/```[\s\S]*?```/g, '')
+              .replace(/\(describe what you saw and what you expected\)/gi, '')
+              .replace(/\(what you were doing\)/gi, '').replace(/^\s*>.*$/gm, '').trim();
+            let words;
+            const m = body.match(/\*\*What (?:went wrong|happened)\*\*[^\n]*\n([\s\S]*?)(?=\n\*\*|$)/i);
+            if (m) words = strip(m[1]);
+            else words = strip(body.replace(/\*\*Details from the app\*\*[\s\S]*/i, '').replace(/\*\*Screenshot\*\*[^\n]*/i, ''));
+            const titleWords = title.replace(/^Glitch:\s*/i, '');
+            const enough = t => t.length >= 20 && t.split(/\s+/).filter(Boolean).length >= 4;
+            const ok = crash ? true : (m ? enough(words) : enough(words) || enough(titleWords) && words.length >= 20);
+
+            const labels = (issue.labels || []).map(l => typeof l === 'string' ? l : l.name);
+            const flagged = labels.includes('needs info');
+
+            if (ok) {
+              if (flagged) {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: issue.number, name: 'needs info' }).catch(() => {});
+                if (issue.state === 'closed') {
+                  await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'open' });
+                  await github.rest.issues.createComment({ owner, repo, issue_number: issue.number,
+                    body: 'Thanks for adding the details: reopened.' });
+                }
+              }
+              return;
+            }
+            if (flagged && issue.state === 'closed') return;   // already asked
+
+            await github.rest.issues.addLabels({ owner, repo, issue_number: issue.number, labels: ['needs info'] }).catch(() => {});
+            await github.rest.issues.createComment({ owner, repo, issue_number: issue.number, body: [
+              'Thanks for the report! It doesn\'t say what went wrong yet, so it can\'t be looked into, and it has been closed for now.',
+              '',
+              '**Please edit this issue** (⋯ → Edit at the top) and write, in a few sentences:',
+              '- what you did (for example: opened a title from extension X and pressed Play),',
+              '- what you saw (an error, a black screen, no sound…),',
+              '- what you expected instead.',
+              '',
+              'A screenshot helps too. As soon as you edit it with those details, it reopens by itself.',
+              '',
+              'Tip: in the app, update to the latest version first (Settings → Updates and backup): it may already be fixed.',
+            ].join('\n') });
+            await github.rest.issues.update({ owner, repo, issue_number: issue.number, state: 'closed', state_reason: 'not_planned' });
