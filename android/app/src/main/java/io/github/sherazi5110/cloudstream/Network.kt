@@ -49,13 +49,15 @@ object Network {
         val base = OkHttpClient.Builder()
             .cache(cache)
             .dispatcher(dispatcher)
-            .connectionPool(ConnectionPool(32, 90, TimeUnit.SECONDS))
+            // Each open secure connection holds native memory: fewer kept on small devices (Memory: Saver).
+            .connectionPool(if (runCatching { Memory.level == Memory.Level.SAVER }.getOrDefault(false)) ConnectionPool(8, 30, TimeUnit.SECONDS) else ConnectionPool(32, 90, TimeUnit.SECONDS))
             .cookieJar(cookies)
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(NoCrashOnTls)
             .addInterceptor(RetryOnReset)
             .addInterceptor(MovieBoxFamilyMode)
             .build()
@@ -113,6 +115,22 @@ object Network {
             // MovieBox's servers ignore family mode for some lists, so the titles are also checked here, with the
             // rules Phisher's MovieBox extension uses on the same data (genre, title words, kids flag and rating).
             return MovieBoxAdult.filter(chain.proceed(sent))
+        }
+    }
+
+    /**
+     * Android's TLS can throw a RuntimeException instead of an IOException (out of native memory on small TVs:
+     * "BIO_new_bio_pair failed … malloc failure"). On OkHttp's own threads that closed the app; now it fails only
+     * that request, and memory is freed so the next ones can go through.
+     */
+    private object NoCrashOnTls : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response = try {
+            chain.proceed(chain.request())
+        } catch (e: RuntimeException) {
+            val io = generateSequence(e.cause) { it.cause }.firstOrNull { it is IOException } as IOException?
+            if (io == null && e.message?.contains("ssl", ignoreCase = true) != true) throw e
+            if ("malloc" in (e.message ?: "") + (io?.message ?: "")) runCatching { Memory.trim(deep = true) }
+            throw IOException(io?.message ?: e.message, e)
         }
     }
 

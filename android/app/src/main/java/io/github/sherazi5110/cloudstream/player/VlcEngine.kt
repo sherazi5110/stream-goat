@@ -60,7 +60,8 @@ class VlcEngine : PlaybackEngine {
             // Even out loud and quiet sounds: a gentle compressor with make-up gain (voices up, peaks down).
             if (r.levelAudio) {
                 addOption(":audio-filter=compressor")
-                listOf("rms-peak=0.2", "attack=25", "release=150", "threshold=-24", "ratio=4", "knee=4", "makeup-gain=9")
+                val (threshold, ratio, gain) = AudioLeveling.vlc(io.github.sherazi5110.cloudstream.Settings.levelStrength)
+                listOf("rms-peak=0.2", "attack=25", "release=150", "threshold=$threshold", "ratio=$ratio", "knee=4", "makeup-gain=$gain")
                     .forEach { addOption(":compressor-$it") }
             }
         }

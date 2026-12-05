@@ -331,6 +331,11 @@ object Settings {
         get() = string("level_audio", "false").toBoolean()
         set(v) = put("level_audio", v.toString())
 
+    /** How strongly loud and quiet sounds are evened out: 1 light, 2 medium, 3 strong. */
+    var levelStrength: Int
+        get() = string("level_strength", "2").toIntOrNull()?.coerceIn(1, 3) ?: 2
+        set(v) = put("level_strength", v.coerceIn(1, 3).toString())
+
     /**
      * Show adult (NSFW) extensions and titles, like the Android app's setting. Off by default,
      * per profile, never in kids profiles.

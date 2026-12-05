@@ -435,6 +435,14 @@ private fun PlayerSection() {
     SwitchRow("Even out loud and quiet sounds", "Quieter music and explosions, clearer voices: good on TVs and at night. Also in the player's Audio menu.", level) {
         level = it; Settings.levelAudio = it
     }
+    if (level) {
+        var strength by remember { mutableStateOf(Settings.levelStrength) }
+        Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(1 to "Light", 2 to "Medium", 3 to "Strong").forEach { (v, name) ->
+                Chip(name, strength == v) { strength = v; Settings.levelStrength = v }
+            }
+        }
+    }
     Heading("Picture")
     var rotation by remember { mutableStateOf(Settings.playerOrientation) }
     if (!isTv) {

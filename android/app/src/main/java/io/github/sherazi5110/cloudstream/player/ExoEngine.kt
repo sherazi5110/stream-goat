@@ -209,7 +209,21 @@ class ExoEngine(context: Context) : PlaybackEngine {
     override fun setVolume(percent: Int) { volumePercent = percent; applyVolume() }
 
     /** Up to 100 % with the player's volume; above that, Android's loudness enhancer on its audio session. */
+    private var leveling: Any? = null
+    private var levelingKey: String? = null
+
+    /** Even out loud and quiet sounds (Settings → Player → Sound, or the player's Audio menu). */
+    private fun applyLeveling() {
+        val session = player.audioSessionId.takeIf { it != C.AUDIO_SESSION_ID_UNSET }
+        val want = request?.levelAudio == true && session != null
+        val key = if (want) "$session|${io.github.sherazi5110.cloudstream.Settings.levelStrength}" else null
+        if (key == levelingKey) return
+        AudioLeveling.release(leveling); leveling = null; levelingKey = null
+        if (want) { leveling = AudioLeveling.attach(session!!, io.github.sherazi5110.cloudstream.Settings.levelStrength); levelingKey = key.takeIf { leveling != null } }
+    }
+
     private fun applyVolume() {
+        applyLeveling()
         player.volume = (volumePercent / 100f).coerceAtMost(1f)
         val boostMb = ((volumePercent - 100).coerceAtLeast(0) * 12)   // 200 % ≈ +12 dB
         runCatching {
@@ -370,6 +384,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
         playerView?.player = null
         playerView = null
         runCatching { loudness?.release() }
+        AudioLeveling.release(leveling); leveling = null
         player.release()
     }
 }

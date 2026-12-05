@@ -111,7 +111,8 @@ import java.util.Date
 import kotlin.math.abs
 
 private enum class Sheet(val title: String) { SOURCES("Sources"), SUBTITLES("Subtitles"), ONLINE("Online subtitles"), TRANSLATE("Translate subtitles"), AUDIO("Audio"), BOOST("Volume boost"), ENGINE("Player engine"), SPEED("Speed"), ZOOM("Zoom"), QUALITY("Quality"),
-    SUB_SYNC("Sync subtitles"), AUDIO_SYNC("Sync audio"), SUB_STYLE("Subtitle style") }
+    SUB_SYNC("Sync subtitles"), AUDIO_SYNC("Sync audio"), SUB_STYLE("Subtitle style"),
+    LEVEL("Even out loud and quiet sounds") }
 
 fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -716,12 +717,17 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
                     onClose()
                 } +
                 Option("Sync audio", if (c.audioDelay == 0L) "Earlier or later, to match the lips" else delayText(c.audioDelay), false) { onOpen(Sheet.AUDIO_SYNC) } +
-                Option(if (Settings.levelAudio) "Even out loud and quiet sounds: On" else "Even out loud and quiet sounds: Off",
-                    "Quieter music and explosions, clearer voices (good on TVs)", Settings.levelAudio) {
-                    Settings.levelAudio = !Settings.levelAudio
+                Option("Even out loud and quiet sounds: " + if (Settings.levelAudio) levelName(Settings.levelStrength) else "Off",
+                    "Quieter music and explosions, clearer voices (good on TVs)", Settings.levelAudio) { onOpen(Sheet.LEVEL) }
+            Sheet.LEVEL -> (0..3).map { v ->
+                val on = if (v == 0) !Settings.levelAudio else Settings.levelAudio && Settings.levelStrength == v
+                Option(if (v == 0) "Off" else levelName(v), when (v) { 0 -> "As the film was mixed"; 1 -> "A little"; 2 -> "Voices clearer, explosions quieter"; else -> "Everything about as loud (late at night)" }, on) {
+                    Settings.levelAudio = v > 0
+                    if (v > 0) Settings.levelStrength = v
                     c.reopen()
                     onClose()
                 }
+            }
             Sheet.BOOST -> listOf(100, 125, 150, 175, 200).map { v -> Option("$v%", if (v == 100) "Normal" else "Louder (may distort)", v == c.boost) { c.changeBoost(v); onClose() } }
             Sheet.ENGINE -> listOf(Option("Automatic (Settings)", "ExoPlayer for extension streams; VLC for Live TV, torrents and files",
                     c.pinnedEngine == null) { c.useEngine(null); onClose() }) +
@@ -844,3 +850,5 @@ private fun LiveChannelList(list: List<io.github.sherazi5110.cloudstream.LiveTv.
         }
     }
 }
+
+private fun levelName(strength: Int) = when (strength) { 1 -> "Light"; 3 -> "Strong"; else -> "Medium" }
