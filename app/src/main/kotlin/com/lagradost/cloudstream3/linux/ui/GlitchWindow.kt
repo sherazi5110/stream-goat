@@ -78,6 +78,14 @@ object GlitchWindow {
         }
 
         fun send() {
+            // A glitch report needs a description to be acted on (empty ones are closed on GitHub). Crash reports
+            // carry the error itself, so they can go as they are.
+            val words = what.text.trim()
+            if (crash == null && (words.length < 20 || words.split(Regex("\\s+")).size < 4)) {
+                Toasts.show("First say what went wrong, in a sentence: what you did, what you saw, what you expected")
+                what.requestFocus()
+                return
+            }
             var saved: String? = null
             if (shot != null && keep.isSelected) runCatching {
                 val file = Glitch.screenshotFile()

@@ -147,6 +147,12 @@ object GlitchReport {
         }
     }
 
+    /** Enough words to act on: at least 4 words and 20 letters (not "bug", "not working", "help"). */
+    fun described(what: String): Boolean {
+        val t = what.trim()
+        return t.length >= 20 && t.split(Regex("\\s+")).size >= 4
+    }
+
     /** GitHub's new-issue page for a glitch: [what] (the person's words) first, then [report]. */
     fun issueUrl(what: String, report: String, screenshotSaved: Boolean, maxReport: Int = 5000): String {
         val title = "Glitch: " + (what.lineSequence().firstOrNull()?.takeIf { it.isNotBlank() }?.take(70) ?: report.lineSequence().drop(1).firstOrNull()?.removePrefix("Screen: ")?.take(70) ?: "something looks wrong")
