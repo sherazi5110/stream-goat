@@ -293,8 +293,13 @@ fun MdbListRows(posterWidth: androidx.compose.ui.unit.Dp) {
                 SectionTitle(row.title, Modifier.padding(horizontal = edge))
                 TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp)) {
+                    val ranks = if (isRankedRow(row.title)) row.items.take(10).mapIndexed { i, it -> it.url to i + 1 }.toMap() else emptyMap()
                     uniqueItems(row.items, key = { "mdb|${row.title}|${it.url}" }) { item ->
-                        PosterCard(item, posterWidth) { if (item is io.github.sherazi5110.cloudstream.Discover.Title) Nav.search(item.name) else openTitle(item) } }
+                        val card = @Composable {
+                            PosterCard(item, posterWidth) { if (item is io.github.sherazi5110.cloudstream.Discover.Title) Nav.search(item.name) else openTitle(item) }
+                        }
+                        ranks[item.url]?.let { RankedPoster(it, posterWidth, card) } ?: card()
+                    }
                 } }
             }
         }
@@ -363,9 +368,14 @@ fun CatalogRow(
             contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp),
         ) {
+            val ranked = isRankedRow(section.list.name) || isRankedRow(section.section.name)
+            val ranks = if (ranked) section.list.list.take(10).mapIndexed { i, it -> it.url to i + 1 }.toMap() else emptyMap()
             uniqueItems(section.list.list, key = { it.url }) { item ->
-                PosterCard(item, posterWidth, modifier = if (item.url == firstUrl) Modifier.focusRequester(first) else Modifier,
-                    onFocus = onFocus?.let { { it(item) } }) { openTitle(item) }
+                val card = @Composable {
+                    PosterCard(item, posterWidth, modifier = if (item.url == firstUrl) Modifier.focusRequester(first) else Modifier,
+                        onFocus = onFocus?.let { { it(item) } }) { openTitle(item) }
+                }
+                ranks[item.url]?.let { RankedPoster(it, posterWidth, card) } ?: card()
             }
             item(key = "view-all") { ViewAllTile(section.list.name, posterWidth) { viewAll() } }
         } }

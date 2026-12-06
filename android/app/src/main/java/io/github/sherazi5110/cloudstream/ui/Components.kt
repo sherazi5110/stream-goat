@@ -63,6 +63,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentHeight
 import coil3.compose.AsyncImage
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
@@ -271,6 +275,39 @@ fun MouseScrollArrows(state: androidx.compose.foundation.gestures.ScrollableStat
         }
         Arrow(false, Alignment.CenterStart)
         Arrow(true, Alignment.CenterEnd)
+    }
+}
+
+/**
+ * A ranked row ("Top 10", "Trending", "Most popular"…): its first ten posters get a big outlined number before them,
+ * in the theme's colours (accent to second colour), the poster overlapping it like a streaming service's top ten.
+ */
+private val rankedRow = Regex("\\btop\\s*-?\\s*(10|ten|20|picks)\\b|trending|most\\s+(popular|watched|viewed)|popular\\s+(today|this\\s+week|now)|top\\s+(today|this\\s+week)|#\\s*1",
+    RegexOption.IGNORE_CASE)
+
+fun isRankedRow(name: String): Boolean = rankedRow.containsMatchIn(name)
+
+@Composable
+fun RankedPoster(rank: Int, posterWidth: Dp, content: @Composable () -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val height = posterWidth * 1.5f
+    val size = with(density) { (height * 1.05f).toSp() }
+    val stroke = with(density) { (if (isTv) 3.dp else 2.5.dp).toPx() }
+    // Room for the number on the left; the poster sits over its right part.
+    val numberArea = posterWidth * (if (rank >= 10) 1.0f else 0.62f)
+    Box(Modifier.width(numberArea + posterWidth).height(height)) {
+        Text(rank.toString(), maxLines = 1, softWrap = false,
+            style = androidx.compose.ui.text.TextStyle(
+                fontSize = size, lineHeight = size, fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
+                letterSpacing = (-0.08f).em,
+                brush = Brush.verticalGradient(listOf(Palette.accent, Palette.accent2.copy(alpha = 0.8f))),
+                drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                    androidx.compose.ui.text.style.LineHeightStyle.Alignment.Bottom, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both),
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+            ),
+            modifier = Modifier.align(Alignment.BottomStart).wrapContentHeight(Alignment.Bottom, unbounded = true).offset(y = height * 0.2f))
+        Box(Modifier.align(Alignment.TopEnd).zIndex(1f)) { content() }
     }
 }
 
