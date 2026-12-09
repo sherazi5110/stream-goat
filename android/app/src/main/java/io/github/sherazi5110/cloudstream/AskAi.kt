@@ -24,14 +24,54 @@ object AskAi {
     data class Answer(val titles: List<Discover.Title>, val byAi: Boolean)
 
     suspend fun ask(request: String): Answer = withContext(Dispatchers.IO) {
-        val wanted = runCatching { suggest(request) }.getOrNull().orEmpty()
-        val found = coroutineScope { wanted.map { w -> async { runCatching { resolve(w) }.getOrNull() } }.awaitAll() }
+        // The AI and Wikipedia's search (films and series whose article matches the words: good at "the one where…")
+        // at the same time. A plot description puts Wikipedia's matches first.
+        val (wanted, wiki) = coroutineScope {
+            val ai = async { runCatching { suggest(request) }.getOrNull().orEmpty() }
+            val wp = async { runCatching { wikipedia(request) }.getOrNull().orEmpty() }
+            ai.await() to wp.await()
+        }
+        val plot = describesPlot(request)
+        val order = if (plot) wiki.take(5) + wanted + wiki.drop(5) else wanted + wiki.take(if (wanted.isEmpty()) 10 else 3)
+        val found = coroutineScope { order.map { w -> async { runCatching { resolve(w) }.getOrNull() } }.awaitAll() }
             .filterNotNull().distinctBy { it.url }
         if (found.isNotEmpty()) return@withContext Answer(found, true)
         // No AI answer: the words themselves, as a title search (films and shows).
         val plain = coroutineScope { listOf(false, true).map { s -> async { runCatching { cinemetaSearch(request, s) }.getOrDefault(emptyList()) } }.awaitAll() }
             .flatten().distinctBy { it.url }
         Answer(plain, false)
+    }
+
+    /** "a movie in which…", "the one where…", "about a…": a story being described, not a kind of film. */
+    internal fun describesPlot(request: String): Boolean =
+        Regex("\\b(in which|where|about|story|plot|who|whose|that has|scene|ends with|remember|named|called)\\b", RegexOption.IGNORE_CASE)
+            .containsMatchIn(request) && request.trim().split(Regex("\\s+")).size >= 6
+
+    /**
+     * Wikipedia's full-text search over articles with a film or TV infobox: "Lamb (2021 film)" → Lamb, 2021, movie.
+     * Free, no key; finds a film from a description of its plot far better than a title search.
+     */
+    private suspend fun wikipedia(request: String): List<Wanted> {
+        suspend fun search(template: String): List<String> {
+            val q = URLEncoder.encode("${request.take(250)} hastemplate:\"$template\"", "UTF-8")
+            val text = app.get("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=8&srsearch=$q",
+                headers = mapOf("User-Agent" to "StreamGoat/1.0 (film search)"), timeout = 20).text
+            val a = JSONObject(text).optJSONObject("query")?.optJSONArray("search") ?: return emptyList()
+            return (0 until a.length()).mapNotNull { a.optJSONObject(it)?.optString("title") }
+        }
+        val films = runCatching { search("Infobox film") }.getOrDefault(emptyList()).map { it to false }
+        val shows = runCatching { search("Infobox television") }.getOrDefault(emptyList()).map { it to true }
+        return (films.take(6) + shows.take(3)).mapNotNull { (title, series) -> wikiTitle(title, series) }
+    }
+
+    /** "Lamb (2021 film)" → Lamb, 2021; "Dark (TV series)" → Dark. */
+    internal fun wikiTitle(title: String, series: Boolean): Wanted? {
+        val m = Regex("^(.*?)\\s*\\(([^)]*)\\)\\s*$").find(title)
+        val name = (m?.groupValues?.get(1) ?: title).trim().takeIf { it.isNotBlank() } ?: return null
+        val note = m?.groupValues?.get(2).orEmpty()
+        val year = Regex("(19|20)\\d{2}").find(note)?.value?.toIntOrNull()
+        val isSeries = when { "film" in note.lowercase() -> false; "series" in note.lowercase() || "tv" in note.lowercase() -> true; else -> series }
+        return Wanted(name, year, null, isSeries)
     }
 
     internal data class Wanted(val title: String, val year: Int?, val original: String?, val series: Boolean?)

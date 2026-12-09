@@ -14,4 +14,16 @@ class AskAiTest {
     }
 
     @Test fun garbage() = assertEquals(0, AskAi.parse("I can't help with that").size)
+
+    @Test fun wiki() {
+        assertEquals("Lamb", AskAi.wikiTitle("Lamb (2021 film)", false)?.title)
+        assertEquals(2021, AskAi.wikiTitle("Lamb (2021 film)", false)?.year)
+        assertEquals(true, AskAi.wikiTitle("Dark (TV series)", false)?.series)
+        assertEquals("Nanny McPhee", AskAi.wikiTitle("Nanny McPhee", false)?.title)
+    }
+
+    @Test fun plot() {
+        assertEquals(true, AskAi.describesPlot("a movie in which a goat give birth a baby and family adopt it"))
+        assertEquals(false, AskAi.describesPlot("funny space movie"))
+    }
 }
