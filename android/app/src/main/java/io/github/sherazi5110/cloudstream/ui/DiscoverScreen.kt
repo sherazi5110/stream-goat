@@ -1,5 +1,7 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -60,12 +62,34 @@ fun DiscoverScreen() {
         results += runCatching { Discover.page(series, g, sort, 1) }.getOrDefault(emptyList())
         loading = false
     }
+    val scope = rememberCoroutineScope()
     fun open(t: Discover.Title) = openTitle(t)
+    // Ask: say or type what you feel like watching; a free AI suggests titles (see AskAi).
+    var ask by rememberSaveable { mutableStateOf("") }
+    var asking by remember { mutableStateOf(false) }
+    var answer by remember { mutableStateOf<io.github.sherazi5110.cloudstream.AskAi.Answer?>(null) }
+    var asked by rememberSaveable { mutableStateOf("") }
+    fun runAsk(text: String) {
+        val q = text.trim().takeIf { it.isNotBlank() } ?: return
+        ask = q; asked = q; asking = true; answer = null
+        scope.launch {
+            answer = runCatching { io.github.sherazi5110.cloudstream.AskAi.ask(q) }.getOrNull() ?: io.github.sherazi5110.cloudstream.AskAi.Answer(emptyList(), false)
+            asking = false
+        }
+    }
+    val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
+        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { runAsk(it) }
+    }
+    fun listen() {
+        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "What do you feel like watching?")
+        runCatching { voice.launch(intent) }.onFailure { io.github.sherazi5110.cloudstream.App.toast("Voice input isn't available on this device: type it instead") }
+    }
     fun pickGenre(id: String?, name: String) { genre = id; genreName = name }
 
     val edge = if (isWide) 40.dp else 16.dp
     val poster = if (isWide) 150.dp else 110.dp
-    val scope = rememberCoroutineScope()
     LazyVerticalGrid(GridCells.Adaptive(poster), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = edge, end = edge, bottom = 32.dp + LocalBottomInset.current),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
@@ -77,6 +101,15 @@ fun DiscoverScreen() {
                         Text("From $source · opening a title searches all your extensions", style = MaterialTheme.typography.bodySmall)
                     }
                 }
+                if (genre == null) Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    androidx.compose.material3.OutlinedTextField(ask, { ask = it }, Modifier.weight(1f).remoteStop(), singleLine = true,
+                        placeholder = { Text("Ask: \"a funny space movie\", \"shows like Dark\"…") },
+                        leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.AutoAwesome, null) },
+                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+                        keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { runAsk(ask) }))
+                    RoundButton(androidx.compose.material.icons.Icons.Filled.Mic, "Say it", size = 48.dp, modifier = Modifier.padding(start = 8.dp)) { listen() }
+                    if (ask.isNotBlank()) PillButton("Ask", null, compact = true, modifier = Modifier.padding(start = 8.dp)) { runAsk(ask) }
+                }
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Chip("Movies", !series, compact = true) { series = false; genre = null }
                     Chip("Series", series, compact = true) { series = true; genre = null }
@@ -85,6 +118,23 @@ fun DiscoverScreen() {
                 if (genre != null) ChipRow(Discover.sorts, { it.label }, { it == sort }) { sort = it }
                 if (!Discover.fromTmdb && genre == null) Text("Tip: with a free TMDB key (Settings → Metadata & integrations) Discover also shows what's trending, in cinemas and on Netflix, Prime Video, Disney+ and more.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        if (genre == null && (asking || answer != null)) item(span = { GridItemSpan(maxLineSpan) }, key = "ask") {
+            Column {
+                val a = answer
+                SectionTitle(when {
+                    asking -> "Looking for \"$asked\"…"
+                    a == null || a.titles.isEmpty() -> "Nothing found for \"$asked\""
+                    a.byAi -> "Picked for \"$asked\""
+                    else -> "Titles matching \"$asked\""
+                }, action = if (!asking) "Clear" else null, onAction = { answer = null; ask = "" })
+                if (asking) Spinner(Modifier.fillMaxWidth().height(120.dp))
+                else if (a != null && !a.byAi && a.titles.isNotEmpty())
+                    Text("The AI didn't answer, so these are title matches for your words.", style = MaterialTheme.typography.bodySmall)
+                if (a != null && a.titles.isNotEmpty()) TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp)) {
+                    items(a.titles, key = { "ask|${it.url}" }) { t -> PosterCard(t, poster) { open(t) } }
+                } }
             }
         }
         if (genre == null) {
