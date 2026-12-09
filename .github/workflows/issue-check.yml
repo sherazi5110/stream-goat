@@ -24,7 +24,7 @@ jobs:
 
             const body = issue.body || '';
             const title = issue.title || '';
-            const crash = /closed because of an error/i.test(title) || /Report from the app/.test(body) && /Exception|Error/.test(body);
+            const crash = /closed because of/i.test(title) || /\*\*Report from the app\*\*/.test(body) || /closed (because|unexpectedly)/i.test(body);
 
             // The person's own words: the "What went wrong" / "What happened" part of an app report, else the
             // whole text without the app's details, quotes, code and HTML comments.
