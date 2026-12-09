@@ -33,7 +33,7 @@ import java.util.Locale
 data class ExtRow(val wrapper: PluginWrapper?, val installed: PluginData?) {
     val internalName get() = wrapper?.plugin?.internalName ?: installed!!.internalName
     val name get() = wrapper?.plugin?.name ?: installed?.name ?: installed!!.internalName
-    val hasUpdate get() = installed != null && wrapper != null && wrapper.plugin.version > installed.version
+    val hasUpdate get() = installed != null && wrapper != null && PluginManager.outdated(installed, wrapper.plugin.version, wrapper.plugin.url)
 }
 
 /** Type filter chips, matched against a plugin's tvTypes. */

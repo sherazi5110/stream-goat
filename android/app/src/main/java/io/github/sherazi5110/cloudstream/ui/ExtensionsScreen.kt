@@ -330,7 +330,7 @@ fun RepositoryScreen(screen: Screen.Repository) {
                     // selection stays on it. (It used to be swapped for a spinner and back, which dropped the selection
                     // to the side bar's Home icon.)
                     val busy = working[p.internalName] == true
-                    val update = have != null && p.version > have.version
+                    val update = have != null && PluginManager.outdated(have, p.version, p.url)
                     ListRow(p.name, detail, p.iconUrl?.replace("%size%", "64")) {
                         // A single call (not one per state), so it stays the same button when the state changes.
                         StateAction(
