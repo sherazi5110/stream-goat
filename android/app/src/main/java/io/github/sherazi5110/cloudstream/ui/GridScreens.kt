@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -153,6 +154,8 @@ fun SearchScreen() {
     }
     LaunchedEffect(Unit) { if (!isTv && query.isBlank()) runCatching { focus.requestFocus() } }
 
+    // Say it instead of typing: the words become the search.
+    val voice = rememberVoiceInput("Say a film or show") { said -> submit(said) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         OutlinedTextField(
             // The text being typed (the search that ran is Nav.searchSubmitted).
@@ -160,7 +163,11 @@ fun SearchScreen() {
             onValueChange = { Nav.searchQuery = it; if (it.isBlank()) Nav.searchSubmitted = "" },
             placeholder = { Text(scopedApi?.let { "Search in ${it.name}…" } ?: "Search films, series, anime…") },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
-            trailingIcon = { if (typed.isNotEmpty()) Icon(Icons.Filled.Close, "Clear", Modifier.card(CircleShape) { Nav.searchQuery = ""; Nav.searchSubmitted = "" }.padding(6.dp)) },
+            trailingIcon = {
+                if (typed.isNotEmpty()) Icon(Icons.Filled.Close, "Clear", Modifier.card(CircleShape) { Nav.searchQuery = ""; Nav.searchSubmitted = "" }.padding(6.dp))
+                else Icon(androidx.compose.material.icons.Icons.Filled.Mic, if (voice.listening) "Listening" else "Say it",
+                    Modifier.card(CircleShape) { voice.toggle() }.padding(6.dp), tint = if (voice.listening) Palette.accent else androidx.compose.material3.LocalContentColor.current)
+            },
             singleLine = true,
             shape = RoundedCornerShape(50),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),

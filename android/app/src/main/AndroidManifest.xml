@@ -12,10 +12,19 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- In-app updates: install a downloaded new version over this one. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Discover's Ask: listening in the app when the device has no voice typing screen (asked only when used). -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
     <!-- One app for phones (touch) and Android TV (remote): neither is required. -->
     <uses-feature android:name="android.software.leanback" android:required="false" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+    <!-- Android 11+: see the device's voice typing screen and speech services (otherwise they look missing). -->
+    <queries>
+        <intent><action android:name="android.speech.action.RECOGNIZE_SPEECH" /></intent>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
+    </queries>
 
     <application
         android:name="com.lagradost.cloudstream3.CloudStreamApp"

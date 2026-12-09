@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.activity.compose.BackHandler
@@ -77,15 +78,7 @@ fun DiscoverScreen() {
             asking = false
         }
     }
-    val voice = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult()) { r ->
-        r.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.let { runAsk(it) }
-    }
-    fun listen() {
-        val intent = android.content.Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            .putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "What do you feel like watching?")
-        runCatching { voice.launch(intent) }.onFailure { io.github.sherazi5110.cloudstream.App.toast("Voice input isn't available on this device: type it instead") }
-    }
+    val voiceIn = rememberVoiceInput("What do you feel like watching?") { runAsk(it) }
     fun pickGenre(id: String?, name: String) { genre = id; genreName = name }
 
     val edge = if (isWide) 40.dp else 16.dp
@@ -107,7 +100,8 @@ fun DiscoverScreen() {
                         leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.AutoAwesome, null) },
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { runAsk(ask) }))
-                    RoundButton(androidx.compose.material.icons.Icons.Filled.Mic, "Say it", size = 48.dp, modifier = Modifier.padding(start = 8.dp)) { listen() }
+                    RoundButton(androidx.compose.material.icons.Icons.Filled.Mic, if (voiceIn.listening) "Listening" else "Say it", size = 48.dp, selected = voiceIn.listening,
+                        modifier = Modifier.padding(start = 8.dp)) { voiceIn.toggle() }
                     if (ask.isNotBlank()) PillButton("Ask", null, compact = true, modifier = Modifier.padding(start = 8.dp)) { runAsk(ask) }
                 }
                 Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
