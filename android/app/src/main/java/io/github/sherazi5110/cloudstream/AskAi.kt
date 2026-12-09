@@ -34,11 +34,13 @@ object AskAi {
         Answer(plain, false)
     }
 
-    internal data class Wanted(val title: String, val year: Int?, val series: Boolean?)
+    internal data class Wanted(val title: String, val year: Int?, val original: String?, val series: Boolean?)
 
-    private val prompt = """You recommend films and TV shows. The user says what they want to watch. Reply with ONLY a JSON array
-of up to 12 real titles that match, best first, no other text: [{"title":"…","year":2014,"type":"movie"|"series"}].
-Use the original English title when there is one."""
+    private val prompt = """You are a film and TV expert. The user either describes a specific film or show they are trying to
+remember (its plot, characters, a scene) or says what kind of thing they want to watch. Think about films and shows
+from every country (Hollywood, India, Korea, Japan, Europe…). If they describe a specific one, put the titles whose plot
+really matches first; then add similar ones. Reply with ONLY a JSON array of 15 real, existing titles, best match first,
+no other text: [{"title":"English title","original":"original title if different","year":2014,"type":"movie"|"series"}]."""
 
     /** The AI's suggestions: an OpenAI-style chat request to Pollinations' free endpoint (no key needed). */
     private suspend fun suggest(request: String): List<Wanted> {
@@ -67,19 +69,47 @@ Use the original English title when there is one."""
         return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.mapNotNull { o ->
             val t = o.optString("title").ifBlank { o.optString("name") }.trim().takeIf { it.isNotBlank() } ?: return@mapNotNull null
             val type = o.optString("type").lowercase()
-            Wanted(t, o.optString("year").take(4).toIntOrNull(), when { "ser" in type || "tv" in type || "show" in type -> true; "movie" in type || "film" in type -> false; else -> null })
-        }.take(12)
+            Wanted(t, o.optString("year").take(4).toIntOrNull(), o.optString("original").trim().takeIf { it.isNotBlank() && it != t }, when { "ser" in type || "tv" in type || "show" in type -> true; "movie" in type || "film" in type -> false; else -> null })
+        }.take(15)
     }
 
     /** The suggestion on Cinemeta (same name, year within one), as a title that opens its own page. */
+    /**
+     * The suggestion as a real title: on TMDB when there's a key (it knows titles from every country, by English or
+     * original name), else Cinemeta. Same name (or one containing the other) and year within one; failing that, the
+     * search's first hit from that year.
+     */
     private suspend fun resolve(w: Wanted): Discover.Title? {
+        if (Metadata.hasTmdb) tmdb(w)?.let { return it }
         val kinds = when (w.series) { true -> listOf(true); false -> listOf(false); null -> listOf(false, true) }
-        for (s in kinds) {
-            val hits = cinemetaSearch(w.title, s)
-            val want = norm(w.title)
-            hits.firstOrNull { norm(it.name) == want && (w.year == null || it.year == null || kotlin.math.abs(it.year - w.year) <= 1) }
-                ?.let { return it }
-            hits.firstOrNull { norm(it.name) == want }?.let { return it }
+        for (name in listOfNotNull(w.title, w.original)) for (s in kinds) {
+            pick(runCatching { cinemetaSearch(name, s) }.getOrDefault(emptyList()), name, w.year)?.let { return it }
+        }
+        return null
+    }
+
+    private fun pick(hits: List<Discover.Title>, name: String, year: Int?): Discover.Title? {
+        val want = norm(name)
+        fun yearOk(t: Discover.Title) = year == null || t.year == null || kotlin.math.abs(t.year - year) <= 1
+        return hits.firstOrNull { norm(it.name) == want && yearOk(it) }
+            ?: hits.firstOrNull { (norm(it.name).contains(want) || want.contains(norm(it.name))) && norm(it.name).length > 2 && yearOk(it) }
+            ?: hits.firstOrNull { year != null && it.year == year }
+    }
+
+    private fun tmdb(w: Wanted): Discover.Title? {
+        val path = when (w.series) { true -> "/search/tv"; false -> "/search/movie"; null -> "/search/multi" }
+        for (name in listOfNotNull(w.title, w.original)) {
+            val params = buildMap {
+                put("query", name)
+                if (w.year != null) put(if (w.series == true) "first_air_date_year" else "year", w.year.toString())
+            }
+            val a = Metadata.tmdbGet(path, params)?.optJSONArray("results") ?: continue
+            val hits = (0 until a.length()).mapNotNull { a.optJSONObject(it) }
+                .filter { it.optString("media_type").let { m -> m.isBlank() || m == "movie" || m == "tv" } }
+                .mapNotNull { Discover.parseTmdb(it, w.series == true) }
+            pick(hits, name, w.year)?.let { return it }
+            // A year-filtered search finds the right one at the top even when its English name differs.
+            if (w.year != null) hits.firstOrNull()?.let { return it }
         }
         return null
     }
