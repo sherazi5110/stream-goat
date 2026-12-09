@@ -325,6 +325,8 @@ class PlayerController(
     /** The source list shows only this extension's sources (its chip); null = all. */
     var onlyFrom by mutableStateOf<String?>(null)
     fun extensionOf(link: ExtractorLink): String = sourceOf[link.url]
+        // A Discover title's sources come from every extension: each extension is its own group.
+        ?: (if (api is io.github.sherazi5110.cloudstream.DiscoverApi) io.github.sherazi5110.cloudstream.DiscoverApi.origin[link.url] else null)
         // A Stremio catalog's title gets streams from every Stremio add-on: each add-on is its own group.
         ?: if (api is io.github.sherazi5110.cloudstream.StremioApi) link.source.ifBlank { api.name } else api.name
     /** The chips were used: the list shows what you picked, not the default. */
@@ -340,7 +342,7 @@ class PlayerController(
 
     /** Extensions that can be searched for this title from the source list (not this one, not WeTrakr/MDBList). */
     fun otherExtensions(): List<MainAPI> = Engine.providers().filter {
-        it.name != api.name && it !is io.github.sherazi5110.cloudstream.WeTrakrApi && it !is io.github.sherazi5110.cloudstream.MdbListApi &&
+        it.name != api.name && it !is io.github.sherazi5110.cloudstream.WeTrakrApi && it !is io.github.sherazi5110.cloudstream.MdbListApi && it !is io.github.sherazi5110.cloudstream.DiscoverApi &&
             !io.github.sherazi5110.cloudstream.LiveTv.isTvType(it.supportedTypes.firstOrNull()?.name ?: "")
     }
 

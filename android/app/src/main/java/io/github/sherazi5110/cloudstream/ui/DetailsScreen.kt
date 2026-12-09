@@ -143,6 +143,8 @@ private fun Details(api: MainAPI, r: LoadResponse) {
     LaunchedEffect(target?.data) {
         val t = target ?: return@LaunchedEffect
         if (api is io.github.sherazi5110.cloudstream.OfflineApi) return@LaunchedEffect
+        // Discover titles search every extension for sources: only when Play is pressed, not on opening the page.
+        if (api is io.github.sherazi5110.cloudstream.DiscoverApi) return@LaunchedEffect
         kotlinx.coroutines.delay(1200)
         io.github.sherazi5110.cloudstream.Engine.prefetch(api, t.data)
     }

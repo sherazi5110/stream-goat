@@ -143,7 +143,9 @@ fun rememberDetails(apiName: String?, url: String?): LoadResponse? {
 /** Opens a title page. */
 fun openTitle(item: SearchResponse) {
     // A title from Discover or a list (WeTrakr, MDBList) has no sources of its own: search every extension for it.
-    if (item is io.github.sherazi5110.cloudstream.Discover.Title) return Nav.search(item.searchName ?: item.name, comeBack = Nav.stack.isNotEmpty())
+    // With an IMDb/TMDB id it opens its own page (Play searches every extension for its sources); without, a search.
+    if (item is io.github.sherazi5110.cloudstream.Discover.Title && !io.github.sherazi5110.cloudstream.DiscoverApi.canOpen(item.url))
+        return Nav.search(item.searchName ?: item.name, comeBack = Nav.stack.isNotEmpty())
     Nav.open(Screen.Details(item.apiName, item.url, item.name, item.posterUrl))
 }
 

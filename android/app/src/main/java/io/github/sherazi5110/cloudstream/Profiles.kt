@@ -172,7 +172,7 @@ object ContentFilter {
     fun allows(api: MainAPI): Boolean {
         if (TvType.NSFW in api.supportedTypes && !nsfwAllowed) return false
         // Settings → Extensions: languages and media types to show (empty = all). Stremio add-ons always show.
-        if (api !is StremioApi && api !is WeTrakrApi && api !is MdbListApi) {
+        if (api !is StremioApi && api !is WeTrakrApi && api !is MdbListApi && api !is DiscoverApi) {
             val langs = Settings.extensionLanguages
             if (langs.isNotEmpty() && (api.lang as String?)?.lowercase() !in langs) return false
             val types = Settings.mediaTypes

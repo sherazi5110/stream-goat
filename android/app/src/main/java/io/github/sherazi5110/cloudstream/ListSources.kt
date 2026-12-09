@@ -23,11 +23,14 @@ import org.json.JSONObject
 object ListSources {
     private val weTrakr by lazy { WeTrakrApi() }
     private val mdbList by lazy { MdbListApi() }
+    private val discover by lazy { DiscoverApi() }
 
     /** The ones you've set up: WeTrakr once connected, MDBList once a list or key is added. */
     fun apis(): List<MainAPI> = listOfNotNull(
         weTrakr.takeIf { runCatching { WeTrakr.available && WeTrakr.connected }.getOrDefault(false) },
         mdbList.takeIf { Settings.mdblistKey.isNotBlank() || Settings.mdblistLinks.any { it.isNotBlank() } },
+        // Not in the extension picker (no Home of its own): it opens Discover's and the lists' titles.
+        discover,
     )
 
     /** A title from a list: its name (and episode), poster by IMDb id. */

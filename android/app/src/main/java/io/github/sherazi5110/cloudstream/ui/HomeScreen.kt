@@ -296,7 +296,7 @@ fun MdbListRows(posterWidth: androidx.compose.ui.unit.Dp) {
                     val ranks = if (isRankedRow(row.title)) row.items.take(10).mapIndexed { i, it -> it.url to i + 1 }.toMap() else emptyMap()
                     uniqueItems(row.items, key = { "mdb|${row.title}|${it.url}" }) { item ->
                         val card = @Composable {
-                            PosterCard(item, posterWidth) { if (item is io.github.sherazi5110.cloudstream.Discover.Title) Nav.search(item.name) else openTitle(item) }
+                            PosterCard(item, posterWidth) { openTitle(item) }
                         }
                         ranks[item.url]?.let { RankedPoster(it, posterWidth, card) } ?: card()
                     }
