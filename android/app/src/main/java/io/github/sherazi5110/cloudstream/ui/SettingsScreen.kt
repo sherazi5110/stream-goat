@@ -311,6 +311,11 @@ private fun AppearanceSection() {
         music = it; io.github.sherazi5110.cloudstream.Settings.showMusic = it
         if (!it && Nav.tab == Tab.MUSIC) Nav.select(Tab.HOME)
     }
+    var sports by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.showSports) }
+    SwitchRow("Sports tab", "Off hides the tab (and stops its scores from loading).", sports) {
+        sports = it; io.github.sherazi5110.cloudstream.Settings.showSports = it
+        if (!it && Nav.tab == Tab.SPORTS) Nav.select(Tab.HOME)
+    }
 
     // How much memory the app allows itself: TV sticks and 1–2 GB phones stay smooth on Saver.
     Heading("Memory use")
@@ -321,7 +326,7 @@ private fun AppearanceSection() {
         memMode = it; Settings.memoryMode = it; mem.trim(deep = true)
     }
     Hint(when (mem.level) {
-        io.github.sherazi5110.cloudstream.Memory.Level.SAVER -> "Saver: fewer pictures and titles kept in memory, a small video buffer, extensions load two at a time, no blur. For TV sticks and phones with 1–2 GB."
+        io.github.sherazi5110.cloudstream.Memory.Level.SAVER -> "Saver (light mode): fewer pictures and titles kept in memory, a small video buffer, extensions load two at a time, no blur, no film grain or focus animation, and the banner doesn't slide. For TV sticks and phones with 1–2 GB."
         io.github.sherazi5110.cloudstream.Memory.Level.BALANCED -> "Balanced: for devices with 3–4 GB."
         io.github.sherazi5110.cloudstream.Memory.Level.PERFORMANCE -> "Performance: keeps more in memory for faster scrolling and going back. For devices with 6 GB or more."
     } + " This device has ${if (mem.deviceMb > 0) "%.1f GB".format(mem.deviceMb / 1024.0) else "unknown"} RAM. Some changes apply after a restart.")

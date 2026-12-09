@@ -393,7 +393,7 @@ fun CatalogRow(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal fun WideHome(state: HomeState) {
     val list = state.wideList
-    val featured = if (io.github.sherazi5110.cloudstream.Settings.heroSlider) state.featured else state.featured.take(1)
+    val featured = if (io.github.sherazi5110.cloudstream.Settings.heroSlider && !io.github.sherazi5110.cloudstream.Memory.saver) state.featured else state.featured.take(1)
     val pager = rememberPagerState { featured.size.coerceAtLeast(1) }
     var holding by remember { mutableStateOf(false) }
     LaunchedEffect(featured.size, holding) {

@@ -172,7 +172,7 @@ private fun PickerSlider(label: String, value: Float, range: ClosedFloatingPoint
 }
 
 /** The film grain over backdrops (Settings → Appearance → Film grain): one small noise tile, repeated. */
-fun Modifier.grain(alpha: Float = 0.07f): Modifier = if (!ThemeState.grain) this else this.then(
+fun Modifier.grain(alpha: Float = 0.07f): Modifier = if (!ThemeState.grain || io.github.sherazi5110.cloudstream.Memory.saver) this else this.then(
     Modifier.drawWithCache {
         val brush = androidx.compose.ui.graphics.ShaderBrush(androidx.compose.ui.graphics.ImageShader(Grain.tile,
             androidx.compose.ui.graphics.TileMode.Repeated, androidx.compose.ui.graphics.TileMode.Repeated))

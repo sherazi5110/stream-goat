@@ -72,7 +72,11 @@ class HomeState {
         }
     }
 
+    /** Home shows another extension only until the last-used one has loaded. */
+    var standIn = false
+
     fun choose(api: MainAPI) {
+        standIn = false
         Settings.lastHomeProvider = api.name
         this.api = api
     }
@@ -101,9 +105,17 @@ fun rememberHomeState(): HomeState {
     LaunchedEffect(version) {
         state.providers = Engine.providers().filter { it.hasMainPage }.let(::pinnedFirst)
         val list = state.providers
-        val keep = state.api?.name ?: Settings.lastHomeProvider
+        val last = Settings.lastHomeProvider
+        // Extensions load one after another at start: until the one you used last has loaded, Home shows another
+        // (picked for you); as soon as yours arrives, Home switches to it (TVs load slower and kept the stand-in).
+        val remembered = last?.let { n -> list.firstOrNull { it.name == n } }
+        if (state.standIn && remembered != null && state.api?.name != last) { state.api = remembered; state.standIn = false }
+        val keep = state.api?.name ?: last
         // The same extension stays the same: replacing it with a new copy used to load Home again.
-        if (state.api == null || list.none { it.name == state.api?.name }) state.api = list.firstOrNull { it.name == keep } ?: list.firstOrNull()
+        if (state.api == null || list.none { it.name == state.api?.name }) {
+            state.api = list.firstOrNull { it.name == keep } ?: list.firstOrNull()
+            state.standIn = last != null && state.api?.name != last
+        }
     }
     LaunchedEffect(state.api?.name, state.catalogVersion) { state.load() }
     DisposableEffect(Unit) {

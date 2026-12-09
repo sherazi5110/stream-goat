@@ -101,7 +101,7 @@ private fun Modifier.cardImpl(
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) focusScale else 1f,
-        androidx.compose.animation.core.tween((150 * ThemeState.motion.factor).toInt()), label = "focus")
+        androidx.compose.animation.core.tween((150 * (if (io.github.sherazi5110.cloudstream.Memory.saver) 0f else ThemeState.motion.factor)).toInt()), label = "focus")
     // TV with a mouse used to need two clicks (one to select); a click now opens, as in the official app.
     val firstClickSelects = false
     val requester = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -231,22 +231,26 @@ fun MouseScrollArrows(state: androidx.compose.foundation.gestures.ScrollableStat
         var lastX = 0f
         var pressed = false
         var dragging = false
+        var moved = false
+        var downY = 0f
         awaitPointerEventScope {
             while (true) {
                 val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                 val c = e.changes.firstOrNull { it.type == androidx.compose.ui.input.pointer.PointerType.Mouse } ?: continue
                 when (e.type) {
                     androidx.compose.ui.input.pointer.PointerEventType.Exit -> hovered = false
-                    androidx.compose.ui.input.pointer.PointerEventType.Press -> { hovered = true; pressed = true; dragging = false; downX = c.position.x; lastX = downX }
+                    androidx.compose.ui.input.pointer.PointerEventType.Press -> { hovered = true; pressed = true; dragging = false; moved = false; downX = c.position.x; downY = c.position.y; lastX = downX }
                     androidx.compose.ui.input.pointer.PointerEventType.Move -> {
                         hovered = true
                         if (pressed && c.pressed) {
                             if (!dragging && kotlin.math.abs(c.position.x - downX) > viewConfiguration.touchSlop) dragging = true
+                            // Dragging up or down (scrolling the page) mustn't open the poster it started on either.
+                            if (!moved && kotlin.math.abs(c.position.y - downY) > viewConfiguration.touchSlop) moved = true
                             if (dragging) { state.dispatchRawDelta(lastX - c.position.x); c.consume() }
                             lastX = c.position.x
                         }
                     }
-                    androidx.compose.ui.input.pointer.PointerEventType.Release -> { if (dragging) c.consume(); pressed = false; dragging = false }
+                    androidx.compose.ui.input.pointer.PointerEventType.Release -> { if (dragging || moved) c.consume(); pressed = false; dragging = false; moved = false }
                     else -> hovered = true
                 }
             }

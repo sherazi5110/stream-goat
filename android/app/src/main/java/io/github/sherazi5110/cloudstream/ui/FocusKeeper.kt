@@ -325,6 +325,18 @@ object FocusKeeper {
     /** Set while this puts the selection back itself (that's not a jump, and the card it leaves isn't lost). */
     private var restoring = false
 
+    /**
+     * An arrow key while nothing is selected (a mouse click elsewhere cleared the selection): Android would select
+     * the first thing on the page (the top bar), and the page jumped to the top. Instead the last selected card, or
+     * the one nearest to it, gets the selection back, and this key press is used for that. True when it did.
+     */
+    fun arrowWithoutSelection(): Boolean {
+        if (!active() || rootHasFocus) return false
+        val cur = current
+        if (cur != null && cur.alive && tryFocus(cur)) return true
+        return nearest(currentBounds, pool(overlays.lastOrNull(), cur?.area ?: PAGE))?.let { tryFocus(it) } == true
+    }
+
     private fun tryFocus(item: Item): Boolean {
         restoring = true
         try {
