@@ -1,5 +1,8 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -320,6 +323,12 @@ private fun Details(api: MainAPI, r: LoadResponse) {
                     item(key = "episodes-head") {
                         Row(Modifier.padding(start = edge, top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Episodes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(end = 14.dp))
+                            // Several episodes (or whole seasons) at once.
+                            if (api !is io.github.sherazi5110.cloudstream.OfflineApi && api !is io.github.sherazi5110.cloudstream.LocalApi && api !is io.github.sherazi5110.cloudstream.LiveApi) {
+                                var picking by remember { mutableStateOf(false) }
+                                PillButton("Download episodes", Icons.Filled.Download, primary = false, compact = true) { picking = true }
+                                if (picking) DownloadEpisodesDialog(api, r, playables.filter { it.dub == dub }) { picking = false }
+                            }
                         }
                         if (dubs.size > 1) Chips(dubs.map { (it ?: "Default") to null }, dubs.indexOf(dub), edge) { dub = dubs[it] }
                         val keys = seasons.keys.toList()
@@ -596,5 +605,53 @@ internal val MinimalScroll = object : androidx.compose.foundation.gestures.Bring
             else -> trailing - (containerSize - margin)
         }
         return if (kotlin.math.abs(d) < 6f) 0f else d
+    }
+}
+
+
+/** Download episodes: tick episodes (or a whole season, or all) and download them together. */
+@Composable
+private fun DownloadEpisodesDialog(api: MainAPI, r: LoadResponse, playables: List<Playable>, onClose: () -> Unit) {
+    val dv = DownloadsUi.version()
+    val have = remember(dv) { playables.filter { io.github.sherazi5110.cloudstream.Downloads.get(api.name, it.data) != null }.map { it.data }.toSet() }
+    val chosen = remember { androidx.compose.runtime.mutableStateListOf<String>() }
+    val bySeason = remember(playables) { playables.groupBy { it.season } }
+    fun toggle(list: List<Playable>, on: Boolean) {
+        list.filter { it.data !in have }.forEach { p -> if (on) { if (p.data !in chosen) chosen += p.data } else chosen -= p.data }
+    }
+    SimpleDialog("Download episodes", onClose, confirm = if (chosen.isEmpty()) "Download" else "Download ${chosen.size}", onConfirm = {
+        val picked = playables.filter { it.data in chosen }
+        if (picked.isEmpty()) { io.github.sherazi5110.cloudstream.App.toast("Tick the episodes to download"); return@SimpleDialog }
+        // One after another in the queue, at the quality chosen in Settings → Downloads (no question per episode).
+        picked.forEach { io.github.sherazi5110.cloudstream.Downloads.start(api, r, it, null) }
+        io.github.sherazi5110.cloudstream.App.toast("Downloading ${picked.size} episodes of ${r.name}")
+        onClose()
+    }) {
+        val free = playables.filter { it.data !in have }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            val all = free.isNotEmpty() && free.all { it.data in chosen }
+            Chip(if (all) "Select none" else "Select all", all, compact = true) { toggle(free, !all) }
+        }
+        Column(Modifier.heightIn(max = 420.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(top = 8.dp)) {
+            bySeason.forEach { (season, eps) ->
+                val left = eps.filter { it.data !in have }
+                val allOn = left.isNotEmpty() && left.all { it.data in chosen }
+                Row(Modifier.fillMaxWidth().padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(season?.let { "Season $it" } ?: "Episodes", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                    if (left.isNotEmpty()) Chip(if (allOn) "None" else "Whole season", allOn, compact = true) { toggle(eps, !allOn) }
+                }
+                eps.forEach { p ->
+                    val done = p.data in have
+                    val on = p.data in chosen
+                    Row(Modifier.fillMaxWidth().card(RoundedCornerShape(8.dp), focusScale = 1.02f) {
+                        if (!done) { if (on) chosen -= p.data else chosen += p.data }
+                    }.padding(vertical = 6.dp, horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        androidx.compose.material3.Checkbox(checked = on || done, onCheckedChange = null, enabled = !done)
+                        Text(p.label + (if (done) " · downloaded" else ""), style = MaterialTheme.typography.bodyMedium,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+        }
     }
 }
