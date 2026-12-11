@@ -24,6 +24,7 @@ object ListSources {
     private val weTrakr by lazy { WeTrakrApi() }
     private val mdbList by lazy { MdbListApi() }
     private val discover by lazy { DiscoverApi() }
+    private val local by lazy { LocalApi() }
 
     /** The ones you've set up: WeTrakr once connected, MDBList once a list or key is added. */
     fun apis(): List<MainAPI> = listOfNotNull(
@@ -31,6 +32,8 @@ object ListSources {
         mdbList.takeIf { Settings.mdblistKey.isNotBlank() || Settings.mdblistLinks.any { it.isNotBlank() } },
         // Not in the extension picker (no Home of its own): it opens Discover's and the lists' titles.
         discover,
+        // My list → Local files: this device's videos.
+        local,
     )
 
     /** A title from a list: its name (and episode), poster by IMDb id. */

@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -239,13 +240,14 @@ fun LibraryScreen() {
     val tabFocus = remember { FocusRequester() }
     val content = backToHeader(tabFocus)
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("My list", "History", "Downloads").forEachIndexed { i, label ->
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            listOf("My list", "History", "Downloads", "Local files").forEachIndexed { i, label ->
                 Chip(label, tab == i, if (tab == i) Modifier.focusRequester(tabFocus) else Modifier) { tab = i }
             }
         }
         Box(content.weight(1f)) {
-        if (tab == 2) DownloadsTab()
+        if (tab == 3) LocalFilesTab()
+        else if (tab == 2) DownloadsTab()
         else if (tab == 0) Column {
             // My list, then your own lists (issue #90): hold a list's chip to rename or delete it.
             var listId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }

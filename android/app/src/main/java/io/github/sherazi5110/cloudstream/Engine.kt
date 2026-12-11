@@ -199,7 +199,7 @@ object Engine {
     }
 
     /** One batch per provider, in completion order. */
-    fun search(query: String, apis: List<MainAPI> = providers().filter { it !is WeTrakrApi && it !is MdbListApi && it !is DiscoverApi }): Flow<SearchBatch> = channelFlow {
+    fun search(query: String, apis: List<MainAPI> = providers().filter { it !is WeTrakrApi && it !is MdbListApi && it !is DiscoverApi && it !is LocalApi }): Flow<SearchBatch> = channelFlow {
         apis.forEach { api ->
             launch(dispatcher) {
                 val batch = try {

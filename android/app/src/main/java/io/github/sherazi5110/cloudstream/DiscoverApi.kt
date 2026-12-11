@@ -133,7 +133,7 @@ class DiscoverApi : MainAPI() {
 
         /** Every extension that can have films and shows (not lists, Live TV or this one). */
         fun targets(): List<MainAPI> = Engine.providers().filter {
-            it !is DiscoverApi && it !is WeTrakrApi && it !is MdbListApi &&
+            it !is DiscoverApi && it !is LocalApi && it !is WeTrakrApi && it !is MdbListApi &&
                 !LiveTv.isTvType(it.supportedTypes.firstOrNull()?.name ?: "")
         }
 

@@ -342,7 +342,7 @@ class PlayerController(
 
     /** Extensions that can be searched for this title from the source list (not this one, not WeTrakr/MDBList). */
     fun otherExtensions(): List<MainAPI> = Engine.providers().filter {
-        it.name != api.name && it !is io.github.sherazi5110.cloudstream.WeTrakrApi && it !is io.github.sherazi5110.cloudstream.MdbListApi && it !is io.github.sherazi5110.cloudstream.DiscoverApi &&
+        it.name != api.name && it !is io.github.sherazi5110.cloudstream.WeTrakrApi && it !is io.github.sherazi5110.cloudstream.MdbListApi && it !is io.github.sherazi5110.cloudstream.DiscoverApi && it !is io.github.sherazi5110.cloudstream.LocalApi &&
             !io.github.sherazi5110.cloudstream.LiveTv.isTvType(it.supportedTypes.firstOrNull()?.name ?: "")
     }
 
@@ -1036,6 +1036,8 @@ class PlayerController(
     private fun engineFor(link: ExtractorLink, source: String): EngineKind {
         // Protected video and separate audio play only with ExoPlayer (as in the official app).
         if (link is com.lagradost.cloudstream3.utils.DrmExtractorLink || link.audioTracks.isNotEmpty()) return EngineKind.EXO
+        // The device's own videos (content:// addresses): ExoPlayer reads them directly.
+        if (link.source == io.github.sherazi5110.cloudstream.LocalApi.SOURCE && forcedEngine == null) return EngineKind.EXO
         forcedEngine?.let { return it }
         pinnedEngine?.let { return it }
         val kind = runCatching { EngineKind.valueOf(Settings.engineFor(sourceKind(link, source).key)) }.getOrDefault(EngineKind.EXO)
