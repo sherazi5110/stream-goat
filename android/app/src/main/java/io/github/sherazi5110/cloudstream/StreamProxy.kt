@@ -227,10 +227,15 @@ object StreamProxy {
     private fun serveStreamDownload(out: OutputStream, path: String, id: String) {
         val name = path.substringAfterLast('/').substringBefore('?')
         if (name.endsWith(".m3u8")) {
-            val text = Downloads.hlsPlaylist(id) ?: return respond(out, 404, emptyList(), null)
+            val text = Downloads.hlsPlaylist(id, name) ?: return respond(out, 404, emptyList(), null)
             return respond(out, 200, listOf("Content-Type" to "application/vnd.apple.mpegurl"), text.toByteArray())
         }
-        val piece = if (name.startsWith("init")) "init" else name.removePrefix("piece-").substringBefore('.')
+        val piece = when {
+            name.startsWith("ainit") -> "ainit"
+            name.startsWith("init") -> "init"
+            name.startsWith("apiece-") -> "a" + name.removePrefix("apiece-").substringBefore('.')
+            else -> name.removePrefix("piece-").substringBefore('.')
+        }
         val bytes = Downloads.hlsPiece(id, piece) ?: return respond(out, 404, emptyList(), null)
         respond(out, 200, listOf("Content-Type" to if (name.endsWith(".ts")) "video/mp2t" else "video/mp4"), bytes)
     }

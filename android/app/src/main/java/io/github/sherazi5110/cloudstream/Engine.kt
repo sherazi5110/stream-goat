@@ -317,7 +317,7 @@ object Engine {
 
     fun links(api: MainAPI, data: String): Flow<LinkEvent> = channelFlow {
         // A downloaded copy plays first (and works offline).
-        Downloads.localFile(api.name, data)?.let { send(LinkEvent.Link(OfflineApi.local(it))) }
+        Downloads.localFile(api.name, data)?.let { send(LinkEvent.Link(OfflineApi.local(it, Downloads.get(api.name, data)?.audioFile))) }
             // Still downloading: watch it now; the download carries on.
             ?: Downloads.playableEarly(api.name, data)?.let { send(LinkEvent.Link(OfflineApi.early(it))) }
         val s = session(api, data)
