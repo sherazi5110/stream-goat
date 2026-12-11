@@ -81,11 +81,19 @@ object DownloadsUi {
 
     fun status(i: Downloads.Item): String = when (i.state) {
         State.QUEUED -> "Waiting"
-        State.RUNNING -> (if (i.progress >= 0) "${(i.progress * 100).toInt()}%" + (if (i.bytes > 0) " · ${human(i.bytes)}" else "") else "Starting…") +
-            (if (i.speed > 0) " · ${human(i.speed)}/s" else "") + (i.secondsLeft.takeIf { it >= 0 }?.let { " · ${eta(it)} left" } ?: "")
-        State.PAUSED -> "Paused" + (if (i.progress > 0) " at ${(i.progress * 100).toInt()}%" else "")
+        State.RUNNING -> (if (i.progress >= 0) "${(i.progress * 100).toInt()}%" + amounts(i) else "Starting…") +
+            (if (i.speed > 0) " · ${human(i.speed)}/s" else "") + (i.secondsLeft.takeIf { it >= 0 }?.let { " · ${eta(it)} to go" } ?: "")
+        State.PAUSED -> "Paused" + (if (i.progress > 0) " at ${(i.progress * 100).toInt()}%" + amounts(i) else "")
         State.DONE -> "Downloaded" + (if (i.total > 0) " · ${human(i.total)}" else "")
         State.FAILED -> "Failed: ${i.error ?: "unknown error"}"
+    }
+
+    /** " · 1.9 GB of 2.2 GB · 300 MB left" (or the parts of a stream when its size isn't known yet). */
+    fun amounts(i: Downloads.Item): String = when {
+        i.total > 0 && i.segments == 0 -> " · ${human(i.bytes)} of ${human(i.total)} · ${human((i.total - i.bytes).coerceAtLeast(0))} left"
+        i.segments > 0 -> " · ${i.segmentsDone} of ${i.segments} parts · ${i.segments - i.segmentsDone} left" + (if (i.bytes > 0) " · ${human(i.bytes)} saved" else "")
+        i.bytes > 0 -> " · ${human(i.bytes)} saved"
+        else -> ""
     }
 
     fun eta(seconds: Long): String = when {
@@ -178,36 +186,107 @@ object DownloadsUi {
     }
 }
 
-/** The Library's Downloads tab: one line per movie or episode, grouped by title. */
+/**
+ * The Library's Downloads tab: Continue watching (downloads you started), then what's still downloading, then
+ * Completed. One block per title with its poster and, once finished, its saved details.
+ */
 @Composable
 fun DownloadsTab() {
     val v = DownloadsUi.version()
+    var libraryVersion by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) { val off = io.github.sherazi5110.cloudstream.Library.onChange { libraryVersion++ }; onDispose { off() } }
     val list = remember(v) { Downloads.all() }
     if (list.isEmpty()) {
         EmptyState("No downloads", "Use Download on a movie, or hold an episode and choose Download, to watch it without a connection.", Modifier.fillMaxWidth())
         return
     }
     val groups = remember(list) { list.groupBy { it.apiName + "\n" + it.url }.values.toList() }
+    val (finished, going) = remember(groups) { groups.partition { g -> g.all { it.state == State.DONE } } }
+    // Downloads watched part of the way, the most recent first.
+    val resume = remember(list, libraryVersion) {
+        val byKey = list.filter { it.state == State.DONE || Downloads.canPlayEarly(it) }.associateBy { it.apiName + "\n" + it.data }
+        io.github.sherazi5110.cloudstream.Library.history().mapNotNull { e ->
+            val d = byKey[e.apiName + "\n" + e.episodeData] ?: return@mapNotNull null
+            val p = io.github.sherazi5110.cloudstream.Library.progress(d.apiName, d.data) ?: return@mapNotNull null
+            val f = if (p.duration > 0) p.position / p.duration else 0.0
+            if (f in 0.02..0.92) d to f.toFloat() else null
+        }.distinctBy { it.first.id }
+    }
+    // Downloads finished before details were kept: fetch them once now.
+    androidx.compose.runtime.LaunchedEffect(finished.size) {
+        finished.forEach { g -> if (io.github.sherazi5110.cloudstream.DownloadMeta.get(g.first().apiName, g.first().url) == null)
+            runCatching { io.github.sherazi5110.cloudstream.DownloadMeta.fetch(g.first()) } }
+    }
+    val poster = if (isWide) 112.dp else 88.dp
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item {
             Text("Saved in ${Downloads.folder().path.substringAfter("/Android/").let { "Android/$it" }}. Uninstalling the app removes them.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.muted)
         }
-        uniqueItems(groups, key = { it.first().apiName + "|" + it.first().url }) { g ->
-            val first = g.first()
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                Box(Modifier.width(64.dp).height(96.dp).background(Palette.surfaceHigh, RoundedCornerShape(8.dp))) {
-                    NetImage(first.poster, Modifier.width(64.dp).height(96.dp))
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text(first.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    val done = g.filter { it.state == State.DONE }
-                    Text("${done.size} of ${g.size} downloaded · ${DownloadsUi.human(done.sumOf { it.total })} · ${first.apiName}",
-                        style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-                    g.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 })).forEach { DownloadLine(it) }
+        if (resume.isNotEmpty()) item(key = "resume") {
+            Column {
+                SectionTitle("Continue watching")
+                TvRowScroll { rowState ->
+                    androidx.compose.foundation.lazy.LazyRow(state = rowState, contentPadding = PaddingValues(vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        items(resume, key = { "resume|" + it.first.id }) { (d, f) -> ResumeCard(d, f, poster) }
+                    }
                 }
             }
         }
+        if (going.isNotEmpty()) {
+            item(key = "going") { SectionTitle("Downloading") }
+            uniqueItems(going, key = { "g|" + it.first().apiName + "|" + it.first().url }) { g -> DownloadGroup(g, poster) }
+        }
+        if (finished.isNotEmpty()) {
+            item(key = "done") { SectionTitle("Completed") }
+            uniqueItems(finished, key = { "d|" + it.first().apiName + "|" + it.first().url }) { g -> DownloadGroup(g, poster) }
+        }
+    }
+}
+
+@Composable
+private fun DownloadGroup(g: List<Downloads.Item>, poster: androidx.compose.ui.unit.Dp) {
+    val first = g.first()
+    val meta = io.github.sherazi5110.cloudstream.DownloadMeta.get(first.apiName, first.url)
+    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        Box(Modifier.width(poster).height(poster * 1.5f).background(Palette.surfaceHigh, RoundedCornerShape(10.dp))) {
+            NetImage(meta?.poster ?: first.poster, Modifier.width(poster).height(poster * 1.5f))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(first.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val done = g.filter { it.state == State.DONE }
+            val sizes = if (done.size == g.size) DownloadsUi.human(done.sumOf { it.total }) else {
+                val have = g.sumOf { if (it.state == State.DONE) it.total else it.bytes }
+                val all = g.sumOf { it.total }
+                if (all > 0) "${DownloadsUi.human(have)} of ${DownloadsUi.human(all)} · ${DownloadsUi.human((all - have).coerceAtLeast(0))} left" else DownloadsUi.human(have)
+            }
+            Text(listOfNotNull("${done.size} of ${g.size} downloaded", sizes, meta?.year?.toString(), first.apiName).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            meta?.plot?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+            g.sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 })).forEach { DownloadLine(it) }
+        }
+    }
+}
+
+/** A download watched part of the way: its poster with how far you got. Plays from there. */
+@Composable
+private fun ResumeCard(d: Downloads.Item, fraction: Float, width: androidx.compose.ui.unit.Dp) {
+    val meta = io.github.sherazi5110.cloudstream.DownloadMeta.get(d.apiName, d.url)
+    val code = listOfNotNull(d.season?.let { "S$it" }, d.episode?.let { "E$it" }).joinToString(" ")
+    Column(Modifier.width(width * 1.3f).card(RoundedCornerShape(10.dp)) { DownloadsUi.play(d) }) {
+        Box(Modifier.width(width * 1.3f).height(width * 1.95f).background(Palette.surfaceHigh, RoundedCornerShape(10.dp))) {
+            NetImage(meta?.poster ?: d.poster, Modifier.width(width * 1.3f).height(width * 1.95f))
+            Box(Modifier.align(Alignment.Center).size(44.dp).background(Color.Black.copy(alpha = 0.55f), CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PlayArrow, "Play", tint = Color.White, modifier = Modifier.size(28.dp))
+            }
+        }
+        ProgressLine(fraction, Modifier.padding(top = 6.dp))
+        Text(d.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp))
+        if (code.isNotEmpty() || d.episodeName != null) Text(listOfNotNull(code.ifEmpty { null }, d.episodeName).joinToString(" · "),
+            style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

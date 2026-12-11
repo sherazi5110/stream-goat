@@ -119,6 +119,8 @@ object Downloads {
 
     fun onChange(listener: () -> Unit): () -> Unit { listeners += listener; return { listeners -= listener } }
     private fun changed() = listeners.forEach { runCatching { it() } }
+    /** Tells the Downloads tab to redraw (e.g. a title's saved details arrived). */
+    fun refresh() = changed()
 
     /** This profile's downloads, newest first. */
     fun all(): List<Item> { ensureLoaded(); return items.values.filter { it.profile == Profiles.current.id }.sortedByDescending { it.created } }
@@ -246,6 +248,7 @@ object Downloads {
         val item = items.remove(id) ?: return
         item.file?.let { File(it).delete(); File("$it.part").delete(); File("$it.parts").deleteRecursively() }
         item.subtitles.forEach { File(it).delete() }
+        if (items.values.none { it.apiName == item.apiName && it.url == item.url }) DownloadMeta.forget(item.apiName, item.url)
         save(); changed()
         schedule()
     }
@@ -260,6 +263,8 @@ object Downloads {
                 try {
                     run(item.id)
                     update(item.id) { it.copy(state = State.DONE, error = null, speed = 0) }
+                    // Keep the title's plot, year and pictures on the phone too, for watching offline.
+                    items[item.id]?.let { done -> scope.launch { runCatching { DownloadMeta.fetch(done) } } }
                 } catch (t: Throwable) {
                     if (t is CancellationException) throw t
                     android.util.Log.w("downloads", "${item.title} ${item.label.orEmpty()}: $t")
@@ -727,10 +732,15 @@ class OfflineApi(original: String) : MainAPI() {
         val siblings = Downloads.all().filter { it.apiName == item.apiName && it.url == item.url && (it.state == Downloads.State.DONE || it.id == item.id) }
             .sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }, { it.created }))
         val type = runCatching { TvType.valueOf(item.type) }.getOrDefault(TvType.Movie)
-        return if (!item.isEpisode) newMovieLoadResponse(item.title, item.url, type, item.data) { posterUrl = item.poster }
+        val meta = DownloadMeta.get(item.apiName, item.url)
+        val details: LoadResponse.() -> Unit = {
+            posterUrl = meta?.poster ?: item.poster
+            meta?.let { m -> plot = m.plot; year = m.year; tags = m.tags.ifEmpty { null }; duration = m.minutes; backgroundPosterUrl = m.backdrop }
+        }
+        return if (!item.isEpisode) newMovieLoadResponse(item.title, item.url, type, item.data) { details() }
         else newTvSeriesLoadResponse(item.title, item.url, type, siblings.map { d ->
             newEpisode(d.data) { name = d.episodeName; season = d.season; episode = d.episode }
-        }) { posterUrl = item.poster }
+        }) { details() }
     }
 
     companion object {
