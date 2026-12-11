@@ -350,7 +350,12 @@ private fun Details(api: MainAPI, r: LoadResponse) {
                             TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 items(similar) { s ->
                                     Column(Modifier.width(if (wide) 140.dp else 108.dp)) {
-                                        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).card { Nav.searchQuery = s.title; Nav.searchSubmitted = s.title; Nav.select(Tab.SEARCH) }) {
+                                        Box(Modifier.fillMaxWidth().aspectRatio(2f / 3f).card {
+                                            // Its own page (Play searches every extension), like Discover; without a TMDB id, a search.
+                                            if (s.tmdbId > 0) openTitle(io.github.sherazi5110.cloudstream.Discover.Title(s.title, "discover:${if (s.tv) "tv" else "movie"}:${s.tmdbId}",
+                                                if (s.tv) com.lagradost.cloudstream3.TvType.TvSeries else com.lagradost.cloudstream3.TvType.Movie, s.poster, null, s.year, null))
+                                            else { Nav.searchQuery = s.title; Nav.searchSubmitted = s.title; Nav.select(Tab.SEARCH) }
+                                        }) {
                                             NetImage(s.poster, Modifier.fillMaxSize())
                                             s.vote?.takeIf { it > 0 }?.let { ScoreBadge("%.1f".format(it), Modifier.align(Alignment.TopStart).padding(6.dp)) }
                                         }
