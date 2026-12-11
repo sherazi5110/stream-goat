@@ -221,10 +221,10 @@ private fun BackupPicker(list: List<CloudBackup.Remote>) {
                 padding = androidx.compose.foundation.layout.PaddingValues(horizontal = 14.dp, vertical = 10.dp),
                 actions = {
                     Icon(Icons.Filled.Delete, "Delete this backup", tint = Palette.muted, modifier = Modifier.size(36.dp).card(RoundedCornerShape(50)) {
-                        App.scope.launch {
+                        Confirm.ask("Delete this backup?", "It's removed from your cloud storage.") { App.scope.launch {
                             runCatching { CloudBackup.delete(r) }.onSuccess { backups = backups - r; App.toast("Backup deleted") }
                                 .onFailure { App.toast("Couldn't delete: ${it.message}") }
-                        }
+                        } }
                     }.padding(7.dp))
                 }) {
                 Icon(Icons.Filled.Devices, null, tint = Palette.muted, modifier = Modifier.size(24.dp))

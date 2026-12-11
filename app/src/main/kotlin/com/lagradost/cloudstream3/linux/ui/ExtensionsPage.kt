@@ -268,7 +268,7 @@ class ExtensionsPage : StackPane(), Refreshable {
         list.filter { it.plugin.status != 0 && it.plugin.internalName !in installed }.forEach { install(it) }
     }
 
-    private fun uninstall(row: ExtRow) {
+    private fun uninstall(row: ExtRow) = Confirm.ask("Uninstall ${row.name}?", "You can install it again from its repository.", "Uninstall") {
         PluginManager.uninstall(row.internalName)
         Toasts.show("Uninstalled ${row.name}")
         applyFilter()
@@ -434,7 +434,7 @@ class StremioPane : VBox(18.0) {
         }
         val api = if (catalogs > 0) Engine.allProviders().firstOrNull { it is StremioApi && it.mainUrl == a.base } else null
         val tune = api?.let { button(null, Icons.TUNE, "btn-ghost") { Nav.window.showOverlay(HomeManager(Engine.providers().filter { p -> p.hasMainPage }, it)) }.tooltip("Choose its catalogs for Home") }
-        val remove = button(null, Icons.DELETE, "btn-ghost") { StremioAddons.remove(a.url); Toasts.show("${m.name} removed") }.tooltip("Remove")
+        val remove = button(null, Icons.DELETE, "btn-ghost") { Confirm.ask("Remove ${m.name}?", "You can add the add-on again with its link.", "Remove") { StremioAddons.remove(a.url); Toasts.show("${m.name} removed") } }.tooltip("Remove")
         val toggle = Switch(a.enabled) { StremioAddons.setEnabled(a.url, it) }
         return hbox(14.0, *listOfNotNull(logo, text, tune, remove, toggle).toTypedArray()).apply {
             styleClass += "card"

@@ -153,6 +153,13 @@ object DownloadsUi {
         State.FAILED -> "Download failed"
     }
 
+    /** Asks first: a tap by mistake shouldn't lose a download. */
+    fun askDelete(item: Downloads.Item) {
+        val what = item.title + (listOfNotNull(item.season?.let { "S$it" }, item.episode?.let { "E$it" }).joinToString("").takeIf { it.isNotEmpty() }?.let { " $it" } ?: "")
+        if (item.state == State.DONE) Confirm.ask("Delete this download?", "$what will be removed from your phone.") { Downloads.delete(item.id) }
+        else Confirm.ask("Cancel this download?", "$what stops downloading and what's saved so far is deleted.", "Cancel download") { Downloads.delete(item.id) }
+    }
+
     /** Pause, resume, play the copy or delete it. */
     @Composable
     fun Menu(open: Boolean, item: Downloads.Item?, onDismiss: () -> Unit) {
@@ -169,7 +176,7 @@ object DownloadsUi {
                     onClick = { onDismiss(); Downloads.resume(item.id) })
             }
             DropdownMenuItem(text = { Text(if (item.state == State.DONE) "Delete download" else "Cancel and delete") }, leadingIcon = { Icon(Icons.Filled.Delete, null) },
-                onClick = { onDismiss(); Downloads.delete(item.id) })
+                onClick = { onDismiss(); askDelete(item) })
         }
     }
 
@@ -303,7 +310,7 @@ private fun DownloadLine(item: Downloads.Item) {
         // Delete sits beside the line (→ from it), not inside it, where the remote couldn't reach it.
         ActionRow(onClick = { if (item.state == State.DONE) DownloadsUi.play(item) else menu = true }, modifier = Modifier.fillMaxWidth(),
             background = Palette.surface, onLongClick = { menu = true },
-            actions = { Icon(Icons.Filled.Delete, "Delete", tint = Palette.muted, modifier = Modifier.size(36.dp).card(CircleShape) { Downloads.delete(item.id) }.padding(8.dp)) }) {
+            actions = { Icon(Icons.Filled.Delete, "Delete", tint = Palette.muted, modifier = Modifier.size(36.dp).card(CircleShape) { DownloadsUi.askDelete(item) }.padding(8.dp)) }) {
             Box(Modifier.size(34.dp).background(if (item.state == State.DONE) Palette.accent else Palette.surfaceHigh, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(if (item.state == State.DONE) Icons.Filled.PlayArrow else DownloadsUi.icon(item), null, tint = if (item.state == State.DONE) Palette.onAccent else Palette.text, modifier = Modifier.size(20.dp))
             }

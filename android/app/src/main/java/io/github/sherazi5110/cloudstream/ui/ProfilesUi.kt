@@ -306,7 +306,7 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
 
     SimpleDialog(if (isNew) "Add profile" else "Edit profile", onClose, confirm = "Save", onConfirm = { save() }, extra = {
         if (!isNew && Profiles.all().size > 1) PillButton("Delete", null, primary = false, compact = true) {
-            Profiles.delete(initial.id); onClose()
+            Confirm.ask("Delete ${initial.name}?", "This profile's list, history and settings are deleted.") { Profiles.delete(initial.id); onClose() }
         }
     }) {
         Row(verticalAlignment = Alignment.CenterVertically) {

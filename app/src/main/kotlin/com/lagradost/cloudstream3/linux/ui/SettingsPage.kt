@@ -1026,7 +1026,7 @@ class SettingsPage : StackPane(), Refreshable {
                 val refresh = button(null, Icons.REFRESH, "btn-ghost", "btn-small") {
                     ui.launch { val n = LiveTv.channels(s.id, force = true).size; LiveTv.loadGuides(force = true); Toasts.show("${s.name}: $n channels") }
                 }.tooltip("Download the channel list and guide again")
-                val remove = button(null, Icons.DELETE, "btn-ghost", "btn-small") { LiveTv.remove(s.id); open("livetv") }.tooltip("Remove")
+                val remove = button(null, Icons.DELETE, "btn-ghost", "btn-small") { Confirm.ask("Remove ${s.name}?", "Its channels leave Live TV. You can add it again with its link.", "Remove") { LiveTv.remove(s.id); open("livetv") } }.tooltip("Remove")
                 children += hbox(14.0, badge, info, refresh, remove, Switch(s.enabled) { LiveTv.setEnabled(s.id, it) }).apply { styleClass += "card-row" }
             }
         }

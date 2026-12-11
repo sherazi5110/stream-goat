@@ -539,7 +539,7 @@ private fun LiveTvSection() {
             }
             androidx.compose.material3.Switch(src.enabled, onCheckedChange = { LiveTv.setEnabled(src.id, it) },
                 colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Palette.accent))
-            IconAction(Icons.Filled.Delete, "Remove") { LiveTv.remove(src.id) }
+            IconAction(Icons.Filled.Delete, "Remove") { Confirm.ask("Remove ${src.name}?", "Its channels leave Live TV. You can add it again with its link.", "Remove") { LiveTv.remove(src.id) } }
         }
     }
     Heading("Add a source")
@@ -721,8 +721,10 @@ private fun MetadataSection() {
             if (index > 0) IconAction(Icons.Filled.KeyboardArrowUp, "Move up") { move(index, index - 1) }
             if (index < shownLinks.lastIndex) IconAction(Icons.Filled.KeyboardArrowDown, "Move down") { move(index, index + 1) }
             IconAction(Icons.Filled.Delete, "Remove") {
-                val next = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() && it != link }
-                Settings.mdblistLinks = next; links = next.joinToString("\n")
+                Confirm.ask("Remove this list?", "Its row leaves Home. You can add it again with its link.", "Remove") {
+                    val next = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() && it != link }
+                    Settings.mdblistLinks = next; links = next.joinToString("\n")
+                }
             }
         }
     }
@@ -785,7 +787,7 @@ private fun NetworkSection() {
     var cookies by remember { mutableStateOf(Network.cookies.size) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("$cookies cookies stored", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        PillButton("Clear", Icons.Filled.Delete, primary = false, compact = true) { Network.cookies.clear(); cookies = 0 }
+        PillButton("Clear", Icons.Filled.Delete, primary = false, compact = true) { Confirm.ask("Clear cookies?", "Sites and extensions you signed in to will ask you to sign in again.", "Clear") { Network.cookies.clear(); cookies = 0 } }
     }
 }
 

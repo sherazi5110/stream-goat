@@ -197,9 +197,9 @@ fun MusicScreen() {
                 open != null -> TrackListPage(MusicUi.listName(open), MusicUi.listTracks(open), onBack = { MusicUi.openList = null },
                     playlist = open.takeIf { it !in setOf("fav", "dl", "recent") },
                     action = when (open) {
-                        "recent" -> "Clear" to { WebHistory.songs.clear() }
+                        "recent" -> "Clear" to { Confirm.ask("Clear recently played?", null, "Clear") { WebHistory.songs.clear() } }
                         "fav", "dl" -> null
-                        else -> "Delete" to { MusicLibrary.deletePlaylist(open); MusicUi.openList = null }
+                        else -> "Delete" to { Confirm.ask("Delete ${MusicUi.listName(open)}?", "The playlist is removed. The songs themselves aren't affected.") { MusicLibrary.deletePlaylist(open); MusicUi.openList = null } }
                     })
                 else -> {
                     when (MusicUi.page) {
@@ -562,7 +562,7 @@ private fun SongMenu(t: Music.Track) {
             MenuLine(if (MusicLibrary.isFavourite(t)) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                 if (MusicLibrary.isFavourite(t)) "Remove from liked songs" else "Add to liked songs") { MusicLibrary.toggleFavourite(t); close() }
             // Songs can't be downloaded any more; ones downloaded before can still be removed.
-            if (MusicLibrary.isDownloaded(t)) MenuLine(Icons.Filled.DownloadDone, "Remove download") { MusicLibrary.deleteDownload(t); close() }
+            if (MusicLibrary.isDownloaded(t)) MenuLine(Icons.Filled.DownloadDone, "Remove download") { close(); Confirm.ask("Remove this download?", "${t.title} will be removed from your phone. It still plays online.", "Remove") { MusicLibrary.deleteDownload(t) } }
             MusicUi.menuPlaylist?.let { p -> MenuLine(Icons.Filled.Close, "Remove from $p") { MusicLibrary.removeFromPlaylist(p, t); close() } }
         }
     }

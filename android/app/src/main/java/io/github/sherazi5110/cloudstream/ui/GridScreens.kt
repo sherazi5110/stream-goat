@@ -315,7 +315,7 @@ private fun ListEditDialog(l: io.github.sherazi5110.cloudstream.UserList, onClos
     SimpleDialog(l.name, onClose) {
         PillButton("Rename", null, primary = false, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { renaming = true }
         PillButton("Delete list (${l.items.size} titles)", null, primary = false, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Library.deleteList(l.id); onDeleted(); onClose()
+            Confirm.ask("Delete ${l.name}?", "The list and its ${l.items.size} titles are removed. The titles themselves aren't affected.") { Library.deleteList(l.id); onDeleted(); onClose() }
         }
     }
 }
