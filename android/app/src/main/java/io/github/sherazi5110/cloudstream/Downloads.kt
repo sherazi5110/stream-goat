@@ -137,8 +137,8 @@ object Downloads {
      * A download that can be watched before it's finished: one video file (not HLS) whose size and link are known.
      * It plays through [StreamProxy.wrapDownload]: the saved part from the phone, the rest from the source.
      */
-    fun canPlayEarly(i: Item): Boolean =
-        i.state != State.DONE && !i.hls && i.source != null && i.total > 0 && i.file != null && i.bytes > 0
+    fun canPlayEarly(i: Item): Boolean = i.state != State.DONE && i.source != null && i.file != null &&
+        (if (i.hls) i.segmentsDone > 0 else i.total > 0 && i.bytes > 0)
 
     fun playableEarly(apiName: String, data: String): Item? = get(apiName, data)?.takeIf(::canPlayEarly)
 
@@ -523,7 +523,7 @@ object Downloads {
 
     // ---------- HLS ----------
 
-    internal data class Segment(val url: String, val keyUrl: String?, val iv: ByteArray?, val sequence: Long, val range: String?)
+    internal data class Segment(val url: String, val keyUrl: String?, val iv: ByteArray?, val sequence: Long, val range: String?, val duration: Double = 0.0)
 
     private fun resolveUrl(base: String, ref: String): String = base.toHttpUrlOrNull()?.resolve(ref)?.toString() ?: ref
 
@@ -562,6 +562,7 @@ object Downloads {
         var range: String? = null; var nextOffset = 0L
         val out = mutableListOf<Segment>()
         var expectSegment = false
+        var duration = 0.0
         for (raw in playlist.lines()) {
             val l = raw.trim()
             when {
@@ -582,15 +583,78 @@ object Downloads {
                     val (len, off) = l.substringAfter(':').split('@').let { it[0].toLong() to (it.getOrNull(1)?.toLong() ?: nextOffset) }
                     range = "bytes=$off-${off + len - 1}"; nextOffset = off + len
                 }
-                l.startsWith("#EXTINF") -> expectSegment = true
+                l.startsWith("#EXTINF") -> { duration = l.substringAfter(':').substringBefore(',').trim().toDoubleOrNull() ?: 0.0; expectSegment = true }
                 l.isNotEmpty() && !l.startsWith("#") && expectSegment -> {
-                    out += Segment(resolveUrl(base, l), keyUrl, iv, seq++, range)
+                    out += Segment(resolveUrl(base, l), keyUrl, iv, seq++, range, duration)
                     range = null; expectSegment = false
                 }
             }
         }
         return map to out
     }
+
+    /** One piece of a stream, fetched and decrypted (AES-128). */
+    private suspend fun segmentBytes(s: Segment, headers: Map<String, String>, keys: MutableMap<String, ByteArray>): ByteArray {
+        var bytes = fetch(s.url, headers, s.range)
+        if (s.keyUrl != null) {
+            val key = keys[s.keyUrl] ?: fetch(s.keyUrl, headers, null).also { keys[s.keyUrl] = it }
+            val iv = s.iv ?: ByteArray(16).also { b -> var v = s.sequence; for (k in 15 downTo 8) { b[k] = (v and 0xff).toByte(); v = v shr 8 } }
+            bytes = Cipher.getInstance("AES/CBC/PKCS5Padding").apply { init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv)) }.doFinal(bytes)
+        }
+        return bytes
+    }
+
+    /** A stream download joined into one file while someone watched it from its pieces: where each piece now is. */
+    private class Joined(val file: File, val initLength: Int, val starts: LongArray)
+    private val joined = ConcurrentHashMap<String, Joined>()
+    /** The stream's playlist (its address on the first line), remembered after the pieces folder is gone. */
+    private val hlsSaved = ConcurrentHashMap<String, String>()
+    private val hlsKeys = ConcurrentHashMap<String, ByteArray>()
+
+    private fun hlsSource(id: String): Pair<String?, List<Segment>>? {
+        val i = byId(id) ?: return null
+        val text = hlsSaved[id] ?: File(i.file + ".parts", "media.m3u8").takeIf { it.isFile }?.readText()?.also { hlsSaved[id] = it } ?: return null
+        return runCatching { parseMedia(text.substringAfter('\n'), text.substringBefore('\n')) }.getOrNull()
+    }
+
+    /**
+     * A playlist for watching a stream download before it's finished: every piece goes through the proxy, which
+     * gives the saved ones from the phone and fetches the rest from the source ([hlsPiece]).
+     */
+    internal fun hlsPlaylist(id: String): String? {
+        val (init, segments) = hlsSource(id) ?: return null
+        if (segments.isEmpty()) return null
+        return buildString {
+            append("#EXTM3U\n#EXT-X-VERSION:${if (init != null) 7 else 3}\n")
+            append("#EXT-X-TARGETDURATION:${kotlin.math.ceil(segments.maxOf { it.duration }.coerceAtLeast(1.0)).toInt()}\n")
+            append("#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MEDIA-SEQUENCE:0\n")
+            if (init != null) append("#EXT-X-MAP:URI=\"init.mp4\"\n")
+            segments.forEachIndexed { k, seg -> append("#EXTINF:${seg.duration},\npiece-$k.${if (init != null) "m4s" else "ts"}\n") }
+            append("#EXT-X-ENDLIST\n")
+        }
+    }
+
+    /** One piece of [hlsPlaylist] ("init" or its number): saved, joined, or fetched from the source. */
+    internal fun hlsPiece(id: String, name: String): ByteArray? {
+        val i = byId(id) ?: return null
+        val dir = File(i.file + ".parts")
+        val j = joined[id]
+        if (name == "init") {
+            File(dir, "init").takeIf { it.isFile }?.let { f -> runCatching { return f.readBytes() } }
+            if (j != null && j.initLength > 0) return readAt(j.file, 0, j.initLength)
+            val init = hlsSource(id)?.first ?: return null
+            return runCatching { kotlinx.coroutines.runBlocking { fetch(init, i.headers, null) } }.getOrNull()
+        }
+        val k = name.toIntOrNull() ?: return null
+        File(dir, "%05d".format(k)).takeIf { it.isFile }?.let { f -> runCatching { return f.readBytes() } }
+        if (j != null && k + 1 < j.starts.size) return readAt(j.file, j.starts[k], (j.starts[k + 1] - j.starts[k]).toInt())
+        val seg = hlsSource(id)?.second?.getOrNull(k) ?: return null
+        return runCatching { kotlinx.coroutines.runBlocking { segmentBytes(seg, i.headers, hlsKeys) } }.getOrNull()
+    }
+
+    private fun readAt(file: File, at: Long, length: Int): ByteArray? = runCatching {
+        RandomAccessFile(file, "r").use { raf -> ByteArray(length).also { raf.seek(at); raf.readFully(it) } }
+    }.getOrNull()
 
     private suspend fun hls(item: Item) {
         val headers = item.headers
@@ -610,6 +674,9 @@ object Downloads {
         val part = File(file.path + ".part")
         // Several segments at a time (like a download manager), each saved as its own piece, joined in order at the end.
         val dir = File(file.path + ".parts").apply { mkdirs() }
+        // Kept for watching while it downloads ([hlsPlaylist]): the stream's own playlist and its first piece.
+        runCatching { File(dir, "media.m3u8").writeText(url + "\n" + playlist) }
+        if (init != null && !File(dir, "init").isFile) runCatching { File(dir, "init").writeBytes(fetch(init, headers, null)) }
         if (part.isFile && dir.listFiles().isNullOrEmpty()) part.delete()   // left by an older version: start over
         fun piece(i: Int) = File(dir, "%05d".format(i))
         val doneCount = java.util.concurrent.atomic.AtomicInteger(segments.indices.count { piece(it).isFile })
@@ -625,13 +692,7 @@ object Downloads {
                     while (true) {
                         ensureActive()
                         val i = pending.poll() ?: break
-                        val s = segments[i]
-                        var bytes = fetch(s.url, headers, s.range)
-                        if (s.keyUrl != null) {
-                            val key = keys[s.keyUrl] ?: fetch(s.keyUrl, headers, null).also { keys[s.keyUrl] = it }
-                            val iv = s.iv ?: ByteArray(16).also { b -> var v = s.sequence; for (k in 15 downTo 8) { b[k] = (v and 0xff).toByte(); v = v shr 8 } }
-                            bytes = Cipher.getInstance("AES/CBC/PKCS5Padding").apply { init(Cipher.DECRYPT_MODE, SecretKeySpec(key, "AES"), IvParameterSpec(iv)) }.doFinal(bytes)
-                        }
+                        val bytes = segmentBytes(segments[i], headers, keys)
                         // Stopped or deleted while this piece was downloading: don't write into a removed folder.
                         ensureActive()
                         dir.mkdirs()
@@ -650,11 +711,17 @@ object Downloads {
                 }
             }
         }
+        val initBytes = if (init != null) File(dir, "init").takeIf { it.isFile }?.readBytes() ?: fetch(init, headers, null) else null
         java.io.FileOutputStream(part).use { out ->
-            if (init != null) out.write(fetch(init, headers, null))
+            initBytes?.let { out.write(it) }
             for (i in segments.indices) piece(i).inputStream().use { it.copyTo(out, 256 * 1024) }
         }
         val total = part.length()
+        // Someone may be watching it from the pieces: from now on they come out of the joined file.
+        val starts = LongArray(segments.size + 1)
+        starts[0] = initBytes?.size?.toLong() ?: 0L
+        for (i in segments.indices) starts[i + 1] = starts[i] + piece(i).length()
+        joined[item.id] = Joined(File(item0.file!!), initBytes?.size ?: 0, starts)
         dir.deleteRecursively()
         place(part, file)
         update(item.id) { it.copy(segmentsDone = segments.size, total = total, bytes = total, speed = 0) }
@@ -752,8 +819,9 @@ class OfflineApi(original: String) : MainAPI() {
 
         /** An unfinished download: what's saved plays from the phone while the rest keeps downloading. */
         suspend fun early(item: Downloads.Item): ExtractorLink {
-            val pct = if (item.total > 0) " · ${(item.bytes * 100 / item.total).coerceIn(0, 99)}% saved" else ""
-            return newExtractorLink(SOURCE, "Downloading$pct", StreamProxy.wrapDownload(item.id, item.file!!), ExtractorLinkType.VIDEO) {
+            val pct = if (item.progress >= 0) " · ${(item.progress * 100).toInt().coerceIn(0, 99)}% saved" else ""
+            val type = if (item.hls) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO
+            return newExtractorLink(SOURCE, "Downloading$pct", StreamProxy.wrapDownload(item.id, if (item.hls) "index.m3u8" else item.file!!), type) {
                 quality = com.lagradost.cloudstream3.utils.Qualities.Unknown.value
             }
         }

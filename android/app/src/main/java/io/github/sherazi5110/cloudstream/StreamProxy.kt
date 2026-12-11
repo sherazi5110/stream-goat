@@ -97,7 +97,10 @@ object StreamProxy {
         val id = path.removePrefix("/s/").substringBefore('/')
         val target = targets[id] ?: return respond(out, 404, emptyList(), null)
         target.inline?.let { text -> return respond(out, 200, listOf("Content-Type" to "application/vnd.apple.mpegurl"), text.toByteArray()) }
-        target.download?.let { return runCatching { serveDownload(out, method, range, it) }.getOrElse { } }
+        target.download?.let { dl ->
+            if (Downloads.byId(dl)?.hls == true) return runCatching { serveStreamDownload(out, path, dl) }.getOrElse { }
+            return runCatching { serveDownload(out, method, range, dl) }.getOrElse { }
+        }
         val headers = target.headers.toMutableMap()
         range?.let { headers["Range"] = it }
         val request = Request.Builder().url(target.url).headers(headers.toHeaders())
@@ -218,6 +221,18 @@ object StreamProxy {
             }
         }
         out.flush()
+    }
+
+    /** A stream download being watched: its playlist, then each piece (saved on the phone or fetched). */
+    private fun serveStreamDownload(out: OutputStream, path: String, id: String) {
+        val name = path.substringAfterLast('/').substringBefore('?')
+        if (name.endsWith(".m3u8")) {
+            val text = Downloads.hlsPlaylist(id) ?: return respond(out, 404, emptyList(), null)
+            return respond(out, 200, listOf("Content-Type" to "application/vnd.apple.mpegurl"), text.toByteArray())
+        }
+        val piece = if (name.startsWith("init")) "init" else name.removePrefix("piece-").substringBefore('.')
+        val bytes = Downloads.hlsPiece(id, piece) ?: return respond(out, 404, emptyList(), null)
+        respond(out, 200, listOf("Content-Type" to if (name.endsWith(".ts")) "video/mp2t" else "video/mp4"), bytes)
     }
 
     private fun respond(out: OutputStream, code: Int, headers: List<Pair<String, String>>, body: ByteArray?) {
