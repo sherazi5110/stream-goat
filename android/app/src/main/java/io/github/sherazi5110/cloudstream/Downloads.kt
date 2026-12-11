@@ -66,6 +66,8 @@ object Downloads {
         val chunks: Int = 0, val chunksDone: String = "",
         /** Bytes per second right now (not saved). */
         val speed: Long = 0,
+        /** Retries of the same link that keep what's saved (not saved). */
+        val tries: Int = 0,
     ) {
         /** 0..1, or -1 when the size isn't known yet. */
         val progress: Double get() = when {
@@ -197,7 +199,7 @@ object Downloads {
     }
 
     fun resume(id: String) {
-        update(id) { if (it.state == State.DONE) it else it.copy(state = State.QUEUED, error = null, retried = false) }
+        update(id) { if (it.state == State.DONE) it else it.copy(state = State.QUEUED, error = null, retried = false, tries = 0) }
         schedule()
     }
 
@@ -225,10 +227,18 @@ object Downloads {
                     if (t is CancellationException) throw t
                     android.util.Log.w("downloads", "${item.title} ${item.label.orEmpty()}: $t")
                     val current = items[item.id]
-                    if (current != null && !current.retried && current.source != null) {
+                    // A dropped connection or a busy server: try the same link again a few times and carry on from
+                    // what's saved, instead of throwing it away. Only a link that's gone (401/403/404/410) is fetched anew.
+                    val code = Regex("^HTTP (\\d{3})").find(t.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+                    val gone = code in setOf(401, 403, 404, 410)
+                    if (current != null && current.source != null && !gone && current.tries < 4) {
+                        update(item.id) { it.copy(speed = 0, error = "Retrying…") }
+                        kotlinx.coroutines.delay(3000L * (current.tries + 1))
+                        update(item.id) { it.copy(state = State.QUEUED, error = null, tries = it.tries + 1) }
+                    } else if (current != null && !current.retried && current.source != null) {
                         // Links often expire: ask the extension again, once, and start over.
                         current.file?.let { File(it).delete(); File("$it.part").delete(); File("$it.parts").deleteRecursively() }
-                        update(item.id) { it.copy(state = State.QUEUED, source = null, bytes = 0, total = 0, segmentsDone = 0, segments = 0, chunks = 0, chunksDone = "", speed = 0, retried = true) }
+                        update(item.id) { it.copy(state = State.QUEUED, source = null, bytes = 0, total = 0, segmentsDone = 0, segments = 0, chunks = 0, chunksDone = "", speed = 0, retried = true, tries = 0) }
                     } else update(item.id) { it.copy(state = State.FAILED, error = t.message ?: t.toString(), speed = 0) }
                 } finally {
                     jobs.remove(item.id)

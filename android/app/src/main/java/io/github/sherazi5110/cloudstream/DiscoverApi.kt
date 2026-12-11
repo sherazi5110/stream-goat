@@ -134,7 +134,9 @@ class DiscoverApi : MainAPI() {
         /** Every extension that can have films and shows (not lists, Live TV or this one). */
         fun targets(): List<MainAPI> = Engine.providers().filter {
             it !is DiscoverApi && it !is LocalApi && it !is WeTrakrApi && it !is MdbListApi &&
-                !LiveTv.isTvType(it.supportedTypes.firstOrNull()?.name ?: "")
+                !LiveTv.isTvType(it.supportedTypes.firstOrNull()?.name ?: "") &&
+                // Adult-only extensions never have these films and shows, and some open a login window when searched.
+                it.supportedTypes.any { t -> t != com.lagradost.cloudstream3.TvType.NSFW }
         }
 
         /** Whether a Discover/list title can open its own page (it has an IMDb or TMDB id). */
