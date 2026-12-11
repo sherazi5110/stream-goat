@@ -236,21 +236,47 @@ fun SourcePicker(state: HomeState, modifier: Modifier = Modifier, plain: Boolean
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
             Icon(Icons.Filled.ArrowDropDown, null, tint = Color.White)
         }
-        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.freshOkOnly()) {
-            val pins = io.github.sherazi5110.cloudstream.Settings.pinnedProviders
-            state.providers.forEach { api ->
-                // Tap: show it on Home. Hold (or hold OK on a remote): pin it to the top of this list, or unpin it.
-                val pinned = api.name in pins
-                Row(Modifier.widthIn(min = 220.dp).card(RoundedCornerShape(8.dp), focusScale = 1.02f, onLongClick = { state.togglePin(api) }) { open = false; state.choose(api) }
-                    .padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(22.dp)) { if (api == state.api) Icon(Icons.Filled.Check, null, tint = Palette.accent) }
-                    Text(api.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false))
-                    if (pinned) Icon(Icons.Filled.Star, "Pinned", tint = Palette.accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
+        if (open) SourceList(state) { open = false }
+    }
+}
+
+/**
+ * The extension list: a scrolling panel (it was a drop-down menu, which jumped about with long lists) that opens
+ * on the extension shown now, with a filter box when there are many. Tap: show it on Home. Hold: pin to the top.
+ */
+@Composable
+private fun SourceList(state: HomeState, onClose: () -> Unit) {
+    var filter by remember { mutableStateOf("") }
+    val pins = io.github.sherazi5110.cloudstream.Settings.pinnedProviders
+    val shown = state.providers.filter { filter.isBlank() || it.name.contains(filter.trim(), ignoreCase = true) }
+    val start = state.providers.indexOfFirst { it == state.api }.coerceAtLeast(0)
+    val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (start - 2).coerceAtLeast(0))
+    val current = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.ui.window.Dialog(onClose) {
+        Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(max = 560.dp)
+            .background(Palette.surface, RoundedCornerShape(20.dp)).padding(vertical = 12.dp).freshOkOnly()) {
+            Text("Extensions", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
+            if (state.providers.size > 8) androidx.compose.material3.OutlinedTextField(filter, { filter = it }, singleLine = true,
+                placeholder = { Text("Find an extension") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).remoteStop())
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false), state = list) {
+                items(shown.size, key = { shown[it].name }) { i ->
+                    val api = shown[i]
+                    val pinned = api.name in pins
+                    Row(Modifier.fillMaxWidth().then(if (api == state.api) Modifier.focusRequester(current) else Modifier)
+                        .card(RoundedCornerShape(8.dp), focusScale = 1f, onLongClick = { state.togglePin(api) }) { onClose(); state.choose(api) }
+                        .padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(22.dp)) { if (api == state.api) Icon(Icons.Filled.Check, null, tint = Palette.accent) }
+                        Text(api.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false))
+                        if (pinned) Icon(Icons.Filled.Star, "Pinned", tint = Palette.accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
+                    }
                 }
             }
-            Text("Hold an extension to pin it to the top", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+            Text("Hold an extension to pin it to the top", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
         }
     }
+    // The remote starts on the extension shown now.
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { current.requestFocus() } }
 }
 
 /**
