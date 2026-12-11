@@ -113,18 +113,82 @@ object LocalLibrary {
 
     private val prefs by lazy { App.context.getSharedPreferences("local_library", 0) }
 
-    /** TMDB's poster (and id) for a title, remembered; null without a TMDB key or a match. */
-    suspend fun poster(t: Title): String? = withContext(Dispatchers.IO) {
-        prefs.getString("poster|${t.key}", null)?.let { return@withContext it.ifBlank { null } }
-        if (!Metadata.hasTmdb) return@withContext null
-        val r = runCatching {
-            val params = buildMap { put("query", t.name); t.year?.let { put(if (t.series) "first_air_date_year" else "year", it.toString()) } }
-            Metadata.tmdbGet(if (t.series) "/search/tv" else "/search/movie", params)?.optJSONArray("results")?.optJSONObject(0)
-        }.getOrNull()
-        val poster = r?.optString("poster_path")?.takeIf { it.isNotBlank() && it != "null" }?.let { Metadata.tmdbImage(it, "w342") }
-        prefs.edit().putString("poster|${t.key}", poster.orEmpty()).apply()
-        poster
+    /**
+     * What TMDB knows about a title (name, plot, year, genres, rating, episode names and plots), saved on the phone
+     * with its poster and backdrop as files: found once, then shown without the internet. Null without a TMDB key
+     * or a match (also remembered, until "Scan again").
+     */
+    data class Info(val tmdbId: Int, val name: String?, val plot: String?, val year: Int?, val genres: List<String>, val rating: Double?,
+                    val poster: String?, val backdrop: String?, val episodes: Map<String, JSONObject>)
+
+    private val metaDir by lazy { java.io.File(App.context.filesDir, "local_library").apply { mkdirs() } }
+    private fun fileFor(t: Title, ext: String) = java.io.File(metaDir, t.key.replace(Regex("[^A-Za-z0-9._-]"), "_").take(120) + ext)
+    private val infoLocks = java.util.concurrent.ConcurrentHashMap<String, kotlinx.coroutines.sync.Mutex>()
+
+    suspend fun info(t: Title): Info? = withContext(Dispatchers.IO) {
+        infoLocks.getOrPut(t.key) { kotlinx.coroutines.sync.Mutex() }.lock()
+        try {
+            val saved = fileFor(t, ".json")
+            if (saved.isFile) return@withContext runCatching { read(JSONObject(saved.readText())) }.getOrNull()
+            if (!Metadata.hasTmdb) return@withContext null
+            val kind = if (t.series) "tv" else "movie"
+            val hit = runCatching {
+                val params = buildMap { put("query", t.name); t.year?.let { put(if (t.series) "first_air_date_year" else "year", it.toString()) } }
+                Metadata.tmdbGet("/search/$kind", params)?.optJSONArray("results")?.optJSONObject(0)
+            }.getOrNull()
+            val id = hit?.optInt("id") ?: 0
+            if (id <= 0) { saved.writeText("{}"); return@withContext null }
+            val full: JSONObject = Metadata.tmdbGet("/$kind/$id") ?: hit!!
+            fun save(path: String?, size: String, ext: String): String? {
+                val url = path?.takeIf { it.isNotBlank() && it != "null" }?.let { Metadata.tmdbImage(it, size) } ?: return null
+                return runCatching {
+                    val f = fileFor(t, ext)
+                    val req = okhttp3.Request.Builder().url(url).build()
+                    com.lagradost.cloudstream3.app.baseClient.newCall(req).execute().use { r -> if (!r.isSuccessful) return null; f.writeBytes(r.body.bytes()) }
+                    android.net.Uri.fromFile(f).toString()
+                }.getOrNull() ?: url
+            }
+            val o = JSONObject().put("tmdb", id)
+                .put("name", full.optString("title").ifBlank { full.optString("name") })
+                .put("plot", full.optString("overview"))
+                .put("year", (full.optString("release_date").ifBlank { full.optString("first_air_date") }).take(4).toIntOrNull() ?: 0)
+                .put("rating", full.optDouble("vote_average", 0.0))
+                .put("genres", org.json.JSONArray((0 until (full.optJSONArray("genres")?.length() ?: 0)).mapNotNull { full.optJSONArray("genres")?.optJSONObject(it)?.optString("name") }))
+                .put("poster", save(full.optString("poster_path"), "w342", ".poster.jpg") ?: "")
+                .put("backdrop", save(full.optString("backdrop_path"), "w1280", ".backdrop.jpg") ?: "")
+            // A show's episode names, plots and pictures, for the seasons on the phone.
+            if (t.series) {
+                val eps = JSONObject()
+                t.episodes.map { it.season }.distinct().forEach { n ->
+                    val season = runCatching { Metadata.tmdbGet("/tv/$id/season/$n") }.getOrNull()
+                    val list = season?.optJSONArray("episodes") ?: return@forEach
+                    for (i in 0 until list.length()) {
+                        val e = list.optJSONObject(i) ?: continue
+                        eps.put("$n|${e.optInt("episode_number")}", JSONObject().put("name", e.optString("name"))
+                            .put("plot", e.optString("overview"))
+                            .put("still", e.optString("still_path").takeIf { it.isNotBlank() && it != "null" }?.let { Metadata.tmdbImage(it, "w300") } ?: ""))
+                    }
+                }
+                o.put("episodes", eps)
+            }
+            saved.writeText(o.toString())
+            read(o)
+        } finally { infoLocks[t.key]?.unlock() }
     }
+
+    private fun read(o: JSONObject): Info? {
+        val id = o.optInt("tmdb"); if (id <= 0) return null
+        val eps = o.optJSONObject("episodes")?.let { e -> e.keys().asSequence().associateWith { e.getJSONObject(it) } }.orEmpty()
+        val genres = o.optJSONArray("genres")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty()
+        return Info(id, o.optString("name").ifBlank { null }, o.optString("plot").ifBlank { null }, o.optInt("year").takeIf { it > 0 },
+            genres, o.optDouble("rating", 0.0).takeIf { it > 0 }, o.optString("poster").ifBlank { null }, o.optString("backdrop").ifBlank { null }, eps)
+    }
+
+    /** The saved poster (a file on the phone once found). */
+    suspend fun poster(t: Title): String? = info(t)?.poster
+
+    /** "Scan again" also looks titles up again that weren't found (a new TMDB key, a renamed file). */
+    fun forgetMisses() { metaDir.listFiles { f -> f.name.endsWith(".json") && f.length() <= 2 }?.forEach { it.delete() } }
 
     /** A title as a poster for the screens (opens with [LocalApi]). */
     fun card(t: Title, poster: String?): SearchResponse = Card(t.name, "local:${t.key}", if (t.series) TvType.TvSeries else TvType.Movie, poster, t.year)
@@ -152,11 +216,23 @@ class LocalApi : MainAPI() {
     override suspend fun load(url: String): LoadResponse? {
         if (!LocalLibrary.scanned) LocalLibrary.scan()
         val t = LocalLibrary.find(url.removePrefix("local:")) ?: return null
-        val poster = LocalLibrary.poster(t)
-        return if (!t.series) newMovieLoadResponse(t.name, url, TvType.Movie, data(t.movie!!)) { posterUrl = poster; year = t.year }
-        else newTvSeriesLoadResponse(t.name, url, TvType.TvSeries, t.episodes.map { e ->
-            newEpisode(data(e.video)) { season = e.season; episode = e.episode; name = LocalLibrary.clean(e.video.name) }
-        }) { posterUrl = poster }
+        // Everything shown here comes from the phone once saved (works offline).
+        val info = runCatching { LocalLibrary.info(t) }.getOrNull()
+        val title = info?.name ?: t.name
+        fun LoadResponse.fill() {
+            posterUrl = info?.poster; backgroundPosterUrl = info?.backdrop; plot = info?.plot; year = info?.year ?: t.year
+            tags = info?.genres; score = info?.rating?.let { com.lagradost.cloudstream3.Score.from(it, 10) }
+        }
+        return if (!t.series) newMovieLoadResponse(title, url, TvType.Movie, data(t.movie!!)) { fill() }
+        else newTvSeriesLoadResponse(title, url, TvType.TvSeries, t.episodes.map { e ->
+            val about = info?.episodes?.get("${e.season}|${e.episode}")
+            newEpisode(data(e.video)) {
+                season = e.season; episode = e.episode
+                name = about?.optString("name")?.ifBlank { null } ?: LocalLibrary.clean(e.video.name)
+                description = about?.optString("plot")?.ifBlank { null }
+                posterUrl = about?.optString("still")?.ifBlank { null }
+            }
+        }) { fill() }
     }
 
     private fun data(v: LocalLibrary.Video) = JSONObject().put("uri", v.uri).put("name", v.name).toString()

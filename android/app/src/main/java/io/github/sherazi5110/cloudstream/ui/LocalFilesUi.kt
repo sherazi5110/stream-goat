@@ -48,7 +48,7 @@ fun LocalFilesTab() {
     var titles by remember { mutableStateOf(LocalLibrary.titles) }
     var scanning by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    fun rescan() { scanning = true; scope.launch { titles = runCatching { LocalLibrary.scan() }.getOrDefault(emptyList()); scanning = false } }
+    fun rescan() { scanning = true; LocalLibrary.forgetMisses(); scope.launch { titles = runCatching { LocalLibrary.scan() }.getOrDefault(emptyList()); scanning = false } }
     val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok -> allowed = ok; if (ok) rescan() }
     LaunchedEffect(allowed) { if (allowed && !LocalLibrary.scanned) rescan() }
 
