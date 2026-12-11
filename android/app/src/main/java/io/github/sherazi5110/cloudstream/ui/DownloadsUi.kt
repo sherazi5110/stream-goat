@@ -120,7 +120,7 @@ object DownloadsUi {
 
     fun play(item: Downloads.Item) {
         App.scope.launch {
-            if (item.file == null || !File(item.file).isFile) { App.toast("The file is gone"); return@launch }
+            if (item.file == null || (!File(item.file).isFile && !Downloads.canPlayEarly(item))) { App.toast(if (item.state == State.DONE) "The file is gone" else "Not enough is saved yet to play"); return@launch }
             val api = OfflineApi(item.apiName)
             val r = api.response(item)
             val p = Engine.playables(r).firstOrNull { it.data == item.data } ?: return@launch
@@ -151,8 +151,11 @@ object DownloadsUi {
         if (item == null) return
         DropdownMenu(open, onDismissRequest = onDismiss, modifier = Modifier.freshOkOnly()) {
             DropdownMenuItem(text = { Text(status(item), maxLines = 2, color = Palette.muted) }, onClick = onDismiss, enabled = false)
+            if (item.state == State.DONE) DropdownMenuItem(text = { Text("Play downloaded copy") }, leadingIcon = { Icon(Icons.Filled.PlayArrow, null) }, onClick = { onDismiss(); play(item) })
+            // Watch it now: what's saved plays from the phone, the rest streams, and the download carries on.
+            if (Downloads.canPlayEarly(item)) DropdownMenuItem(text = { Text("Play while downloading") }, leadingIcon = { Icon(Icons.Filled.PlayArrow, null) }, onClick = { onDismiss(); play(item) })
             when (item.state) {
-                State.DONE -> DropdownMenuItem(text = { Text("Play downloaded copy") }, leadingIcon = { Icon(Icons.Filled.PlayArrow, null) }, onClick = { onDismiss(); play(item) })
+                State.DONE -> Unit
                 State.RUNNING, State.QUEUED -> DropdownMenuItem(text = { Text("Pause") }, leadingIcon = { Icon(Icons.Filled.Pause, null) }, onClick = { onDismiss(); Downloads.pause(item.id) })
                 State.PAUSED, State.FAILED -> DropdownMenuItem(text = { Text(if (item.state == State.FAILED) "Try again" else "Resume") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) },
                     onClick = { onDismiss(); Downloads.resume(item.id) })

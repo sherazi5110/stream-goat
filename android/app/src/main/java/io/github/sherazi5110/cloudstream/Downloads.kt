@@ -131,6 +131,43 @@ object Downloads {
     /** The finished file for an episode, if it is downloaded and still on disk. */
     fun localFile(apiName: String, data: String): File? = get(apiName, data)?.takeIf { it.state == State.DONE }?.file?.let(::File)?.takeIf { it.isFile }
 
+    /**
+     * A download that can be watched before it's finished: one video file (not HLS) whose size and link are known.
+     * It plays through [StreamProxy.wrapDownload]: the saved part from the phone, the rest from the source.
+     */
+    fun canPlayEarly(i: Item): Boolean =
+        i.state != State.DONE && !i.hls && i.source != null && i.total > 0 && i.file != null && i.bytes > 0
+
+    fun playableEarly(apiName: String, data: String): Item? = get(apiName, data)?.takeIf(::canPlayEarly)
+
+    /** By id, any profile: for the proxy that serves an unfinished download. */
+    internal fun byId(id: String): Item? { ensureLoaded(); return items[id] }
+
+    /**
+     * Where byte [pos] of a download is saved right now, and how many bytes in a row from there are saved
+     * (0: not yet). Null when the download is gone.
+     */
+    internal fun saved(id: String, pos: Long): Pair<File, Long>? {
+        val i = byId(id) ?: return null
+        val file = File(i.file ?: return null)
+        val part = File(file.path + ".part")
+        if (i.state == State.DONE || (file.isFile && !part.exists())) return file to (file.length() - pos).coerceAtLeast(0)
+        if (!part.isFile) return part to 0
+        if (i.chunks > 0 && i.chunksDone.length == i.chunks) {
+            var k = (pos / CHUNK).toInt()
+            var end = pos
+            while (k < i.chunks && i.chunksDone[k] == '1') { end = minOf(i.total, (k + 1L) * CHUNK); k++ }
+            return part to (end - pos).coerceAtLeast(0)
+        }
+        return part to (minOf(i.bytes, part.length()) - pos).coerceAtLeast(0)
+    }
+
+    /** Whether one connection is saving the file from the start and is close to [pos] (worth waiting for). */
+    internal fun nearlyThere(id: String, pos: Long): Boolean {
+        val i = byId(id) ?: return false
+        return i.state == State.RUNNING && i.chunks == 0 && pos >= i.bytes && pos - i.bytes < 32L * 1024 * 1024
+    }
+
     fun id(apiName: String, data: String): String =
         MessageDigest.getInstance("SHA-1").digest("$apiName\n$data".toByteArray()).take(10).joinToString("") { "%02x".format(it) }
 
@@ -332,7 +369,7 @@ object Downloads {
             val length = r.body.contentLength()
             val total = if (length > 0) (if (append) have + length else length) else 0
             var done = if (append) have else 0
-            update(item.id) { it.copy(bytes = done, total = total) }
+            update(item.id) { it.copy(bytes = done, total = total, chunks = 0, chunksDone = "") }
             RandomAccessFile(part, "rw").use { out ->
                 if (!append) out.setLength(0)
                 out.seek(done)
@@ -677,7 +714,7 @@ class OfflineApi(original: String) : MainAPI() {
 
     override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit): Boolean {
         val item = Downloads.get(name, data) ?: return false
-        val file = item.file?.let(::File)?.takeIf { it.isFile } ?: return false
+        val file = item.file?.let(::File)?.takeIf { it.isFile || Downloads.canPlayEarly(item) } ?: return false
         // The file itself comes from Engine.links (a downloaded copy always plays first); add its subtitles.
         item.subtitles.map(::File).filter { it.isFile }.forEach { f ->
             subtitleCallback(newSubtitleFile(f.name.removePrefix(file.nameWithoutExtension).trim('.').substringBeforeLast('.').ifBlank { "Subtitles" }, android.net.Uri.fromFile(f).toString()))
@@ -687,7 +724,7 @@ class OfflineApi(original: String) : MainAPI() {
 
     /** A title page made from what's downloaded of it (for playing and next episode offline). */
     suspend fun response(item: Downloads.Item): LoadResponse {
-        val siblings = Downloads.all().filter { it.apiName == item.apiName && it.url == item.url && it.state == Downloads.State.DONE }
+        val siblings = Downloads.all().filter { it.apiName == item.apiName && it.url == item.url && (it.state == Downloads.State.DONE || it.id == item.id) }
             .sortedWith(compareBy({ it.season ?: 0 }, { it.episode ?: 0 }, { it.created }))
         val type = runCatching { TvType.valueOf(item.type) }.getOrDefault(TvType.Movie)
         return if (!item.isEpisode) newMovieLoadResponse(item.title, item.url, type, item.data) { posterUrl = item.poster }
@@ -701,6 +738,14 @@ class OfflineApi(original: String) : MainAPI() {
 
         suspend fun local(file: File): ExtractorLink = newExtractorLink(SOURCE, SOURCE, android.net.Uri.fromFile(file).toString(), ExtractorLinkType.VIDEO) {
             quality = com.lagradost.cloudstream3.utils.Qualities.Unknown.value
+        }
+
+        /** An unfinished download: what's saved plays from the phone while the rest keeps downloading. */
+        suspend fun early(item: Downloads.Item): ExtractorLink {
+            val pct = if (item.total > 0) " · ${(item.bytes * 100 / item.total).coerceIn(0, 99)}% saved" else ""
+            return newExtractorLink(SOURCE, "Downloading$pct", StreamProxy.wrapDownload(item.id, item.file!!), ExtractorLinkType.VIDEO) {
+                quality = com.lagradost.cloudstream3.utils.Qualities.Unknown.value
+            }
         }
     }
 }
