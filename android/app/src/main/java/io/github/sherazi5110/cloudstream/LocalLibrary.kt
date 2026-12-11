@@ -30,6 +30,9 @@ object LocalLibrary {
     data class Episode(val video: Video, val season: Int, val episode: Int)
     data class Title(val key: String, val name: String, val year: Int?, val series: Boolean, val episodes: List<Episode>, val movie: Video?, val added: Long)
 
+    /** Not on TVs, nor in the 32-bit (armeabi-v7a) APK, which TVs use. */
+    val available: Boolean get() = !App.isTv && android.os.Build.VERSION.SDK_INT >= 23 && android.os.Process.is64Bit()
+
     @Volatile var titles: List<Title> = emptyList()
         private set
     @Volatile var scanned = false
