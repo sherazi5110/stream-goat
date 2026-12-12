@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -182,13 +184,17 @@ fun SearchScreen() {
                 unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
             modifier = Modifier.fillMaxWidth().padding(16.dp).focusRequester(focus),
         )
-        if (scopedApi != null) Row(
+        // Where to search: every extension, or one you pick.
+        var picking by remember { mutableStateOf(false) }
+        Row(
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Searching in ${scopedApi.name}", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
-            PillButton("Search all extensions", Icons.Filled.Search, primary = false, compact = true) { Nav.searchScope = null }
+            Text("Search in", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+            PillButton(scopedApi?.name ?: "All extensions", Icons.Filled.ArrowDropDown, primary = false, compact = true) { picking = true }
+            if (scopedApi != null) PillButton("All", null, primary = false, compact = true) { SearchMemory.forget(); Nav.searchScope = null }
         }
+        if (picking) SearchScopeDialog(onPick = { name -> picking = false; SearchMemory.forget(); Nav.searchScope = name }, onClose = { picking = false })
         if (suggestions.isNotEmpty()) Column(
             Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(Palette.surfaceHigh, RoundedCornerShape(14.dp)).padding(6.dp),
         ) {
@@ -425,4 +431,28 @@ internal object CatalogMemory {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Page>) = size > 6
     }
     fun of(s: Screen.Catalog): Page = pages.getOrPut("${s.apiName}|${s.sectionName}|${s.title}") { Page() }
+}
+
+
+/** Pick the extension Search looks in (or all of them). A filter box when there are many. */
+@Composable
+private fun SearchScopeDialog(onPick: (String?) -> Unit, onClose: () -> Unit) {
+    val all = remember { Engine.providers().filter { it !is io.github.sherazi5110.cloudstream.WeTrakrApi && it !is io.github.sherazi5110.cloudstream.MdbListApi &&
+        it !is io.github.sherazi5110.cloudstream.DiscoverApi && it !is io.github.sherazi5110.cloudstream.LocalApi }.map { it.name }.distinct().sortedBy { it.lowercase() } }
+    var filter by remember { mutableStateOf("") }
+    SimpleDialog("Search in", onClose) {
+        if (all.size > 8) OutlinedTextField(filter, { filter = it }, singleLine = true, placeholder = { Text("Find an extension") },
+            leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+        val shown = all.filter { filter.isBlank() || it.contains(filter.trim(), ignoreCase = true) }
+        Column(Modifier.heightIn(max = 420.dp)) {
+            if (filter.isBlank()) Text("All extensions", style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.fillMaxWidth().card(RoundedCornerShape(10.dp), focusScale = 1.02f) { onPick(null) }.padding(12.dp))
+            androidx.compose.foundation.lazy.LazyColumn {
+                items(shown, key = { it }) { name ->
+                    Text(name, style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.fillMaxWidth().card(RoundedCornerShape(10.dp), focusScale = 1.02f) { onPick(name) }.padding(12.dp))
+                }
+            }
+        }
+    }
 }
