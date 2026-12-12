@@ -261,7 +261,8 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
             if (state.providers.size > 8) androidx.compose.material3.OutlinedTextField(filter, { filter = it }, singleLine = true,
                 placeholder = { Text("Find an extension") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).remoteStop())
             androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false), state = list) {
-                items(shown.size, key = { shown[it].name }) { i ->
+                // Two installed extensions can share a name (the same site from two repositories): the key also has the place (#110, #111).
+                items(shown.size, key = { "${shown[it].name}|$it" }) { i ->
                     val api = shown[i]
                     val pinned = api.name in pins
                     Row(Modifier.fillMaxWidth().then(if (api == state.api) Modifier.focusRequester(current) else Modifier)
