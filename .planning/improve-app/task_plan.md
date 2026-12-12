@@ -4,9 +4,9 @@ Source: docs/prompts/improve-app.md. Branch: macos.
 
 ## Phases
 1. [x] Plan files created
-2. [ ] Audit (lost place on Back, main-thread work, recomposition, memory on small TVs, start-up, size, security)
-3. [ ] Measure and fix, worst first
-4. [ ] Missing features: list, then wait for the user's pick
+2. [x] Audit (lost place on Back, main-thread work, recomposition, memory on small TVs, start-up, size, security)
+3. [x] Measure and fix, worst first (safe fixes done; risky ones need a device)
+4. [x] Missing features listed; waiting for the pick
 5. [ ] Check everything (compiles, unit tests, review)
 6. [ ] Report
 

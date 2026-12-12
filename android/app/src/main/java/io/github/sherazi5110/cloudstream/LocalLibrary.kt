@@ -69,7 +69,7 @@ object LocalLibrary {
 
     /** "The.Office.S02E03.720p.mkv" → "The Office". */
     internal fun clean(s: String): String = s.substringBeforeLast('.').replace(Regex("[._]+"), " ")
-        .replace(Regex("\\[[^]]*]|\\([^)]*\\)"), " ").replace(junk, "").replace(Regex("\\s+"), " ").trim(' ', '-')
+        .replace(Regex("\\[[^\\]]*]|\\([^)]*\\)"), " ").replace(junk, "").replace(Regex("\\s+"), " ").trim(' ', '-')
 
     internal fun yearOf(s: String): Int? = Regex("\\b(19[3-9]\\d|20[0-4]\\d)\\b").find(s)?.value?.toIntOrNull()
 
