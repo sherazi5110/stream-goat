@@ -155,6 +155,9 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
     implementation("androidx.media3:media3-ui:$media3")
+    // Chromecast (phones and tablets): the Cast framework and its device picker.
+    implementation("com.google.android.gms:play-services-cast-framework:22.1.0")
+    implementation("androidx.mediarouter:mediarouter:1.8.1")
     // FFmpeg's audio decoders for ExoPlayer (NextLib, GPL-3.0 like this app; the one Next Player uses, built for this
     // Media3 version): Dolby (AC-3, E-AC-3 "DDP"), DTS, TrueHD… on phones without their own decoder, which played
     // such films without sound (issue #78). The device's decoders still come first.

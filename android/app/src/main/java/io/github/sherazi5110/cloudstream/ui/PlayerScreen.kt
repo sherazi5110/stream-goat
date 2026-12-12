@@ -193,6 +193,35 @@ fun PlayerScreen(screen: Screen.Player) {
         if (sleep.atEnd) { sleep.off(); io.github.sherazi5110.cloudstream.App.toast("Sleep timer: stopped at the end of the episode"); Nav.back(); return@LaunchedEffect }
         if (next != null && Settings.autoPlayNext) Nav.replace(Screen.Player(c.api, c.response, next)) else Nav.back()
     }
+    // Chromecast: when a Cast device connects (or is already connected), what's playing moves to it.
+    val castCtx = LocalContext.current
+    fun sendToCast() {
+        val link = c.current ?: return
+        val label = if (io.github.sherazi5110.cloudstream.Engine.playables(c.response).size > 1) c.playable.label else null
+        if (io.github.sherazi5110.cloudstream.Cast.play(castCtx, link, c.response.name, label, c.response.posterUrl, c.time)) {
+            c.pause(); io.github.sherazi5110.cloudstream.App.toast("Playing on your Cast device")
+        } else io.github.sherazi5110.cloudstream.App.toast("Can't cast this source (it's on this phone, or there's no Wi-Fi)")
+    }
+    DisposableEffect(c) {
+        val manager = io.github.sherazi5110.cloudstream.Cast.context(castCtx)?.sessionManager
+        val listener = object : com.google.android.gms.cast.framework.SessionManagerListener<com.google.android.gms.cast.framework.CastSession> {
+            override fun onSessionStarted(session: com.google.android.gms.cast.framework.CastSession, sessionId: String) = sendToCast()
+            override fun onSessionResumed(session: com.google.android.gms.cast.framework.CastSession, wasSuspended: Boolean) = Unit
+            override fun onSessionEnded(session: com.google.android.gms.cast.framework.CastSession, error: Int) = io.github.sherazi5110.cloudstream.Cast.ended()
+            override fun onSessionStarting(session: com.google.android.gms.cast.framework.CastSession) = Unit
+            override fun onSessionStartFailed(session: com.google.android.gms.cast.framework.CastSession, error: Int) = Unit
+            override fun onSessionEnding(session: com.google.android.gms.cast.framework.CastSession) = Unit
+            override fun onSessionResuming(session: com.google.android.gms.cast.framework.CastSession, sessionId: String) = Unit
+            override fun onSessionResumeFailed(session: com.google.android.gms.cast.framework.CastSession, error: Int) = Unit
+            override fun onSessionSuspended(session: com.google.android.gms.cast.framework.CastSession, reason: Int) = Unit
+        }
+        manager?.addSessionManagerListener(listener, com.google.android.gms.cast.framework.CastSession::class.java)
+        onDispose { manager?.removeSessionManagerListener(listener, com.google.android.gms.cast.framework.CastSession::class.java) }
+    }
+    // Already casting: the next episode (or another source) goes to the Cast device too.
+    LaunchedEffect(c.current) {
+        if (c.current != null && c.started && io.github.sherazi5110.cloudstream.Cast.connected(castCtx)) sendToCast()
+    }
     // Sleep timer: pause when it runs out (it keeps counting across episodes).
     LaunchedEffect(io.github.sherazi5110.cloudstream.player.SleepTimer.until) {
         val until = io.github.sherazi5110.cloudstream.player.SleepTimer.until
@@ -609,6 +638,7 @@ private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (
                 BarButton(Icons.Filled.Memory, c.engine.kind.label) { onSheet(Sheet.ENGINE) }
                 BarButton(Icons.Filled.Speed, "${c.speed}×") { onSheet(Sheet.SPEED) }
                 BarButton(Icons.Filled.Bedtime, io.github.sherazi5110.cloudstream.player.SleepTimer.label() ?: "Sleep") { onSheet(Sheet.SLEEP) }
+                CastButton()
                 // One tap: Fit → Fill → Stretch (Original, 16:9 and 4:3 are in Settings → Player).
                 BarButton(Icons.Filled.AspectRatio, c.zoom.label) { c.cycleZoom(); poke() }
                 c.next?.let { next -> BarButton(Icons.Filled.SkipNext, "Next episode") { Nav.replace(Screen.Player(c.api, c.response, next)) } }
@@ -873,3 +903,19 @@ private fun LiveChannelList(list: List<io.github.sherazi5110.cloudstream.LiveTv.
 }
 
 private fun levelName(strength: Int) = when (strength) { 1 -> "Light"; 3 -> "Strong"; else -> "Medium" }
+
+
+/** The Cast button (Google's device picker), on phones and tablets with Google Play services. */
+@Composable
+private fun CastButton() {
+    val ctx = LocalContext.current
+    if (!remember { io.github.sherazi5110.cloudstream.Cast.available(ctx) }) return
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { context ->
+            androidx.mediarouter.app.MediaRouteButton(android.view.ContextThemeWrapper(context, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)).also {
+                runCatching { com.google.android.gms.cast.framework.CastButtonFactory.setUpMediaRouteButton(context, it) }
+            }
+        },
+        modifier = Modifier.size(48.dp),
+    )
+}

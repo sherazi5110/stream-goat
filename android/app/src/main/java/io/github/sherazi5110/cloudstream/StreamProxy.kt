@@ -83,6 +83,43 @@ object StreamProxy {
         }
     }
 
+    // ---------- casting ----------
+
+    /** The same proxy on the Wi-Fi address while casting: the Chromecast fetches through the phone (with the headers). */
+    @Volatile private var castServer: ServerSocket? = null
+
+    /** A URL the Chromecast on the same Wi-Fi can open for [url], or null without a Wi-Fi address. */
+    fun wrapForCast(url: String, headers: Map<String, String>): String? {
+        val ip = lanAddress() ?: return null
+        val loop = wrap(url, headers)
+        val cast = synchronized(this) {
+            castServer ?: ServerSocket(0, 64, ip).also { s ->
+                castServer = s
+                pool.execute {
+                    while (!s.isClosed) {
+                        val socket = runCatching { s.accept() }.getOrNull() ?: continue
+                        pool.execute { socket.use { handle(it) } }
+                    }
+                }
+            }
+        }
+        return loop.replace("http://127.0.0.1:${start().localPort}/", "http://${ip.hostAddress}:${cast.localPort}/")
+    }
+
+    /** Casting ended: nothing on the network can reach the proxy any more. */
+    fun stopCasting() = synchronized(this) { runCatching { castServer?.close() }; castServer = null }
+
+    private fun lanAddress(): InetAddress? = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }.firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }
+    }.getOrNull()
+
+    /** Playlists sent to the Chromecast point at the proxy's Wi-Fi address, not this device's own (127.0.0.1). */
+    private fun forPeer(socket: Socket, text: String): String {
+        if (socket.localAddress.isLoopbackAddress) return text
+        return text.replace("http://127.0.0.1:${start().localPort}/", "http://${socket.localAddress.hostAddress}:${socket.localPort}/")
+    }
+
     private fun handle(socket: Socket) {
         val input = BufferedInputStream(socket.getInputStream())
         val out = socket.getOutputStream()
@@ -96,7 +133,7 @@ object StreamProxy {
         }
         val id = path.removePrefix("/s/").substringBefore('/')
         val target = targets[id] ?: return respond(out, 404, emptyList(), null)
-        target.inline?.let { text -> return respond(out, 200, listOf("Content-Type" to "application/vnd.apple.mpegurl"), text.toByteArray()) }
+        target.inline?.let { text -> return respond(out, 200, listOf("Content-Type" to "application/vnd.apple.mpegurl"), forPeer(socket, text).toByteArray()) }
         target.download?.let { dl ->
             if (Downloads.byId(dl)?.hls == true) return runCatching { serveStreamDownload(out, path, dl) }.getOrElse { }
             return runCatching { serveDownload(out, method, range, dl) }.getOrElse { }
@@ -116,7 +153,7 @@ object StreamProxy {
                 if (stream != null && (isPlaylist(target.url, type) || startsWithPlaylist(stream))) {
                     val text = stream.readBytes().toString(Charsets.UTF_8)
                     if (text.trimStart().startsWith("#EXTM3U")) {
-                        val bytes = rewrite(text, response.request.url.toString(), target.headers, target.expiredOk).toByteArray()
+                        val bytes = forPeer(socket, rewrite(text, response.request.url.toString(), target.headers, target.expiredOk)).toByteArray()
                         respond(out, response.code, listOf("Content-Type" to "application/vnd.apple.mpegurl"), bytes)
                     } else respond(out, response.code, copied, text.toByteArray())
                     return
@@ -139,7 +176,7 @@ object StreamProxy {
                     append("HTTP/1.1 ${response.code} ${response.message.ifBlank { "OK" }}\r\n")
                     headersOut.forEach { (n, v) -> append("$n: $v\r\n") }
                     length?.let { append("Content-Length: $it\r\n") }
-                    append("Connection: close\r\n\r\n")
+                    append("Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")
                 }
                 out.write(head.toByteArray())
                 body?.use { it.copyTo(out, 64 * 1024) }
@@ -177,7 +214,7 @@ object StreamProxy {
             append(if (range != null) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
             append("Content-Type: $type\r\nAccept-Ranges: bytes\r\nContent-Length: ${end - start + 1}\r\n")
             if (range != null) append("Content-Range: bytes $start-$end/$total\r\n")
-            append("Connection: close\r\n\r\n")
+            append("Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")
         }
         out.write(head.toByteArray())
         if (method == "HEAD") return out.flush()
@@ -244,7 +281,7 @@ object StreamProxy {
         val head = buildString {
             append("HTTP/1.1 $code ${if (code in 200..299) "OK" else "Error"}\r\n")
             headers.forEach { (n, v) -> append("$n: $v\r\n") }
-            append("Content-Length: ${body?.size ?: 0}\r\nConnection: close\r\n\r\n")
+            append("Content-Length: ${body?.size ?: 0}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")
         }
         out.write(head.toByteArray())
         body?.let { out.write(it) }

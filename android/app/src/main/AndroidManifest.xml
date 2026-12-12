@@ -85,5 +85,9 @@
                 <data android:scheme="https" android:host="cs.repo" />
             </intent-filter>
         </activity>
+        <!-- Chromecast: Google's default receiver (Cast.Options). -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="io.github.sherazi5110.cloudstream.Cast$Options" />
     </application>
 </manifest>
