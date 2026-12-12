@@ -198,9 +198,18 @@ object Engine {
         return items.filterIndexed { i, _ -> adultAnswers[keys[i]] != true }
     }
 
+    /**
+     * Extensions whose search refused this session (ErrorLoadingException, e.g. a login window that was closed):
+     * left out of searches across all extensions until the app restarts, so the window doesn't open again on every
+     * search. Searching that extension alone still asks it.
+     */
+    private val refusedSearch = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
     /** One batch per provider, in completion order. */
-    fun search(query: String, apis: List<MainAPI> = providers().filter { it !is WeTrakrApi && it !is MdbListApi }): Flow<SearchBatch> = channelFlow {
-        apis.forEach { api ->
+    fun search(query: String, apis: List<MainAPI> = providers().filter { it !is WeTrakrApi && it !is MdbListApi && it !is DiscoverApi && it !is LocalApi }): Flow<SearchBatch> = channelFlow {
+        val many = apis.size > 1
+        if (!many) apis.forEach { refusedSearch.remove(it.name) }
+        apis.filter { !many || it.name !in refusedSearch }.forEach { api ->
             launch(dispatcher) {
                 val batch = try {
                     val results = withTimeout(api.searchTimeoutMs ?: DEFAULT_TIMEOUT) { api.search(query, 1)?.items.orEmpty() }.let(ContentFilter::filter)
@@ -208,6 +217,7 @@ object Engine {
                     SearchBatch(api, results, null)
                 } catch (t: Throwable) {
                     log(api, "search", t)
+                    if (many && t is com.lagradost.cloudstream3.ErrorLoadingException) refusedSearch += api.name
                     SearchBatch(api, emptyList(), t)
                 }
                 send(batch)
@@ -307,7 +317,9 @@ object Engine {
 
     fun links(api: MainAPI, data: String): Flow<LinkEvent> = channelFlow {
         // A downloaded copy plays first (and works offline).
-        Downloads.localFile(api.name, data)?.let { send(LinkEvent.Link(OfflineApi.local(it))) }
+        Downloads.localFile(api.name, data)?.let { send(LinkEvent.Link(OfflineApi.local(it, Downloads.get(api.name, data)?.audioFile))) }
+            // Still downloading: watch it now; the download carries on.
+            ?: Downloads.playableEarly(api.name, data)?.let { send(LinkEvent.Link(OfflineApi.early(it))) }
         val s = session(api, data)
         var i = 0
         s.updates.first {

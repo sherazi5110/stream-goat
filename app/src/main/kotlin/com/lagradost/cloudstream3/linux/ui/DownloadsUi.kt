@@ -134,7 +134,7 @@ object DownloadsUi {
             State.PAUSED, State.FAILED -> rows += Popover.row(icon(Icons.REFRESH, 18.0), if (item.state == State.FAILED) "Try again" else "Resume") { Downloads.resume(item.id) }
         }
         rows += Popover.row(icon(Icons.FOLDER, 18.0), "Show in folder") { openFolder() }
-        rows += Popover.row(icon(Icons.DELETE, 18.0), if (item.state == State.DONE) "Delete download" else "Cancel and delete") { Downloads.delete(item.id) }
+        rows += Popover.row(icon(Icons.DELETE, 18.0), if (item.state == State.DONE) "Delete download" else "Cancel and delete") { askDelete(item) }
         Popover.show(anchor, Popover.panel(*rows.toTypedArray()), alignRight = false)
     }
 
@@ -202,7 +202,7 @@ object DownloadsUi {
                     State.PAUSED, State.FAILED -> button(null, Icons.REFRESH, "btn-ghost", "btn-small") { Downloads.resume(i.id) }.tooltip(if (i.state == State.FAILED) "Try again" else "Resume")
                     State.DONE -> null
                 },
-                button(null, Icons.DELETE, "btn-ghost", "btn-small") { Downloads.delete(i.id) }.tooltip(if (i.state == State.DONE) "Delete" else "Cancel and delete"),
+                button(null, Icons.DELETE, "btn-ghost", "btn-small") { askDelete(i) }.tooltip(if (i.state == State.DONE) "Delete" else "Cancel and delete"),
             ))
         }
     }
@@ -343,5 +343,14 @@ class DownloadQualityChooser(private val count: Int, private val onPick: (Int) -
         }
         children.addAll(scrim, sheet)
         StackPane.setAlignment(sheet, Pos.CENTER)
+    }
+}
+
+/** Asks first: a click by mistake shouldn't lose a download. */
+internal fun askDelete(item: com.lagradost.cloudstream3.linux.Downloads.Item) {
+    if (item.state == com.lagradost.cloudstream3.linux.Downloads.State.DONE)
+        Confirm.ask("Delete this download?", "${item.title} will be removed from this computer.") { com.lagradost.cloudstream3.linux.Downloads.delete(item.id) }
+    else Confirm.ask("Cancel this download?", "${item.title} stops downloading and what's saved so far is deleted.", "Cancel download") {
+        com.lagradost.cloudstream3.linux.Downloads.delete(item.id)
     }
 }

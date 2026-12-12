@@ -39,7 +39,7 @@ class ScreenshotsTest {
 
     @org.junit.After fun tearDown() { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
 
-    private fun shot(name: String) = paparazzi.snapshot(name) { CloudStreamTheme { AppRoot() } }
+    private fun shot(name: String) = paparazzi.snapshot(name) { WithActivityResults { CloudStreamTheme { AppRoot() } } }
 
     @Test fun phoneHome() { shot("phone-home") }
 
@@ -73,7 +73,7 @@ class TvScreenshotsTest {
         Nav.stack.clear()
     }
 
-    private fun shot(name: String) = paparazzi.snapshot(name) { CloudStreamTheme { AppRoot() } }
+    private fun shot(name: String) = paparazzi.snapshot(name) { WithActivityResults { CloudStreamTheme { AppRoot() } } }
 
     @Test fun tabletHome() { Nav.tab = Tab.HOME; shot("tablet-home") }
 
@@ -509,4 +509,19 @@ class ExtensionsPageTest {
             }
         }
     }
+}
+
+
+/** The app always runs in an activity; Paparazzi has none, and screens with a voice button need its result registry. */
+@androidx.compose.runtime.Composable
+internal fun WithActivityResults(content: @androidx.compose.runtime.Composable () -> Unit) {
+    val owner = androidx.compose.runtime.remember {
+        object : androidx.activity.result.ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : androidx.activity.result.ActivityResultRegistry() {
+                override fun <I, O> onLaunch(requestCode: Int, contract: androidx.activity.result.contract.ActivityResultContract<I, O>,
+                    input: I, options: androidx.core.app.ActivityOptionsCompat?) = Unit
+            }
+        }
+    }
+    androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides owner) { content() }
 }

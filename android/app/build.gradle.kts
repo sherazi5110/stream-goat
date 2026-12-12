@@ -16,7 +16,7 @@ android {
         targetSdk = 36
         // CI passes the release tag (-PappVersion=7.0.0); local builds use the numbers below.
         // Test builds use this version: it must be above the latest release, or Android won't install it over it.
-        val version = (findProperty("appVersion") as String?)?.removePrefix("v")?.removePrefix("V") ?: "12.0.0"
+        val version = (findProperty("appVersion") as String?)?.removePrefix("v")?.removePrefix("V") ?: "13.0.0"
         versionName = version
         versionCode = version.let { v ->
             val (major, minor, patch) = (v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 } + listOf(0, 0, 0)).take(3)
@@ -33,6 +33,10 @@ android {
         // WeTrakr sync: the app key (client_id) of the Stream Goat app registered on wetrakr.com (GitHub secret
         // WETRAKR_CLIENT_ID). Its client secret is never put in the app: the device sign-in doesn't need it.
         buildConfigField("String", "WETRAKR_CLIENT_ID", quoted("WETRAKR_CLIENT_ID"))
+        // AniList, MyAnimeList and Simkl app IDs (public, no secrets): Settings → Tracking can also take them.
+        buildConfigField("String", "ANILIST_CLIENT_ID", quoted("ANILIST_CLIENT_ID"))
+        buildConfigField("String", "MAL_CLIENT_ID", quoted("MAL_CLIENT_ID"))
+        buildConfigField("String", "SIMKL_CLIENT_ID", quoted("SIMKL_CLIENT_ID"))
     }
 
     // The release key comes from the environment (GitHub Actions secrets, see android/README.md) and is never
@@ -155,6 +159,9 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-dash:$media3")
     implementation("androidx.media3:media3-datasource-okhttp:$media3")
     implementation("androidx.media3:media3-ui:$media3")
+    // Chromecast (phones and tablets): the Cast framework and its device picker.
+    implementation("com.google.android.gms:play-services-cast-framework:22.1.0")
+    implementation("androidx.mediarouter:mediarouter:1.8.1")
     // FFmpeg's audio decoders for ExoPlayer (NextLib, GPL-3.0 like this app; the one Next Player uses, built for this
     // Media3 version): Dolby (AC-3, E-AC-3 "DDP"), DTS, TrueHD… on phones without their own decoder, which played
     // such films without sound (issue #78). The device's decoders still come first.

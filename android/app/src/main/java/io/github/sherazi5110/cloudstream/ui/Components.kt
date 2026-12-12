@@ -63,6 +63,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.zIndex
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.wrapContentHeight
 import coil3.compose.AsyncImage
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
@@ -97,7 +101,7 @@ private fun Modifier.cardImpl(
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) focusScale else 1f,
-        androidx.compose.animation.core.tween((150 * ThemeState.motion.factor).toInt()), label = "focus")
+        androidx.compose.animation.core.tween((150 * (if (io.github.sherazi5110.cloudstream.Memory.saver) 0f else ThemeState.motion.factor)).toInt()), label = "focus")
     // TV with a mouse used to need two clicks (one to select); a click now opens, as in the official app.
     val firstClickSelects = false
     val requester = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -227,22 +231,26 @@ fun MouseScrollArrows(state: androidx.compose.foundation.gestures.ScrollableStat
         var lastX = 0f
         var pressed = false
         var dragging = false
+        var moved = false
+        var downY = 0f
         awaitPointerEventScope {
             while (true) {
                 val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
                 val c = e.changes.firstOrNull { it.type == androidx.compose.ui.input.pointer.PointerType.Mouse } ?: continue
                 when (e.type) {
                     androidx.compose.ui.input.pointer.PointerEventType.Exit -> hovered = false
-                    androidx.compose.ui.input.pointer.PointerEventType.Press -> { hovered = true; pressed = true; dragging = false; downX = c.position.x; lastX = downX }
+                    androidx.compose.ui.input.pointer.PointerEventType.Press -> { hovered = true; pressed = true; dragging = false; moved = false; downX = c.position.x; downY = c.position.y; lastX = downX }
                     androidx.compose.ui.input.pointer.PointerEventType.Move -> {
                         hovered = true
                         if (pressed && c.pressed) {
                             if (!dragging && kotlin.math.abs(c.position.x - downX) > viewConfiguration.touchSlop) dragging = true
+                            // Dragging up or down (scrolling the page) mustn't open the poster it started on either.
+                            if (!moved && kotlin.math.abs(c.position.y - downY) > viewConfiguration.touchSlop) moved = true
                             if (dragging) { state.dispatchRawDelta(lastX - c.position.x); c.consume() }
                             lastX = c.position.x
                         }
                     }
-                    androidx.compose.ui.input.pointer.PointerEventType.Release -> { if (dragging) c.consume(); pressed = false; dragging = false }
+                    androidx.compose.ui.input.pointer.PointerEventType.Release -> { if (dragging || moved) c.consume(); pressed = false; dragging = false; moved = false }
                     else -> hovered = true
                 }
             }
@@ -271,6 +279,39 @@ fun MouseScrollArrows(state: androidx.compose.foundation.gestures.ScrollableStat
         }
         Arrow(false, Alignment.CenterStart)
         Arrow(true, Alignment.CenterEnd)
+    }
+}
+
+/**
+ * A ranked row ("Top 10", "Trending", "Most popular"…): its first ten posters get a big outlined number before them,
+ * in the theme's colours (accent to second colour), the poster overlapping it like a streaming service's top ten.
+ */
+private val rankedRow = Regex("\\btop\\s*-?\\s*(10|ten|20|picks)\\b|trending|most\\s+(popular|watched|viewed)|popular\\s+(today|this\\s+week|now)|top\\s+(today|this\\s+week)|#\\s*1",
+    RegexOption.IGNORE_CASE)
+
+fun isRankedRow(name: String): Boolean = rankedRow.containsMatchIn(name)
+
+@Composable
+fun RankedPoster(rank: Int, posterWidth: Dp, content: @Composable () -> Unit) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val height = posterWidth * 1.5f
+    val size = with(density) { (height * 1.05f).toSp() }
+    val stroke = with(density) { (if (isTv) 3.dp else 2.5.dp).toPx() }
+    // Room for the number on the left; the poster sits over its right part.
+    val numberArea = posterWidth * (if (rank >= 10) 1.0f else 0.62f)
+    Box(Modifier.width(numberArea + posterWidth).height(height)) {
+        Text(rank.toString(), maxLines = 1, softWrap = false,
+            style = androidx.compose.ui.text.TextStyle(
+                fontSize = size, lineHeight = size, fontWeight = androidx.compose.ui.text.font.FontWeight.Black,
+                letterSpacing = (-0.08f).em,
+                brush = Brush.verticalGradient(listOf(Palette.accent, Palette.accent2.copy(alpha = 0.8f))),
+                drawStyle = androidx.compose.ui.graphics.drawscope.Stroke(width = stroke),
+                lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+                    androidx.compose.ui.text.style.LineHeightStyle.Alignment.Bottom, androidx.compose.ui.text.style.LineHeightStyle.Trim.Both),
+                platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false),
+            ),
+            modifier = Modifier.align(Alignment.BottomStart).wrapContentHeight(Alignment.Bottom, unbounded = true).offset(y = height * 0.2f))
+        Box(Modifier.align(Alignment.TopEnd).zIndex(1f)) { content() }
     }
 }
 
@@ -347,6 +388,10 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     onFocus: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    /** A landscape picture (16:9) instead of a poster: rows whose extension uses wide images. */
+    wide: Boolean = false,
+    /** The picture's size once loaded (for noticing wide images). */
+    onImageSize: ((Int, Int) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     // Hidden titles (long-press → Hide) don't show anywhere a poster is listed.
@@ -357,7 +402,7 @@ fun PosterCard(
     if (about) AboutTitle(item) { about = false }
     Column(modifier.width(width)) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(2f / 3f).onFocusChanged { selected = it.hasFocus }
+            Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).onFocusChanged { selected = it.hasFocus }
                 .card(RoundedCornerShape(14.dp), focusScale = 1.08f, onFocus = onFocus, onLongClick = onLongClick ?: { menu = true }, selectFirst = true, onClick = onClick)
         ) {
             androidx.compose.material3.DropdownMenu(menu, { menu = false }, Modifier.freshOkOnly()) {
@@ -368,7 +413,8 @@ fun PosterCard(
                     io.github.sherazi5110.cloudstream.App.toast("Hidden. Restore it in Settings → Profiles → Hidden titles")
                 })
             }
-            NetImage(item.posterUrl, Modifier.fillMaxSize(), item.posterHeaders)
+            NetImage(item.posterUrl, Modifier.fillMaxSize(), item.posterHeaders,
+                onImage = onImageSize?.let { cb -> { img: coil3.Image -> cb(img.width, img.height) } })
             item.scoreText()?.let { ScoreBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             WatchedStamp(item)
             PosterRating(item, Modifier.align(Alignment.BottomStart).padding(6.dp))

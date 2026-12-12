@@ -1,5 +1,7 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +21,8 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -120,10 +124,13 @@ fun CatalogScreen(screen: Screen.Catalog) {
 /** Search across every extension; each extension's results appear as soon as it answers. */
 @Composable
 fun SearchScreen() {
-    val results = remember { mutableStateListOf<Pair<MainAPI, List<SearchResponse>>>() }
-    var searching by remember { mutableStateOf(0) }
     val typed = Nav.searchQuery
     val query = Nav.searchSubmitted
+    // Kept while a title opened from here is on screen: back comes to the same results at the same place
+    // (before, they were searched again and the list started at the top).
+    val run = remember(query, Nav.searchScope, SearchMemory.fresh) { SearchMemory.of(query, Nav.searchScope) }
+    val results = run.results
+    var searching by run.searching
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     // Suggestions while typing, like the official app (TMDB with the user's key, else Cinemeta).
@@ -134,25 +141,29 @@ fun SearchScreen() {
         delay(220)
         suggestions = io.github.sherazi5110.cloudstream.Metadata.suggestions(typed)
     }
-    val submit: (String) -> Unit = { q -> Nav.searchQuery = q; Nav.searchSubmitted = q.trim(); suggestions = emptyList(); focusManager.clearFocus() }
+    val submit: (String) -> Unit = { q -> SearchMemory.forget(); Nav.searchQuery = q; Nav.searchSubmitted = q.trim(); suggestions = emptyList(); focusManager.clearFocus() }
 
     // Home's Search button searches only the extension Home shows; the Search tab searches all of them.
     val scope = Nav.searchScope
     val scopedApi = remember(scope) { scope?.let { name -> Engine.providers().firstOrNull { it.name == name } } }
-    LaunchedEffect(query, scopedApi) {
-        results.clear()
-        if (query.isBlank()) return@LaunchedEffect
-        io.github.sherazi5110.cloudstream.SearchHistory.add(query)
-        val apis = scopedApi?.let { listOf(it) } ?: Engine.providers()
+    LaunchedEffect(run, scopedApi) {
+        if (query.isBlank() || run.finished) return@LaunchedEffect
+        if (run.answered.isEmpty()) io.github.sherazi5110.cloudstream.SearchHistory.add(query)
+        // Left before every extension answered: ask only the ones that hadn't.
+        val apis = (scopedApi?.let { listOf(it) } ?: Engine.providers()).filter { it.name !in run.answered }
         searching = apis.size
         Engine.search(query.trim(), apis).collect { batch ->
             searching--
-            if (batch.results.isNotEmpty()) results.add(batch.api to batch.results)
+            run.answered += batch.api.name
+            if (batch.results.isNotEmpty() && results.none { it.first.name == batch.api.name }) results.add(batch.api to batch.results)
         }
         searching = 0
+        run.finished = true
     }
     LaunchedEffect(Unit) { if (!isTv && query.isBlank()) runCatching { focus.requestFocus() } }
 
+    // Say it instead of typing: the words become the search.
+    val voice = rememberVoiceInput("Say a film or show") { said -> submit(said) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
         OutlinedTextField(
             // The text being typed (the search that ran is Nav.searchSubmitted).
@@ -160,7 +171,11 @@ fun SearchScreen() {
             onValueChange = { Nav.searchQuery = it; if (it.isBlank()) Nav.searchSubmitted = "" },
             placeholder = { Text(scopedApi?.let { "Search in ${it.name}…" } ?: "Search films, series, anime…") },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
-            trailingIcon = { if (typed.isNotEmpty()) Icon(Icons.Filled.Close, "Clear", Modifier.card(CircleShape) { Nav.searchQuery = ""; Nav.searchSubmitted = "" }.padding(6.dp)) },
+            trailingIcon = {
+                if (typed.isNotEmpty()) Icon(Icons.Filled.Close, "Clear", Modifier.card(CircleShape) { Nav.searchQuery = ""; Nav.searchSubmitted = "" }.padding(6.dp))
+                else Icon(androidx.compose.material.icons.Icons.Filled.Mic, if (voice.listening) "Listening" else "Say it",
+                    Modifier.card(CircleShape) { voice.toggle() }.padding(6.dp), tint = if (voice.listening) Palette.accent else androidx.compose.material3.LocalContentColor.current)
+            },
             singleLine = true,
             shape = RoundedCornerShape(50),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
@@ -169,13 +184,17 @@ fun SearchScreen() {
                 unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
             modifier = Modifier.fillMaxWidth().padding(16.dp).focusRequester(focus),
         )
-        if (scopedApi != null) Row(
+        // Where to search: every extension, or one you pick.
+        var picking by remember { mutableStateOf(false) }
+        Row(
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Searching in ${scopedApi.name}", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
-            PillButton("Search all extensions", Icons.Filled.Search, primary = false, compact = true) { Nav.searchScope = null }
+            Text("Search in", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+            PillButton(scopedApi?.name ?: "All extensions", Icons.Filled.ArrowDropDown, primary = false, compact = true) { picking = true }
+            if (scopedApi != null) PillButton("All", null, primary = false, compact = true) { SearchMemory.forget(); Nav.searchScope = null }
         }
+        if (picking) SearchScopeDialog(onPick = { name -> picking = false; SearchMemory.forget(); Nav.searchScope = name }, onClose = { picking = false })
         if (suggestions.isNotEmpty()) Column(
             Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(Palette.surfaceHigh, RoundedCornerShape(14.dp)).padding(6.dp),
         ) {
@@ -196,15 +215,15 @@ fun SearchScreen() {
             results.isEmpty() && !App.online() -> OfflineState(Modifier.fillMaxWidth()) { submit(query) }
             results.isEmpty() -> EmptyState("Nothing found", (scopedApi?.let { "${it.name} had" } ?: "No extension had") + " results for \"$query\".", Modifier.fillMaxWidth())
             // One extension: its results as a grid.
-            scopedApi != null -> LazyVerticalGrid(GridCells.Adaptive(if (isWide) 140.dp else 112.dp),
+            scopedApi != null -> LazyVerticalGrid(GridCells.Adaptive(if (isWide) 140.dp else 112.dp), state = run.grid,
                 contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + LocalBottomInset.current), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 uniqueItems(results.flatMap { it.second }, key = { it.url }) { item -> PosterCard(item, 200.dp, Modifier.fillMaxWidth()) { openTitle(item) } }
             }
-            else -> androidx.compose.foundation.lazy.LazyColumn(contentPadding = PaddingValues(bottom = 24.dp + LocalBottomInset.current)) {
+            else -> androidx.compose.foundation.lazy.LazyColumn(state = run.list, contentPadding = PaddingValues(bottom = 24.dp + LocalBottomInset.current)) {
                 uniqueItems(results, key = { it.first.name }) { (api, list) ->
                     Column(Modifier.padding(top = 8.dp)) {
                         SectionTitle("${api.name} · ${list.size}", Modifier.padding(horizontal = 16.dp))
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LazyRow(state = run.row(api.name), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             uniqueItems(list, key = { it.url }) { item -> PosterCard(item, if (isWide) 140.dp else 112.dp) { openTitle(item) } }
                         }
                     }
@@ -232,13 +251,15 @@ fun LibraryScreen() {
     val tabFocus = remember { FocusRequester() }
     val content = backToHeader(tabFocus)
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf("My list", "History", "Downloads").forEachIndexed { i, label ->
+        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Local files: phones and tablets with the 64-bit app only (not on TVs or the armeabi-v7a APK).
+            (listOf("My list", "History", "Downloads") + listOfNotNull("Local files".takeIf { io.github.sherazi5110.cloudstream.LocalLibrary.available })).forEachIndexed { i, label ->
                 Chip(label, tab == i, if (tab == i) Modifier.focusRequester(tabFocus) else Modifier) { tab = i }
             }
         }
         Box(content.weight(1f)) {
-        if (tab == 2) DownloadsTab()
+        if (tab == 3 && io.github.sherazi5110.cloudstream.LocalLibrary.available) LocalFilesTab()
+        else if (tab == 2) DownloadsTab()
         else if (tab == 0) Column {
             // My list, then your own lists (issue #90): hold a list's chip to rename or delete it.
             var listId by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
@@ -305,7 +326,7 @@ private fun ListEditDialog(l: io.github.sherazi5110.cloudstream.UserList, onClos
     SimpleDialog(l.name, onClose) {
         PillButton("Rename", null, primary = false, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) { renaming = true }
         PillButton("Delete list (${l.items.size} titles)", null, primary = false, modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-            Library.deleteList(l.id); onDeleted(); onClose()
+            Confirm.ask("Delete ${l.name}?", "The list and its ${l.items.size} titles are removed. The titles themselves aren't affected.") { Library.deleteList(l.id); onDeleted(); onClose() }
         }
     }
 }
@@ -371,6 +392,33 @@ internal fun RecentSearches(
 }
 
 /** "View all" pages you opened lately: their titles, pages loaded and scroll position (the last 6). */
+/** The last search's results and scroll positions, kept while you look at a title from it. */
+internal object SearchMemory {
+    class Run(val key: String) {
+        val results = mutableStateListOf<Pair<MainAPI, List<SearchResponse>>>()
+        val searching = mutableStateOf(0)
+        /** Extensions that have answered (with or without results). */
+        val answered = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        @Volatile var finished = false
+        val list = androidx.compose.foundation.lazy.LazyListState()
+        val grid = androidx.compose.foundation.lazy.grid.LazyGridState()
+        private val rows = HashMap<String, androidx.compose.foundation.lazy.LazyListState>()
+        /** Each extension's row keeps how far it was scrolled sideways. */
+        fun row(name: String) = rows.getOrPut(name) { androidx.compose.foundation.lazy.LazyListState() }
+    }
+    private var current: Run? = null
+
+    fun of(query: String, scope: String?): Run {
+        val key = "${scope.orEmpty()}|${query.trim()}"
+        return current?.takeIf { it.key == key } ?: Run(key).also { current = it }
+    }
+
+    /** A new search (Search pressed, a suggestion or a voice search) asks the extensions again. */
+    fun forget() { current = null; fresh++ }
+    /** Changes on every new search, so pressing Search (or Retry) on the same words searches again. */
+    var fresh by mutableStateOf(0)
+}
+
 internal object CatalogMemory {
     class Page {
         val items = mutableStateListOf<SearchResponse>()
@@ -383,4 +431,28 @@ internal object CatalogMemory {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Page>) = size > 6
     }
     fun of(s: Screen.Catalog): Page = pages.getOrPut("${s.apiName}|${s.sectionName}|${s.title}") { Page() }
+}
+
+
+/** Pick the extension Search looks in (or all of them). A filter box when there are many. */
+@Composable
+private fun SearchScopeDialog(onPick: (String?) -> Unit, onClose: () -> Unit) {
+    val all = remember { Engine.providers().filter { it !is io.github.sherazi5110.cloudstream.WeTrakrApi && it !is io.github.sherazi5110.cloudstream.MdbListApi &&
+        it !is io.github.sherazi5110.cloudstream.DiscoverApi && it !is io.github.sherazi5110.cloudstream.LocalApi }.map { it.name }.distinct().sortedBy { it.lowercase() } }
+    var filter by remember { mutableStateOf("") }
+    SimpleDialog("Search in", onClose) {
+        if (all.size > 8) OutlinedTextField(filter, { filter = it }, singleLine = true, placeholder = { Text("Find an extension") },
+            leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+        val shown = all.filter { filter.isBlank() || it.contains(filter.trim(), ignoreCase = true) }
+        Column(Modifier.heightIn(max = 420.dp)) {
+            if (filter.isBlank()) Text("All extensions", style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.fillMaxWidth().card(RoundedCornerShape(10.dp), focusScale = 1.02f) { onPick(null) }.padding(12.dp))
+            androidx.compose.foundation.lazy.LazyColumn {
+                items(shown, key = { it }) { name ->
+                    Text(name, style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.fillMaxWidth().card(RoundedCornerShape(10.dp), focusScale = 1.02f) { onPick(name) }.padding(12.dp))
+                }
+            }
+        }
+    }
 }

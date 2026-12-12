@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -39,8 +40,22 @@ class HomeState {
     /** What the catalogs on screen were loaded for: coming back to Home with the same doesn't load them again. */
     internal var loadedFor: Any? = null
 
-    /** Banner titles: the first few of the first row. */
-    val featured: List<SearchResponse> get() = sections.firstOrNull()?.list?.list.orEmpty().filterNot { io.github.sherazi5110.cloudstream.Hidden.isHidden(it.url) }.take(6)
+    /**
+     * Banner titles: 10 picked at random from all of the extension's rows, once three rows (or all of them) have
+     * loaded, then kept until Home loads again. Until then, the first row's first titles.
+     */
+    val featured: List<SearchResponse> get() = picked.takeIf { it.isNotEmpty() }
+        ?: sections.firstOrNull()?.list?.list.orEmpty().filterNot { io.github.sherazi5110.cloudstream.Hidden.isHidden(it.url) }.take(6)
+    private var picked by mutableStateOf<List<SearchResponse>>(emptyList())
+
+    private fun pickFeatured() {
+        picked = sections.flatMap { it.list.list }.distinctBy { it.url }
+            .filterNot { io.github.sherazi5110.cloudstream.Hidden.isHidden(it.url) || it.posterUrl.isNullOrBlank() }
+            .shuffled().take(10)
+    }
+
+    /** Extensions already checked for a newer copy after their Home failed (once per run). */
+    private val repaired = mutableSetOf<String>()
 
     private var job: kotlinx.coroutines.Job? = null
     private var loadingFor: Any? = null
@@ -56,6 +71,7 @@ class HomeState {
         loadingFor = key
         job?.cancel()
         sections.clear()
+        picked = emptyList()
         Nav.homeProvider = api.name
         // Next start, this extension loads before the others so Home shows sooner (as in the official app).
         api.sourcePlugin?.let { if (it != Settings.homePluginFile) Settings.homePluginFile = it }
@@ -65,14 +81,32 @@ class HomeState {
             Engine.home(listOf(api)).collect { section ->
                 val i = sections.indexOfFirst { it.order > section.order }.let { if (it == -1) sections.size else it }
                 sections.add(i, section)
+                if (picked.isEmpty() && sections.size >= 3) pickFeatured()
             }
             loading = false
+            if (picked.isEmpty()) pickFeatured()
             offline = sections.isEmpty() && !io.github.sherazi5110.cloudstream.App.online()
             if (sections.isEmpty()) loadingFor = null
+            // Nothing loaded while online: the extension may have been replaced or fixed in its repository. Get the
+            // newer copy (once per run) and load Home again with it.
+            if (sections.isEmpty() && !offline && repaired.add(api.name)) {
+                val fixed = withContext(kotlinx.coroutines.Dispatchers.IO) { runCatching { PluginManager.repair(api) }.getOrDefault(false) }
+                if (fixed) {
+                    io.github.sherazi5110.cloudstream.App.toast("${api.name.trim()} had stopped working: updated it from its repository")
+                    // The new copy of the extension, not the old one still held here.
+                    Engine.provider(api.name)?.let { this@HomeState.api = it }
+                    loadingFor = null
+                    catalogVersion++
+                }
+            }
         }
     }
 
+    /** Home shows another extension only until the last-used one has loaded. */
+    var standIn = false
+
     fun choose(api: MainAPI) {
+        standIn = false
         Settings.lastHomeProvider = api.name
         this.api = api
     }
@@ -101,9 +135,17 @@ fun rememberHomeState(): HomeState {
     LaunchedEffect(version) {
         state.providers = Engine.providers().filter { it.hasMainPage }.let(::pinnedFirst)
         val list = state.providers
-        val keep = state.api?.name ?: Settings.lastHomeProvider
+        val last = Settings.lastHomeProvider
+        // Extensions load one after another at start: until the one you used last has loaded, Home shows another
+        // (picked for you); as soon as yours arrives, Home switches to it (TVs load slower and kept the stand-in).
+        val remembered = last?.let { n -> list.firstOrNull { it.name == n } }
+        if (state.standIn && remembered != null && state.api?.name != last) { state.api = remembered; state.standIn = false }
+        val keep = state.api?.name ?: last
         // The same extension stays the same: replacing it with a new copy used to load Home again.
-        if (state.api == null || list.none { it.name == state.api?.name }) state.api = list.firstOrNull { it.name == keep } ?: list.firstOrNull()
+        if (state.api == null || list.none { it.name == state.api?.name }) {
+            state.api = list.firstOrNull { it.name == keep } ?: list.firstOrNull()
+            state.standIn = last != null && state.api?.name != last
+        }
     }
     LaunchedEffect(state.api?.name, state.catalogVersion) { state.load() }
     DisposableEffect(Unit) {
@@ -131,7 +173,9 @@ fun rememberDetails(apiName: String?, url: String?): LoadResponse? {
 /** Opens a title page. */
 fun openTitle(item: SearchResponse) {
     // A title from Discover or a list (WeTrakr, MDBList) has no sources of its own: search every extension for it.
-    if (item is io.github.sherazi5110.cloudstream.Discover.Title) return Nav.search(item.searchName ?: item.name, comeBack = Nav.stack.isNotEmpty())
+    // With an IMDb/TMDB id it opens its own page (Play searches every extension for its sources); without, a search.
+    if (item is io.github.sherazi5110.cloudstream.Discover.Title && !io.github.sherazi5110.cloudstream.DiscoverApi.canOpen(item.url))
+        return Nav.search(item.searchName ?: item.name, comeBack = Nav.stack.isNotEmpty())
     Nav.open(Screen.Details(item.apiName, item.url, item.name, item.posterUrl))
 }
 

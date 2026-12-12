@@ -481,6 +481,9 @@ class SettingsPage : StackPane(), Refreshable {
                     }),
                 row("Automatic fallback", "If the DNS-over-HTTPS resolver fails, use system DNS for a minute instead of failing requests.",
                     Switch(Settings.dnsFallback) { Settings.dnsFallback = it; Network.init() }),
+                row("Get past network blocks", "When a network (school, office, internet provider) blocks an extension's site by its name, " +
+                    "that site alone is looked up with a secure DNS, for 30 minutes at a time. Not a VPN: it can't get past every kind of block.",
+                    Switch(Settings.autoUnblock) { Settings.autoUnblock = it; if (!it) com.lagradost.cloudstream3.linux.Unblock.reset() }),
             ),
             section("Connections",
                 row("Load repositories through jsDelivr", "Use the jsDelivr CDN when raw.githubusercontent.com is slow or blocked.",
@@ -1026,7 +1029,7 @@ class SettingsPage : StackPane(), Refreshable {
                 val refresh = button(null, Icons.REFRESH, "btn-ghost", "btn-small") {
                     ui.launch { val n = LiveTv.channels(s.id, force = true).size; LiveTv.loadGuides(force = true); Toasts.show("${s.name}: $n channels") }
                 }.tooltip("Download the channel list and guide again")
-                val remove = button(null, Icons.DELETE, "btn-ghost", "btn-small") { LiveTv.remove(s.id); open("livetv") }.tooltip("Remove")
+                val remove = button(null, Icons.DELETE, "btn-ghost", "btn-small") { Confirm.ask("Remove ${s.name}?", "Its channels leave Live TV. You can add it again with its link.", "Remove") { LiveTv.remove(s.id); open("livetv") } }.tooltip("Remove")
                 children += hbox(14.0, badge, info, refresh, remove, Switch(s.enabled) { LiveTv.setEnabled(s.id, it) }).apply { styleClass += "card-row" }
             }
         }

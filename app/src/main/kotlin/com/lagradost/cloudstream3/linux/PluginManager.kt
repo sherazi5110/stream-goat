@@ -293,6 +293,10 @@ object PluginManager {
     }
 
     /** Returns the plugins whose repository advertises a higher version, and installs them. */
+    /** A higher version, or another file with another version (a repository that replaced an extension). */
+    fun outdated(local: PluginData, version: Int, url: String?): Boolean =
+        version > local.version || (version != local.version && url != null && local.url != null && url != local.url)
+
     suspend fun updateAll(): List<String> {
         val byRepo = installed().filter { it.isOnline && it.repositoryUrl != null }.groupBy { it.repositoryUrl!! }
         val updated = mutableListOf<String>()
@@ -301,7 +305,7 @@ object PluginManager {
             val available = RepositoryManager.getRepoPlugins(repoData) ?: continue
             for (local in plugins) {
                 val remote = available.find { it.plugin.internalName == local.internalName } ?: continue
-                if (remote.plugin.version > local.version && install(remote).isSuccess) updated += local.internalName
+                if (outdated(local, remote.plugin.version, remote.plugin.url) && install(remote).isSuccess) updated += local.internalName
             }
         }
         return updated

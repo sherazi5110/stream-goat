@@ -34,7 +34,8 @@ import java.text.Normalizer
  */
 object Metadata {
     data class Person(val name: String, val role: String?, val photo: String?)
-    data class Similar(val title: String, val year: Int?, val poster: String?, val vote: Double?)
+    /** A recommended title; [tmdbId] and [tv] open its own page (Discover). */
+    data class Similar(val title: String, val year: Int?, val poster: String?, val vote: Double?, val tmdbId: Int = 0, val tv: Boolean = false)
     data class Info(
         val title: String? = null,
         val tmdbId: Int? = null,
@@ -506,7 +507,8 @@ object Metadata {
                 val similar = full.optJSONObject("recommendations")?.optJSONArray("results")?.let { a ->
                     (0 until minOf(a.length(), 20)).mapNotNull { a.optJSONObject(it) }.map {
                         Similar(it.optString("title").ifBlank { it.optString("name") }, (it.optString("release_date").ifBlank { it.optString("first_air_date") }).take(4).toIntOrNull(),
-                            image(it.optString("poster_path"), "w342"), it.optDouble("vote_average").takeIf { v -> v > 0 })
+                            image(it.optString("poster_path"), "w342"), it.optDouble("vote_average").takeIf { v -> v > 0 },
+                            it.optInt("id"), it.optString("media_type").ifBlank { if (type == "movie") "movie" else "tv" } == "tv")
                     }
                 }.orEmpty()
                 val rating = if (type == "movie") full.optJSONObject("release_dates")?.optJSONArray("results")?.let { a ->

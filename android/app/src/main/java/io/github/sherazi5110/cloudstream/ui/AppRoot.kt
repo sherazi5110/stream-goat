@@ -143,6 +143,7 @@ fun AppRoot() {
             ProfileOverlays()
             UpdateDialog()
             DownloadChooserDialog()
+            ConfirmDialog()
             CrashDialog()
             CloudDialogs()
         }

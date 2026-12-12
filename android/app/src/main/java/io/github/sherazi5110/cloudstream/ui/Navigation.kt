@@ -69,6 +69,7 @@ internal fun visibleTabs(tabs: List<Tab>): List<Tab> = tabs.filter { t ->
     when (t) {
         Tab.LIVE -> io.github.sherazi5110.cloudstream.LiveTv.availableToProfile && io.github.sherazi5110.cloudstream.Settings.showLiveTv
         Tab.MUSIC -> io.github.sherazi5110.cloudstream.Settings.showMusic
+        Tab.SPORTS -> io.github.sherazi5110.cloudstream.Settings.showSports
         Tab.EXTENSIONS, Tab.MORE -> !ProfileUi.current.kids
         Tab.YOUTUBE -> !ProfileUi.current.kids && io.github.sherazi5110.cloudstream.Settings.showYouTube
         else -> true

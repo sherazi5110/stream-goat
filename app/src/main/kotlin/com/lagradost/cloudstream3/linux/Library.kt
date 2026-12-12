@@ -46,8 +46,24 @@ object Library {
         return { listeners -= listener }
     }
 
-    private inline fun <reified T> read(key: String, default: T): T =
-        prefs.getString(key, null)?.let { runCatching { mapper.readValue<T>(it) }.getOrNull() } ?: default
+    /**
+     * The last parsed value per profile file and key, with the saved text it came from. Parsing on every call made a
+     * long show's page parse the whole history once per episode (seconds for a 1,000-episode show); now it's parsed
+     * again only when the saved text changed, however it changed.
+     */
+    @PublishedApi internal val parsed = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Any>>()
+
+    private inline fun <reified T> read(key: String, default: T): T {
+        val raw = prefs.getString(key, null) ?: return default
+        val slot = Profiles.file("library") + "|" + key
+        parsed[slot]?.let { (text, value) ->
+            @Suppress("UNCHECKED_CAST")
+            if (text === raw || text == raw) (value as? T)?.let { return it }
+        }
+        val value = runCatching { mapper.readValue<T>(raw) }.getOrNull() ?: return default
+        parsed[slot] = raw to (value as Any)
+        return value
+    }
 
     private fun write(key: String, value: Any) {
         prefs.edit().putString(key, mapper.writeValueAsString(value)).apply()

@@ -4,6 +4,8 @@ import com.lagradost.cloudstream3.app
 import okhttp3.Headers.Companion.toHeaders
 import okhttp3.Request
 import java.io.BufferedInputStream
+import java.io.File
+import java.io.RandomAccessFile
 import java.io.OutputStream
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -24,7 +26,9 @@ import java.util.concurrent.Executors
  */
 object StreamProxy {
     private data class Target(val url: String, val headers: Map<String, String>, val expiredOk: Boolean = false,
-        /** A playlist given inline (a data: address), served as is. */ val inline: String? = null)
+        /** A playlist given inline (a data: address), served as is. */ val inline: String? = null,
+        /** An unfinished download (its id), served from the phone where saved and from the source elsewhere. */
+        val download: String? = null)
 
     private val targets = ConcurrentHashMap<String, Target>()
     @Volatile private var server: ServerSocket? = null
@@ -55,6 +59,15 @@ object StreamProxy {
         return "http://127.0.0.1:${s.localPort}/s/$id/${Disguise.segmentName(name)}"
     }
 
+    /** A loopback URL that plays the unfinished download [id] while it keeps downloading. */
+    fun wrapDownload(id: String, file: String): String {
+        val s = start()
+        val key = "dl-$id"
+        targets[key] = Target("", emptyMap(), download = id)
+        val name = URLEncoder.encode(File(file).name, "UTF-8").replace("+", "%20")
+        return "http://127.0.0.1:${s.localPort}/s/$key/$name"
+    }
+
     private fun id(url: String, headers: Map<String, String>): String {
         val digest = MessageDigest.getInstance("SHA-256").digest((url + "\n" + headers.toSortedMap()).toByteArray())
         return digest.take(12).joinToString("") { "%02x".format(it) }
@@ -70,6 +83,43 @@ object StreamProxy {
         }
     }
 
+    // ---------- casting ----------
+
+    /** The same proxy on the Wi-Fi address while casting: the Chromecast fetches through the phone (with the headers). */
+    @Volatile private var castServer: ServerSocket? = null
+
+    /** A URL the Chromecast on the same Wi-Fi can open for [url], or null without a Wi-Fi address. */
+    fun wrapForCast(url: String, headers: Map<String, String>): String? {
+        val ip = lanAddress() ?: return null
+        val loop = wrap(url, headers)
+        val cast = synchronized(this) {
+            castServer ?: ServerSocket(0, 64, ip).also { s ->
+                castServer = s
+                pool.execute {
+                    while (!s.isClosed) {
+                        val socket = runCatching { s.accept() }.getOrNull() ?: continue
+                        pool.execute { socket.use { handle(it) } }
+                    }
+                }
+            }
+        }
+        return loop.replace("http://127.0.0.1:${start().localPort}/", "http://${ip.hostAddress}:${cast.localPort}/")
+    }
+
+    /** Casting ended: nothing on the network can reach the proxy any more. */
+    fun stopCasting() = synchronized(this) { runCatching { castServer?.close() }; castServer = null }
+
+    private fun lanAddress(): InetAddress? = runCatching {
+        java.net.NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }
+            .flatMap { it.inetAddresses.toList() }.firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }
+    }.getOrNull()
+
+    /** Playlists sent to the Chromecast point at the proxy's Wi-Fi address, not this device's own (127.0.0.1). */
+    private fun forPeer(socket: Socket, text: String): String {
+        if (socket.localAddress.isLoopbackAddress) return text
+        return text.replace("http://127.0.0.1:${start().localPort}/", "http://${socket.localAddress.hostAddress}:${socket.localPort}/")
+    }
+
     private fun handle(socket: Socket) {
         val input = BufferedInputStream(socket.getInputStream())
         val out = socket.getOutputStream()
@@ -83,7 +133,11 @@ object StreamProxy {
         }
         val id = path.removePrefix("/s/").substringBefore('/')
         val target = targets[id] ?: return respond(out, 404, emptyList(), null)
-        target.inline?.let { text -> return respond(out, 200, listOf("Content-Type" to "application/vnd.apple.mpegurl"), text.toByteArray()) }
+        target.inline?.let { text -> return respond(out, 200, listOf("Content-Type" to "application/vnd.apple.mpegurl"), forPeer(socket, text).toByteArray()) }
+        target.download?.let { dl ->
+            if (Downloads.byId(dl)?.hls == true) return runCatching { serveStreamDownload(out, path, dl) }.getOrElse { }
+            return runCatching { serveDownload(out, method, range, dl) }.getOrElse { }
+        }
         val headers = target.headers.toMutableMap()
         range?.let { headers["Range"] = it }
         val request = Request.Builder().url(target.url).headers(headers.toHeaders())
@@ -99,7 +153,7 @@ object StreamProxy {
                 if (stream != null && (isPlaylist(target.url, type) || startsWithPlaylist(stream))) {
                     val text = stream.readBytes().toString(Charsets.UTF_8)
                     if (text.trimStart().startsWith("#EXTM3U")) {
-                        val bytes = rewrite(text, response.request.url.toString(), target.headers, target.expiredOk).toByteArray()
+                        val bytes = forPeer(socket, rewrite(text, response.request.url.toString(), target.headers, target.expiredOk)).toByteArray()
                         respond(out, response.code, listOf("Content-Type" to "application/vnd.apple.mpegurl"), bytes)
                     } else respond(out, response.code, copied, text.toByteArray())
                     return
@@ -122,7 +176,7 @@ object StreamProxy {
                     append("HTTP/1.1 ${response.code} ${response.message.ifBlank { "OK" }}\r\n")
                     headersOut.forEach { (n, v) -> append("$n: $v\r\n") }
                     length?.let { append("Content-Length: $it\r\n") }
-                    append("Connection: close\r\n\r\n")
+                    append("Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")
                 }
                 out.write(head.toByteArray())
                 body?.use { it.copyTo(out, 64 * 1024) }
@@ -134,11 +188,100 @@ object StreamProxy {
         }
     }
 
+    /**
+     * Plays a download that isn't finished. One continuous answer for the whole range the player asks for: bytes the
+     * phone has come from the file; bytes it doesn't have yet come from the source (a few MB at a time, checking the
+     * file again in between). With one connection saving from the start just ahead, it waits for it instead.
+     */
+    private fun serveDownload(out: OutputStream, method: String, range: String?, id: String) {
+        val item = Downloads.byId(id) ?: return respond(out, 404, emptyList(), null)
+        val total = item.total
+        if (total <= 0) return respond(out, 404, emptyList(), null)
+        val m = range?.let { Regex("bytes=(\\d*)-(\\d*)").find(it) }
+        var start = m?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+        var end = m?.groupValues?.get(2)?.toLongOrNull()?.coerceAtMost(total - 1) ?: (total - 1)
+        if (m != null && m.groupValues[1].isEmpty() && m.groupValues[2].isNotEmpty()) {   // "bytes=-500": the last 500
+            start = (total - m.groupValues[2].toLong()).coerceAtLeast(0); end = total - 1
+        }
+        if (start >= total || start > end) {
+            return respond(out, 416, listOf("Content-Range" to "bytes */$total"), null)
+        }
+        val type = when (File(item.file.orEmpty()).extension.lowercase()) {
+            "mp4", "m4v" -> "video/mp4"; "mkv" -> "video/x-matroska"; "webm" -> "video/webm"
+            "ts" -> "video/mp2t"; "mov" -> "video/quicktime"; "avi" -> "video/x-msvideo"; else -> "application/octet-stream"
+        }
+        val head = buildString {
+            append(if (range != null) "HTTP/1.1 206 Partial Content\r\n" else "HTTP/1.1 200 OK\r\n")
+            append("Content-Type: $type\r\nAccept-Ranges: bytes\r\nContent-Length: ${end - start + 1}\r\n")
+            if (range != null) append("Content-Range: bytes $start-$end/$total\r\n")
+            append("Access-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")
+        }
+        out.write(head.toByteArray())
+        if (method == "HEAD") return out.flush()
+        val buf = ByteArray(256 * 1024)
+        var pos = start
+        var waited = 0L
+        while (pos <= end) {
+            val (file, have) = Downloads.saved(id, pos) ?: return
+            if (have > 0) {
+                val want = minOf(buf.size.toLong(), have, end - pos + 1).toInt()
+                // The file can be moved into place as it finishes: then read it again from its new name.
+                val n = runCatching { RandomAccessFile(file, "r").use { raf -> raf.seek(pos); raf.read(buf, 0, want) } }.getOrDefault(-1)
+                if (n <= 0) { Thread.sleep(200); continue }
+                out.write(buf, 0, n)
+                pos += n; waited = 0
+                continue
+            }
+            if (Downloads.nearlyThere(id, pos) && waited < 20_000) { Thread.sleep(300); waited += 300; continue }
+            // Not saved yet: fetch up to 8 MB of it from the source, then look at the file again.
+            val now = Downloads.byId(id) ?: return
+            val to = minOf(end, pos + 8L * 1024 * 1024 - 1)
+            val headers = now.headers.toMutableMap().apply { put("Range", "bytes=$pos-$to") }
+            val got = runCatching {
+                app.baseClient.newCall(Request.Builder().url(now.source ?: return).headers(headers.toHeaders()).build()).execute().use { r ->
+                    if (r.code != 206 && !(r.code == 200 && pos == 0L)) return@use 0L
+                    val input = r.body.byteStream()
+                    var copied = 0L
+                    while (pos + copied <= to) {
+                        val k = input.read(buf, 0, minOf(buf.size.toLong(), to - pos - copied + 1).toInt())
+                        if (k < 0) break
+                        out.write(buf, 0, k); copied += k
+                    }
+                    copied
+                }
+            }.getOrElse { if (it is java.net.SocketException) throw it else 0L }
+            pos += got
+            if (got == 0L) {
+                // The source won't send it (expired link, no parts): wait for the download if it's still going.
+                if (now.state != Downloads.State.RUNNING || waited >= 120_000) return
+                Thread.sleep(1000); waited += 1000
+            }
+        }
+        out.flush()
+    }
+
+    /** A stream download being watched: its playlist, then each piece (saved on the phone or fetched). */
+    private fun serveStreamDownload(out: OutputStream, path: String, id: String) {
+        val name = path.substringAfterLast('/').substringBefore('?')
+        if (name.endsWith(".m3u8")) {
+            val text = Downloads.hlsPlaylist(id, name) ?: return respond(out, 404, emptyList(), null)
+            return respond(out, 200, listOf("Content-Type" to "application/vnd.apple.mpegurl"), text.toByteArray())
+        }
+        val piece = when {
+            name.startsWith("ainit") -> "ainit"
+            name.startsWith("init") -> "init"
+            name.startsWith("apiece-") -> "a" + name.removePrefix("apiece-").substringBefore('.')
+            else -> name.removePrefix("piece-").substringBefore('.')
+        }
+        val bytes = Downloads.hlsPiece(id, piece) ?: return respond(out, 404, emptyList(), null)
+        respond(out, 200, listOf("Content-Type" to if (name.endsWith(".ts")) "video/mp2t" else "video/mp4"), bytes)
+    }
+
     private fun respond(out: OutputStream, code: Int, headers: List<Pair<String, String>>, body: ByteArray?) {
         val head = buildString {
             append("HTTP/1.1 $code ${if (code in 200..299) "OK" else "Error"}\r\n")
             headers.forEach { (n, v) -> append("$n: $v\r\n") }
-            append("Content-Length: ${body?.size ?: 0}\r\nConnection: close\r\n\r\n")
+            append("Content-Length: ${body?.size ?: 0}\r\nAccess-Control-Allow-Origin: *\r\nConnection: close\r\n\r\n")
         }
         out.write(head.toByteArray())
         body?.let { out.write(it) }

@@ -40,7 +40,6 @@ data class Progress(val position: Double, val duration: Double)
 
 /** History, per-episode progress and bookmarks, persisted as JSON in the app data dir. */
 object Library {
-    private val prefs get() = App.context.getSharedPreferences(Profiles.file("library"), 0)
 
     private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
@@ -50,11 +49,35 @@ object Library {
         return { listeners -= listener }
     }
 
-    private inline fun <reified T> read(key: String, default: T): T =
-        prefs.getString(key, null)?.let { runCatching { mapper.readValue<T>(it) }.getOrNull() } ?: default
+    /**
+     * The last parsed value per profile file and key, with the saved text it came from. Reading parsed the whole
+     * saved JSON on every call: a long show's page asked once per episode and spent seconds on the main thread
+     * (6.4 s for 1,000 episodes and 3,000 saved progress entries on a fast computer; a TV is slower). The parse is
+     * reused only while the saved text is the same one (usually the very same String object), so a change made in
+     * any way (here, a restored backup, a sync, another thread) is seen at once and a late parse can't win.
+     */
+    @PublishedApi internal val parsed = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Any>>()
+
+    @PublishedApi internal fun file(): Pair<String, android.content.SharedPreferences> {
+        val name = Profiles.file("library")
+        return name to App.context.getSharedPreferences(name, 0)
+    }
+
+    private inline fun <reified T> read(key: String, default: T): T {
+        val (name, p) = file()
+        val raw = p.getString(key, null) ?: return default
+        val slot = "$name|$key"
+        parsed[slot]?.let { (text, value) ->
+            @Suppress("UNCHECKED_CAST")
+            if (text === raw || text == raw) (value as? T)?.let { return it }
+        }
+        val value = runCatching { mapper.readValue<T>(raw) }.getOrNull() ?: return default
+        parsed[slot] = raw to (value as Any)
+        return value
+    }
 
     private fun write(key: String, value: Any) {
-        prefs.edit().putString(key, mapper.writeValueAsString(value)).apply()
+        file().second.edit().putString(key, mapper.writeValueAsString(value)).apply()
         listeners.forEach { it() }
     }
 
@@ -101,7 +124,7 @@ object Library {
         val (lastData, lastLabel) = episodes.last()
         val d = progress["$apiName|$lastData"]!!.duration
         val entry = WatchEntry(apiName, url, name, posterUrl, lastData, lastLabel, d, d, System.currentTimeMillis())
-        prefs.edit()
+        file().second.edit()
             .putString("progress", mapper.writeValueAsString(progress))
             .putString("history", mapper.writeValueAsString((listOf(entry) + history().filterNot { it.apiName == apiName && it.url == url }).take(500)))
             .apply()
@@ -113,7 +136,7 @@ object Library {
     fun markUnwatched(apiName: String, url: String, episodes: List<String>) {
         val progress = read<Map<String, Progress>>("progress", emptyMap()).toMutableMap()
         episodes.forEach { progress.remove("$apiName|$it") }
-        prefs.edit()
+        file().second.edit()
             .putString("progress", mapper.writeValueAsString(progress))
             .putString("history", mapper.writeValueAsString(history().filterNot { it.apiName == apiName && it.url == url }))
             .apply()

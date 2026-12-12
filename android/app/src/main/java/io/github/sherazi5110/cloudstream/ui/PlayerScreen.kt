@@ -57,6 +57,8 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -111,7 +113,8 @@ import java.util.Date
 import kotlin.math.abs
 
 private enum class Sheet(val title: String) { SOURCES("Sources"), SUBTITLES("Subtitles"), ONLINE("Online subtitles"), TRANSLATE("Translate subtitles"), AUDIO("Audio"), BOOST("Volume boost"), ENGINE("Player engine"), SPEED("Speed"), ZOOM("Zoom"), QUALITY("Quality"),
-    SUB_SYNC("Sync subtitles"), AUDIO_SYNC("Sync audio"), SUB_STYLE("Subtitle style") }
+    SUB_SYNC("Sync subtitles"), AUDIO_SYNC("Sync audio"), SUB_STYLE("Subtitle style"),
+    LEVEL("Even out loud and quiet sounds"), SLEEP("Sleep timer") }
 
 fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -142,7 +145,7 @@ fun PlayerScreen(screen: Screen.Player) {
     var countdownLeft by remember(c) { mutableIntStateOf(-1) } // -1 = not showing
     var countdownCancelled by remember(c) { mutableStateOf(false) }
     val countdownAt = c.countdownStart()
-    val inCountdown = Settings.autoPlayNext && countdownAt != null && c.started && c.time >= countdownAt && !c.ended
+    val inCountdown = Settings.autoPlayNext && !io.github.sherazi5110.cloudstream.player.SleepTimer.atEnd && countdownAt != null && c.started && c.time >= countdownAt && !c.ended
     LaunchedEffect(inCountdown) { if (!inCountdown) { countdownLeft = -1; countdownCancelled = false } }
     LaunchedEffect(inCountdown, countdownCancelled) {
         if (!inCountdown || countdownCancelled) { countdownLeft = -1; return@LaunchedEffect }
@@ -187,7 +190,47 @@ fun PlayerScreen(screen: Screen.Player) {
     LaunchedEffect(c.ended) {
         if (!c.ended) return@LaunchedEffect
         val next = c.next
+        val sleep = io.github.sherazi5110.cloudstream.player.SleepTimer
+        if (sleep.atEnd) { sleep.off(); io.github.sherazi5110.cloudstream.App.toast("Sleep timer: stopped at the end of the episode"); Nav.back(); return@LaunchedEffect }
         if (next != null && Settings.autoPlayNext) Nav.replace(Screen.Player(c.api, c.response, next)) else Nav.back()
+    }
+    // Chromecast: when a Cast device connects (or is already connected), what's playing moves to it.
+    val castCtx = LocalContext.current
+    fun sendToCast() {
+        val link = c.current ?: return
+        val label = if (io.github.sherazi5110.cloudstream.Engine.playables(c.response).size > 1) c.playable.label else null
+        if (io.github.sherazi5110.cloudstream.Cast.play(castCtx, link, c.response.name, label, c.response.posterUrl, c.time)) {
+            c.pause(); io.github.sherazi5110.cloudstream.App.toast("Playing on your Cast device")
+        } else io.github.sherazi5110.cloudstream.App.toast("Can't cast this source (it's on this phone, or there's no Wi-Fi)")
+    }
+    DisposableEffect(c) {
+        val manager = io.github.sherazi5110.cloudstream.Cast.context(castCtx)?.sessionManager
+        val listener = object : com.google.android.gms.cast.framework.SessionManagerListener<com.google.android.gms.cast.framework.CastSession> {
+            override fun onSessionStarted(session: com.google.android.gms.cast.framework.CastSession, sessionId: String) = sendToCast()
+            override fun onSessionResumed(session: com.google.android.gms.cast.framework.CastSession, wasSuspended: Boolean) = Unit
+            override fun onSessionEnded(session: com.google.android.gms.cast.framework.CastSession, error: Int) = io.github.sherazi5110.cloudstream.Cast.ended()
+            override fun onSessionStarting(session: com.google.android.gms.cast.framework.CastSession) = Unit
+            override fun onSessionStartFailed(session: com.google.android.gms.cast.framework.CastSession, error: Int) = Unit
+            override fun onSessionEnding(session: com.google.android.gms.cast.framework.CastSession) = Unit
+            override fun onSessionResuming(session: com.google.android.gms.cast.framework.CastSession, sessionId: String) = Unit
+            override fun onSessionResumeFailed(session: com.google.android.gms.cast.framework.CastSession, error: Int) = Unit
+            override fun onSessionSuspended(session: com.google.android.gms.cast.framework.CastSession, reason: Int) = Unit
+        }
+        manager?.addSessionManagerListener(listener, com.google.android.gms.cast.framework.CastSession::class.java)
+        onDispose { manager?.removeSessionManagerListener(listener, com.google.android.gms.cast.framework.CastSession::class.java) }
+    }
+    // Already casting: the next episode (or another source) goes to the Cast device too.
+    LaunchedEffect(c.current) {
+        if (c.current != null && c.started && io.github.sherazi5110.cloudstream.Cast.connected(castCtx)) sendToCast()
+    }
+    // Sleep timer: pause when it runs out (it keeps counting across episodes).
+    LaunchedEffect(io.github.sherazi5110.cloudstream.player.SleepTimer.until) {
+        val until = io.github.sherazi5110.cloudstream.player.SleepTimer.until
+        if (until <= 0) return@LaunchedEffect
+        delay((until - System.currentTimeMillis()).coerceAtLeast(0))
+        c.pause()
+        io.github.sherazi5110.cloudstream.player.SleepTimer.off()
+        io.github.sherazi5110.cloudstream.App.toast("Sleep timer: paused")
     }
 
     LaunchedEffect(controls, poke, c.playing, sheet) {
@@ -334,8 +377,11 @@ fun PlayerScreen(screen: Screen.Player) {
                 NextEpisodeCard(c, countdownLeft, Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 110.dp),
                     onPlay = playNext, onCancel = { countdownCancelled = true })
             } else if (seg != null && !locked) {
-                PillButton(seg.kind.label + (if (isTv && !controls) "  (OK)" else ""), Icons.Filled.SkipNext,
-                    Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 110.dp), primary = false) { c.skipSegment() }
+                // TV: selected as soon as it appears (with the controls showing too), so OK skips.
+                val skipFocus = remember { FocusRequester() }
+                if (isTv) LaunchedEffect(seg) { delay(50); runCatching { skipFocus.requestFocus() } }
+                PillButton(seg.kind.label + (if (isTv) "  (OK)" else ""), Icons.Filled.SkipNext,
+                    Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 110.dp).focusRequester(skipFocus), primary = false) { c.skipSegment() }
             }
         }
 
@@ -592,8 +638,14 @@ private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (
                 if (c.variants.isNotEmpty()) BarButton(Icons.Filled.HighQuality, c.variant?.label ?: "Auto") { onSheet(Sheet.QUALITY) }
                 BarButton(Icons.Filled.Memory, c.engine.kind.label) { onSheet(Sheet.ENGINE) }
                 BarButton(Icons.Filled.Speed, "${c.speed}×") { onSheet(Sheet.SPEED) }
+                BarButton(Icons.Filled.Bedtime, io.github.sherazi5110.cloudstream.player.SleepTimer.label() ?: "Sleep") { onSheet(Sheet.SLEEP) }
+                CastButton()
                 // One tap: Fit → Fill → Stretch (Original, 16:9 and 4:3 are in Settings → Player).
                 BarButton(Icons.Filled.AspectRatio, c.zoom.label) { c.cycleZoom(); poke() }
+                // Skip times found (AniSkip, TheIntroDB): skip the intro from anywhere before its end, not only while it plays.
+                c.segments.firstOrNull { it.kind == io.github.sherazi5110.cloudstream.SkipTimes.Kind.INTRO && c.time < it.end }?.let { seg ->
+                    BarButton(Icons.Filled.FastForward, "Skip intro") { c.seekTo(seg.end); poke() }
+                }
                 c.next?.let { next -> BarButton(Icons.Filled.SkipNext, "Next episode") { Nav.replace(Screen.Player(c.api, c.response, next)) } }
             }
             }
@@ -716,18 +768,28 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
                     onClose()
                 } +
                 Option("Sync audio", if (c.audioDelay == 0L) "Earlier or later, to match the lips" else delayText(c.audioDelay), false) { onOpen(Sheet.AUDIO_SYNC) } +
-                Option(if (Settings.levelAudio) "Even out loud and quiet sounds: On" else "Even out loud and quiet sounds: Off",
-                    "Quieter music and explosions, clearer voices (good on TVs)", Settings.levelAudio) {
-                    Settings.levelAudio = !Settings.levelAudio
+                Option("Even out loud and quiet sounds: " + if (Settings.levelAudio) levelName(Settings.levelStrength) else "Off",
+                    "Quieter music and explosions, clearer voices (good on TVs)", Settings.levelAudio) { onOpen(Sheet.LEVEL) }
+            Sheet.LEVEL -> (0..3).map { v ->
+                val on = if (v == 0) !Settings.levelAudio else Settings.levelAudio && Settings.levelStrength == v
+                Option(if (v == 0) "Off" else levelName(v), when (v) { 0 -> "As the film was mixed"; 1 -> "A little"; 2 -> "Voices clearer, explosions quieter"; else -> "Everything about as loud (late at night)" }, on) {
+                    Settings.levelAudio = v > 0
+                    if (v > 0) Settings.levelStrength = v
                     c.reopen()
                     onClose()
                 }
+            }
             Sheet.BOOST -> listOf(100, 125, 150, 175, 200).map { v -> Option("$v%", if (v == 100) "Normal" else "Louder (may distort)", v == c.boost) { c.changeBoost(v); onClose() } }
             Sheet.ENGINE -> listOf(Option("Automatic (Settings)", "ExoPlayer for extension streams; VLC for Live TV, torrents and files",
                     c.pinnedEngine == null) { c.useEngine(null); onClose() }) +
                 io.github.sherazi5110.cloudstream.player.EngineKind.entries.map { k ->
                     Option(k.label + if (c.engine.kind == k) " (playing)" else "", k.detail, c.pinnedEngine == k) { c.useEngine(k); onClose() }
                 }
+            Sheet.SLEEP -> io.github.sherazi5110.cloudstream.player.SleepTimer.choices.map { (m, label) ->
+                val t = io.github.sherazi5110.cloudstream.player.SleepTimer
+                val selected = when { m == 0 -> !t.on; m < 0 -> t.atEnd; else -> false }
+                Option(label, null, selected) { t.set(m); onClose() }
+            }
             Sheet.SPEED -> listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).map { r -> Option("$r×", if (r == 1f) "Normal" else null, r == c.speed) { c.setRate(r); onClose() } }
             Sheet.ZOOM -> Zoom.entries.map { z -> Option(z.label, null, z == c.zoom) { c.setZoomMode(z); onClose() } }
             Sheet.SUB_SYNC, Sheet.AUDIO_SYNC, Sheet.SUB_STYLE -> emptyList()
@@ -843,4 +905,22 @@ private fun LiveChannelList(list: List<io.github.sherazi5110.cloudstream.LiveTv.
             }
         }
     }
+}
+
+private fun levelName(strength: Int) = when (strength) { 1 -> "Light"; 3 -> "Strong"; else -> "Medium" }
+
+
+/** The Cast button (Google's device picker), on phones and tablets with Google Play services. */
+@Composable
+private fun CastButton() {
+    val ctx = LocalContext.current
+    if (!remember { io.github.sherazi5110.cloudstream.Cast.available(ctx) }) return
+    androidx.compose.ui.viewinterop.AndroidView(
+        factory = { context ->
+            androidx.mediarouter.app.MediaRouteButton(android.view.ContextThemeWrapper(context, androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)).also {
+                runCatching { com.google.android.gms.cast.framework.CastButtonFactory.setUpMediaRouteButton(context, it) }
+            }
+        },
+        modifier = Modifier.size(48.dp),
+    )
 }

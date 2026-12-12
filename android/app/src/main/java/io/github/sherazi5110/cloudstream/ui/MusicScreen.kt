@@ -99,6 +99,8 @@ import kotlinx.coroutines.launch
  * with Play next / Save to playlist / Share and the rest. Kept while the app runs, so coming back shows the same page.
  */
 object MusicUi {
+    /** The charts last shown, with the country and languages they were for. */
+    var charts by mutableStateOf<Pair<String, List<io.github.sherazi5110.cloudstream.MusicCharts.Chart>>>("" to emptyList())
     var page by mutableStateOf("home")            // home, explore, library
     /** Quick picks as they were when the Music tab opened: kept while songs play (they used to change with each one). */
     var quickPicks by mutableStateOf<List<Music.Track>>(emptyList())
@@ -197,9 +199,9 @@ fun MusicScreen() {
                 open != null -> TrackListPage(MusicUi.listName(open), MusicUi.listTracks(open), onBack = { MusicUi.openList = null },
                     playlist = open.takeIf { it !in setOf("fav", "dl", "recent") },
                     action = when (open) {
-                        "recent" -> "Clear" to { WebHistory.songs.clear() }
+                        "recent" -> "Clear" to { Confirm.ask("Clear recently played?", null, "Clear") { WebHistory.songs.clear() } }
                         "fav", "dl" -> null
-                        else -> "Delete" to { MusicLibrary.deletePlaylist(open); MusicUi.openList = null }
+                        else -> "Delete" to { Confirm.ask("Delete ${MusicUi.listName(open)}?", "The playlist is removed. The songs themselves aren't affected.") { MusicLibrary.deletePlaylist(open); MusicUi.openList = null } }
                     })
                 else -> {
                     when (MusicUi.page) {
@@ -258,10 +260,13 @@ private fun HomePage(openMood: (String) -> Unit) {
     if (MusicUi.quickPicks.isEmpty() && live.isNotEmpty()) MusicUi.quickPicks = live
     val quick = MusicUi.quickPicks.ifEmpty { live }
     // The charts for your country, languages and the world (Settings → Music), once a day.
-    var charts by remember { mutableStateOf<List<io.github.sherazi5110.cloudstream.MusicCharts.Chart>>(emptyList()) }
+    // Kept in [MusicUi] between visits: coming back to Music shows them at once, at the same place (they loaded again
+    // and the page jumped back up).
     val choices = io.github.sherazi5110.cloudstream.Settings.musicCountry + io.github.sherazi5110.cloudstream.Settings.musicLanguages
+    val charts = MusicUi.charts.takeIf { it.first == choices }?.second.orEmpty()
     LaunchedEffect(choices, io.github.sherazi5110.cloudstream.Settings.musicSetupDone) {
-        charts = runCatching { io.github.sherazi5110.cloudstream.MusicCharts.load() }.getOrDefault(emptyList())
+        val fresh = runCatching { io.github.sherazi5110.cloudstream.MusicCharts.load() }.getOrDefault(emptyList())
+        if (fresh.isNotEmpty() || MusicUi.charts.first != choices) MusicUi.charts = choices to fresh
     }
     val recent = MusicUi.tracks(WebHistory.songs.items.take(20))
     val liked = MusicUi.tracks(MusicLibrary.favourites.items.take(20))
@@ -562,7 +567,7 @@ private fun SongMenu(t: Music.Track) {
             MenuLine(if (MusicLibrary.isFavourite(t)) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                 if (MusicLibrary.isFavourite(t)) "Remove from liked songs" else "Add to liked songs") { MusicLibrary.toggleFavourite(t); close() }
             // Songs can't be downloaded any more; ones downloaded before can still be removed.
-            if (MusicLibrary.isDownloaded(t)) MenuLine(Icons.Filled.DownloadDone, "Remove download") { MusicLibrary.deleteDownload(t); close() }
+            if (MusicLibrary.isDownloaded(t)) MenuLine(Icons.Filled.DownloadDone, "Remove download") { close(); Confirm.ask("Remove this download?", "${t.title} will be removed from your phone. It still plays online.", "Remove") { MusicLibrary.deleteDownload(t) } }
             MusicUi.menuPlaylist?.let { p -> MenuLine(Icons.Filled.Close, "Remove from $p") { MusicLibrary.removeFromPlaylist(p, t); close() } }
         }
     }

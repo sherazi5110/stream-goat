@@ -154,6 +154,8 @@ internal fun PhoneHome(state: HomeState) {
                 Text("From", style = MaterialTheme.typography.bodyMedium)
                 SourcePicker(state, plain = true)
                 Spacer(Modifier.weight(1f))
+                HomeSearchButton(compact = true)
+                Spacer(Modifier.width(8.dp))
                 DiscoverButton()
                 Spacer(Modifier.width(8.dp))
                 EditCatalogsButton(state)
@@ -236,21 +238,47 @@ fun SourcePicker(state: HomeState, modifier: Modifier = Modifier, plain: Boolean
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
             Icon(Icons.Filled.ArrowDropDown, null, tint = Color.White)
         }
-        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.freshOkOnly()) {
-            val pins = io.github.sherazi5110.cloudstream.Settings.pinnedProviders
-            state.providers.forEach { api ->
-                // Tap: show it on Home. Hold (or hold OK on a remote): pin it to the top of this list, or unpin it.
-                val pinned = api.name in pins
-                Row(Modifier.widthIn(min = 220.dp).card(RoundedCornerShape(8.dp), focusScale = 1.02f, onLongClick = { state.togglePin(api) }) { open = false; state.choose(api) }
-                    .padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(22.dp)) { if (api == state.api) Icon(Icons.Filled.Check, null, tint = Palette.accent) }
-                    Text(api.name, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false))
-                    if (pinned) Icon(Icons.Filled.Star, "Pinned", tint = Palette.accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
+        if (open) SourceList(state) { open = false }
+    }
+}
+
+/**
+ * The extension list: a scrolling panel (it was a drop-down menu, which jumped about with long lists) that opens
+ * on the extension shown now, with a filter box when there are many. Tap: show it on Home. Hold: pin to the top.
+ */
+@Composable
+private fun SourceList(state: HomeState, onClose: () -> Unit) {
+    var filter by remember { mutableStateOf("") }
+    val pins = io.github.sherazi5110.cloudstream.Settings.pinnedProviders
+    val shown = state.providers.filter { filter.isBlank() || it.name.contains(filter.trim(), ignoreCase = true) }
+    val start = state.providers.indexOfFirst { it == state.api }.coerceAtLeast(0)
+    val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (start - 2).coerceAtLeast(0))
+    val current = remember { androidx.compose.ui.focus.FocusRequester() }
+    androidx.compose.ui.window.Dialog(onClose) {
+        Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(max = 560.dp)
+            .background(Palette.surface, RoundedCornerShape(20.dp)).padding(vertical = 12.dp).freshOkOnly()) {
+            Text("Extensions", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
+            if (state.providers.size > 8) androidx.compose.material3.OutlinedTextField(filter, { filter = it }, singleLine = true,
+                placeholder = { Text("Find an extension") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).remoteStop())
+            androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false), state = list) {
+                items(shown.size, key = { shown[it].name }) { i ->
+                    val api = shown[i]
+                    val pinned = api.name in pins
+                    Row(Modifier.fillMaxWidth().then(if (api == state.api) Modifier.focusRequester(current) else Modifier)
+                        .card(RoundedCornerShape(8.dp), focusScale = 1f, onLongClick = { state.togglePin(api) }) { onClose(); state.choose(api) }
+                        .padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(22.dp)) { if (api == state.api) Icon(Icons.Filled.Check, null, tint = Palette.accent) }
+                        Text(api.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false))
+                        if (pinned) Icon(Icons.Filled.Star, "Pinned", tint = Palette.accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
+                    }
                 }
             }
-            Text("Hold an extension to pin it to the top", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp))
+            Text("Hold an extension to pin it to the top", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
         }
     }
+    // The remote starts on the extension shown now.
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(80); runCatching { current.requestFocus() } }
 }
 
 /**
@@ -261,8 +289,11 @@ fun SourcePicker(state: HomeState, modifier: Modifier = Modifier, plain: Boolean
 fun UpNextRow(cardWidth: androidx.compose.ui.unit.Dp) {
     var version by remember { mutableStateOf(0) }
     androidx.compose.runtime.DisposableEffect(Unit) { val off = Library.onChange { version++ }; onDispose { off() } }
-    val items by androidx.compose.runtime.produceState<List<io.github.sherazi5110.cloudstream.UpNext.Item>>(emptyList(), version) {
-        value = runCatching { io.github.sherazi5110.cloudstream.UpNext.items() }.getOrDefault(value)
+    // Starts from the last answer, so the row is there at once when you come back to Home and the rows below it
+    // don't shift (Home then reopened at the wrong place).
+    val profile = io.github.sherazi5110.cloudstream.Profiles.current.id
+    val items by androidx.compose.runtime.produceState(HomeRowsMemory.upNext.takeIf { it.first == profile }?.second.orEmpty(), version, profile) {
+        value = runCatching { io.github.sherazi5110.cloudstream.UpNext.items() }.getOrDefault(value).also { HomeRowsMemory.upNext = profile to it }
     }
     if (items.isEmpty()) return
     val edge = if (isWide) 40.dp else 16.dp
@@ -279,12 +310,24 @@ fun UpNextRow(cardWidth: androidx.compose.ui.unit.Dp) {
     }
 }
 
+/** Home rows found to have wide (landscape) pictures, by extension and row name. */
+internal object WideRows {
+    val wide = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+}
+
+/** Home's rows that load separately, as last shown. */
+internal object HomeRowsMemory {
+    /** With the profile it belongs to: another profile never sees it. */
+    var upNext: Pair<String, List<io.github.sherazi5110.cloudstream.UpNext.Item>> = "" to emptyList()
+    var mdb: Pair<String, List<io.github.sherazi5110.cloudstream.MdbList.Row>> = "" to emptyList()
+}
+
 /** Your MDBList lists (Settings → Metadata & integrations), a row each. */
 @Composable
 fun MdbListRows(posterWidth: androidx.compose.ui.unit.Dp) {
-    val key = io.github.sherazi5110.cloudstream.Settings.mdblistKey + io.github.sherazi5110.cloudstream.Settings.mdblistLinks
-    val rows by androidx.compose.runtime.produceState<List<io.github.sherazi5110.cloudstream.MdbList.Row>>(emptyList(), key) {
-        value = runCatching { io.github.sherazi5110.cloudstream.MdbList.rows() }.getOrDefault(emptyList())
+    val key = io.github.sherazi5110.cloudstream.Profiles.current.id + "|" + io.github.sherazi5110.cloudstream.Settings.mdblistKey + io.github.sherazi5110.cloudstream.Settings.mdblistLinks
+    val rows by androidx.compose.runtime.produceState(HomeRowsMemory.mdb.takeIf { it.first == key }?.second.orEmpty(), key) {
+        value = runCatching { io.github.sherazi5110.cloudstream.MdbList.rows() }.getOrDefault(emptyList()).also { HomeRowsMemory.mdb = key to it }
     }
     val edge = if (isWide) 40.dp else 16.dp
     Column {
@@ -293,8 +336,13 @@ fun MdbListRows(posterWidth: androidx.compose.ui.unit.Dp) {
                 SectionTitle(row.title, Modifier.padding(horizontal = edge))
                 TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp)) {
+                    val ranks = if (isRankedRow(row.title)) row.items.take(10).mapIndexed { i, it -> it.url to i + 1 }.toMap() else emptyMap()
                     uniqueItems(row.items, key = { "mdb|${row.title}|${it.url}" }) { item ->
-                        PosterCard(item, posterWidth) { if (item is io.github.sherazi5110.cloudstream.Discover.Title) Nav.search(item.name) else openTitle(item) } }
+                        val card = @Composable {
+                            PosterCard(item, posterWidth) { openTitle(item) }
+                        }
+                        ranks[item.url]?.let { RankedPoster(it, posterWidth, card) } ?: card()
+                    }
                 } }
             }
         }
@@ -363,9 +411,19 @@ fun CatalogRow(
             contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp),
         ) {
+            val ranked = isRankedRow(section.list.name) || isRankedRow(section.section.name)
+            val ranks = if (ranked) section.list.list.take(10).mapIndexed { i, it -> it.url to i + 1 }.toMap() else emptyMap()
+            // Wide pictures: the extension says so for this row, or its first picture turned out wider than tall.
+            val rowKey = section.api.name + "|" + section.list.name
+            val wide = section.list.isHorizontalImages || WideRows.wide[rowKey] == true
+            val width = if (wide) posterWidth * 1.8f else posterWidth
             uniqueItems(section.list.list, key = { it.url }) { item ->
-                PosterCard(item, posterWidth, modifier = if (item.url == firstUrl) Modifier.focusRequester(first) else Modifier,
-                    onFocus = onFocus?.let { { it(item) } }) { openTitle(item) }
+                val card = @Composable {
+                    PosterCard(item, width, modifier = if (item.url == firstUrl) Modifier.focusRequester(first) else Modifier,
+                        onFocus = onFocus?.let { { it(item) } }, wide = wide,
+                        onImageSize = if (item.url == firstUrl && !wide) { w, h -> if (w > h * 1.2f) WideRows.wide[rowKey] = true } else null) { openTitle(item) }
+                }
+                ranks[item.url]?.let { RankedPoster(it, width, card) } ?: card()
             }
             item(key = "view-all") { ViewAllTile(section.list.name, posterWidth) { viewAll() } }
         } }
@@ -383,7 +441,7 @@ fun CatalogRow(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal fun WideHome(state: HomeState) {
     val list = state.wideList
-    val featured = if (io.github.sherazi5110.cloudstream.Settings.heroSlider) state.featured else state.featured.take(1)
+    val featured = if (io.github.sherazi5110.cloudstream.Settings.heroSlider && !io.github.sherazi5110.cloudstream.Memory.saver) state.featured else state.featured.take(1)
     val pager = rememberPagerState { featured.size.coerceAtLeast(1) }
     var holding by remember { mutableStateOf(false) }
     LaunchedEffect(featured.size, holding) {
@@ -486,6 +544,7 @@ private fun HeroInfo(state: HomeState, featured: List<SearchResponse>, pager: an
         val pickers: @Composable () -> Unit = {
             Row(Modifier.statusBarsPadding().padding(start = 48.dp, top = TopNavHeight - 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SourcePicker(state)
+                HomeSearchButton()
                 EditCatalogsButton(state)
                 DiscoverButton()
             }
@@ -559,6 +618,20 @@ private fun ViewAllTile(title: String, width: androidx.compose.ui.unit.Dp, onCli
         }
         Text(title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp, start = 2.dp))
+    }
+}
+
+/** Next to the extension picker: search only the extension Home shows (Search can then switch to all). */
+@Composable
+private fun HomeSearchButton(compact: Boolean = false) {
+    Row(
+        Modifier.card(RoundedCornerShape(50)) { Nav.searchHome() }
+            .barGlass(RoundedCornerShape(50), elevation = 8)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Search, null, modifier = Modifier.size(18.dp))
+        if (!compact) Text("Search here", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
     }
 }
 

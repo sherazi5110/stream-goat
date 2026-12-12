@@ -132,6 +132,11 @@ object Settings {
         set(v) = put("dns", v.name)
 
     /** Use system DNS for a while when the DNS-over-HTTPS resolver fails. */
+    /** [Unblock]: reach extension sites a network blocks by their name, automatically. On unless turned off. */
+    var autoUnblock: Boolean
+        get() = string("auto_unblock", "true").toBoolean()
+        set(v) = put("auto_unblock", v)
+
     var dnsFallback: Boolean
         get() = string("dns_fallback", "true").toBoolean()
         set(v) = put("dns_fallback", v)
@@ -312,6 +317,10 @@ object Settings {
         get() = string("show_music", "true").toBoolean()
         set(v) = put("show_music", v.toString())
 
+    var showSports: Boolean
+        get() = string("show_sports", "true").toBoolean()
+        set(v) = put("show_sports", v.toString())
+
     var askEngine: Boolean
         get() = string("ask_engine", "false").toBoolean()
         set(v) = put("ask_engine", v.toString())
@@ -330,6 +339,11 @@ object Settings {
     var levelAudio: Boolean
         get() = string("level_audio", "false").toBoolean()
         set(v) = put("level_audio", v.toString())
+
+    /** How strongly loud and quiet sounds are evened out: 1 light, 2 medium, 3 strong. */
+    var levelStrength: Int
+        get() = string("level_strength", "2").toIntOrNull()?.coerceIn(1, 3) ?: 2
+        set(v) = put("level_strength", v.coerceIn(1, 3).toString())
 
     /**
      * Show adult (NSFW) extensions and titles, like the Android app's setting. Off by default,

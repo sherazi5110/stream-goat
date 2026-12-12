@@ -136,9 +136,11 @@ fun ExtensionsScreen() {
             uniqueItems(repos, key = { "repo|${it.url}" }) { repo ->
                 ListRow(repo.name, repo.description ?: repo.url, repo.iconUrl, onClick = { Nav.open(Screen.Repository(repo.url, repo.name)) }) {
                     IconAction(Icons.Filled.Delete, "Remove") {
-                        RepositoryManager.removeRepository(repo.url)
-                        repos = RepositoryManager.getRepositories()
-                        PluginManager.bumpVersion()
+                        Confirm.ask("Remove ${repo.name}?", "The repository is removed from your list. Extensions you installed from it stay.", "Remove") {
+                            RepositoryManager.removeRepository(repo.url)
+                            repos = RepositoryManager.getRepositories()
+                            PluginManager.bumpVersion()
+                        }
                     }
                 }
             }
@@ -172,7 +174,11 @@ fun ExtensionsScreen() {
                                 .onFailure { App.toast("Couldn't reinstall: ${it.message ?: it}") }
                         }
                     }
-                    IconAction(Icons.Filled.Delete, "Uninstall") { PluginManager.uninstall(data.internalName); PluginManager.bumpVersion() }
+                    IconAction(Icons.Filled.Delete, "Uninstall") {
+                        Confirm.ask("Uninstall ${data.name ?: data.internalName}?", "You can install it again from its repository.", "Uninstall") {
+                            PluginManager.uninstall(data.internalName); PluginManager.bumpVersion()
+                        }
+                    }
                 }
             }
         }
@@ -330,7 +336,7 @@ fun RepositoryScreen(screen: Screen.Repository) {
                     // selection stays on it. (It used to be swapped for a spinner and back, which dropped the selection
                     // to the side bar's Home icon.)
                     val busy = working[p.internalName] == true
-                    val update = have != null && p.version > have.version
+                    val update = have != null && PluginManager.outdated(have, p.version, p.url)
                     ListRow(p.name, detail, p.iconUrl?.replace("%size%", "64")) {
                         // A single call (not one per state), so it stays the same button when the state changes.
                         StateAction(
@@ -345,7 +351,7 @@ fun RepositoryScreen(screen: Screen.Repository) {
                                     working.remove(p.internalName)
                                     r.onFailure { App.toast("${p.name}: ${it.message}") }
                                 }
-                            } else { PluginManager.uninstall(p.internalName); PluginManager.bumpVersion() }
+                            } else Confirm.ask("Uninstall ${p.name}?", "You can install it again from here.", "Uninstall") { PluginManager.uninstall(p.internalName); PluginManager.bumpVersion() }
                         }
                     }
                 }
@@ -389,7 +395,9 @@ private fun StremioTab() {
                 a.manifest.logo) {
                 androidx.compose.material3.Switch(a.enabled, onCheckedChange = { io.github.sherazi5110.cloudstream.StremioAddons.setEnabled(a.url, it); version++ },
                     colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Palette.accent))
-                IconAction(Icons.Filled.Delete, "Remove") { io.github.sherazi5110.cloudstream.StremioAddons.remove(a.url); version++ }
+                IconAction(Icons.Filled.Delete, "Remove") {
+                    Confirm.ask("Remove ${a.manifest.name}?", "You can add the add-on again with its link.", "Remove") { io.github.sherazi5110.cloudstream.StremioAddons.remove(a.url); version++ }
+                }
             }
         }
     }

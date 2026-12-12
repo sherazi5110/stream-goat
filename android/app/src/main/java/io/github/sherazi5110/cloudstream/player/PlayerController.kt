@@ -325,6 +325,8 @@ class PlayerController(
     /** The source list shows only this extension's sources (its chip); null = all. */
     var onlyFrom by mutableStateOf<String?>(null)
     fun extensionOf(link: ExtractorLink): String = sourceOf[link.url]
+        // A Discover title's sources come from every extension: each extension is its own group.
+        ?: (if (api is io.github.sherazi5110.cloudstream.DiscoverApi) io.github.sherazi5110.cloudstream.DiscoverApi.origin[link.url] else null)
         // A Stremio catalog's title gets streams from every Stremio add-on: each add-on is its own group.
         ?: if (api is io.github.sherazi5110.cloudstream.StremioApi) link.source.ifBlank { api.name } else api.name
     /** The chips were used: the list shows what you picked, not the default. */
@@ -340,7 +342,7 @@ class PlayerController(
 
     /** Extensions that can be searched for this title from the source list (not this one, not WeTrakr/MDBList). */
     fun otherExtensions(): List<MainAPI> = Engine.providers().filter {
-        it.name != api.name && it !is io.github.sherazi5110.cloudstream.WeTrakrApi && it !is io.github.sherazi5110.cloudstream.MdbListApi &&
+        it.name != api.name && it !is io.github.sherazi5110.cloudstream.WeTrakrApi && it !is io.github.sherazi5110.cloudstream.MdbListApi && it !is io.github.sherazi5110.cloudstream.DiscoverApi && it !is io.github.sherazi5110.cloudstream.LocalApi &&
             !io.github.sherazi5110.cloudstream.LiveTv.isTvType(it.supportedTypes.firstOrNull()?.name ?: "")
     }
 
@@ -833,10 +835,10 @@ class PlayerController(
     }
 
     private fun loadSegments() {
-        if (segmentsRequested || isLive || length <= 0 || !SkipTimes.applies(response)) return
+        if (segmentsRequested || isLive || length <= 0) return
         if (!Settings.skipButtons && !Settings.autoSkip && !Settings.autoPlayNext) return
         segmentsRequested = true
-        scope.launch { segments = runCatching { SkipTimes.forEpisode(response, playable.episode, length) }.getOrDefault(emptyList()) }
+        scope.launch { segments = runCatching { SkipTimes.forEpisode(response, playable.season, playable.episode, length) }.getOrDefault(emptyList()) }
     }
 
     private fun updateSkip(t: Long) {
@@ -1034,6 +1036,8 @@ class PlayerController(
     private fun engineFor(link: ExtractorLink, source: String): EngineKind {
         // Protected video and separate audio play only with ExoPlayer (as in the official app).
         if (link is com.lagradost.cloudstream3.utils.DrmExtractorLink || link.audioTracks.isNotEmpty()) return EngineKind.EXO
+        // The device's own videos (content:// addresses): ExoPlayer reads them directly.
+        if (link.source == io.github.sherazi5110.cloudstream.LocalApi.SOURCE && forcedEngine == null) return EngineKind.EXO
         forcedEngine?.let { return it }
         pinnedEngine?.let { return it }
         val kind = runCatching { EngineKind.valueOf(Settings.engineFor(sourceKind(link, source).key)) }.getOrDefault(EngineKind.EXO)
@@ -1105,11 +1109,18 @@ class PlayerController(
     private val trakr by lazy { if (isLive) null else io.github.sherazi5110.cloudstream.WeTrakr.Session(response, playable.season, playable.episode) }
     private fun percent(): Double = if (length > 0) time * 100.0 / length else 0.0
 
+    private var trackersTold = false
+
     fun save(finished: Boolean = false) {
         if (finished) trakr?.stopped(100.0)
         if (isLive || !started) return
         val len = length.takeIf { it > 0 } ?: return
         val pos = if (finished) len else time
+        // AniList, MyAnimeList, Simkl: once, when it counts as watched.
+        if (!trackersTold && pos.toDouble() / len >= Library.WATCHED_AT) {
+            trackersTold = true
+            io.github.sherazi5110.cloudstream.Trackers.watched(response, playable.season, playable.episode)
+        }
         Library.record(WatchEntry(
             api.name, response.url, response.name, response.posterUrl, playable.data,
             if (playables.size > 1) playable.label else null, pos / 1000.0, len / 1000.0, System.currentTimeMillis(),

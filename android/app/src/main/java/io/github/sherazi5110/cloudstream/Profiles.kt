@@ -149,7 +149,7 @@ object Profiles {
     fun file(name: String): String = current.id.let { if (it == DEFAULT) name else "$name@$it" }
 
     /** Preference files that belong to a profile. */
-    val PROFILE_FILES = listOf("library", "home_catalogs", "profile_settings", "search_history")
+    val PROFILE_FILES = listOf("library", "home_catalogs", "profile_settings", "search_history", "trackers")
 }
 
 /** Applies the current kids profile's rules; everything passes for other profiles. */
@@ -172,7 +172,7 @@ object ContentFilter {
     fun allows(api: MainAPI): Boolean {
         if (TvType.NSFW in api.supportedTypes && !nsfwAllowed) return false
         // Settings → Extensions: languages and media types to show (empty = all). Stremio add-ons always show.
-        if (api !is StremioApi && api !is WeTrakrApi && api !is MdbListApi) {
+        if (api !is StremioApi && api !is WeTrakrApi && api !is MdbListApi && api !is DiscoverApi && api !is LocalApi) {
             val langs = Settings.extensionLanguages
             if (langs.isNotEmpty() && (api.lang as String?)?.lowercase() !in langs) return false
             val types = Settings.mediaTypes

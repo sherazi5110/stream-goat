@@ -49,19 +49,23 @@ object Network {
         val base = OkHttpClient.Builder()
             .cache(cache)
             .dispatcher(dispatcher)
-            .connectionPool(ConnectionPool(32, 90, TimeUnit.SECONDS))
+            // Each open secure connection holds native memory: fewer kept on small devices (Memory: Saver).
+            .connectionPool(if (runCatching { Memory.level == Memory.Level.SAVER }.getOrDefault(false)) ConnectionPool(8, 30, TimeUnit.SECONDS) else ConnectionPool(32, 90, TimeUnit.SECONDS))
             .cookieJar(cookies)
             .followRedirects(true)
             .followSslRedirects(true)
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(Unblock.Retry)
+            .addInterceptor(NoCrashOnTls)
             .addInterceptor(RetryOnReset)
             .addInterceptor(MovieBoxFamilyMode)
             .build()
         client = base.newBuilder().dns(SmartDns(base, Settings.dns, Settings.dnsFallback)).build()
         app.baseClient = client
         insecureApp.baseClient = client.newBuilder().ignoreAllSSLErrors().build()
+        Unblock.watchNetworkChanges(App.context)
     }
 
     /** DoH with a circuit breaker: if it fails or is slow, use system DNS for a while. */
@@ -74,18 +78,20 @@ object Network {
                 .build()
         }
         @Volatile private var degradedUntil = 0L
+        /** The network's own DNS, with the automatic way past blocks ([Unblock]). */
+        private val system: Dns = Unblock.AutoDns(Dns.SYSTEM)
 
         override fun lookup(hostname: String): List<InetAddress> {
             val addresses = when {
-                doh == null -> Dns.SYSTEM.lookup(hostname)
-                fallback && System.currentTimeMillis() < degradedUntil -> Dns.SYSTEM.lookup(hostname)
+                doh == null -> system.lookup(hostname)
+                fallback && System.currentTimeMillis() < degradedUntil -> system.lookup(hostname)
                 else -> try {
                     doh.lookup(hostname)
                 } catch (e: IOException) {
                     if (!fallback) throw e
                     Log.w("dns", "DNS-over-HTTPS failed for $hostname ($e); using system DNS for 60 s")
                     degradedUntil = System.currentTimeMillis() + 60_000
-                    Dns.SYSTEM.lookup(hostname)
+                    system.lookup(hostname)
                 }
             }
             // IPv4 first: try IPv6 only after every IPv4 address.
@@ -113,6 +119,22 @@ object Network {
             // MovieBox's servers ignore family mode for some lists, so the titles are also checked here, with the
             // rules Phisher's MovieBox extension uses on the same data (genre, title words, kids flag and rating).
             return MovieBoxAdult.filter(chain.proceed(sent))
+        }
+    }
+
+    /**
+     * Android's TLS can throw a RuntimeException instead of an IOException (out of native memory on small TVs:
+     * "BIO_new_bio_pair failed … malloc failure"). On OkHttp's own threads that closed the app; now it fails only
+     * that request, and memory is freed so the next ones can go through.
+     */
+    private object NoCrashOnTls : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response = try {
+            chain.proceed(chain.request())
+        } catch (e: RuntimeException) {
+            val io = generateSequence(e.cause) { it.cause }.firstOrNull { it is IOException } as IOException?
+            if (io == null && e.message?.contains("ssl", ignoreCase = true) != true) throw e
+            if ("malloc" in (e.message ?: "") + (io?.message ?: "")) runCatching { Memory.trim(deep = true) }
+            throw IOException(io?.message ?: e.message, e)
         }
     }
 

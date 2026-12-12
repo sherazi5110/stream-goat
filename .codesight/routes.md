@@ -1,0 +1,27 @@
+# Routes
+
+- `GET` `$base/logos.json` params() [auth, db, cache] `[inferred]`
+- `GET` `$base/channels.json` params() [auth, db, cache] `[inferred]`
+- `GET` `${e.season}|${e.episode}` params() [db] `[inferred]`
+- `GET` `bytes=$from-${from + 99_999}` params() [auth] `[inferred]` ✓
+- `GET` `$base/hls/master.m3u8` params() [auth, db] `[inferred]` ✓
+- `GET` `a` params() [cache] `[inferred]` ✓
+- `GET` `$mainUrl/metadata/$id` params() `[inferred]`
+- `GET` `$mainUrl/metadata/$data` params() `[inferred]`
+- `GET` `$mainUrl/slow?s=8` params() [auth] `[inferred]` ✓
+- `GET` `$mainUrl/hang` params() [auth] `[inferred]` ✓
+- `GET` `https://check.ddos-guard.net/check.js` params() [db] `[inferred]`
+- `GET` `https://www.google.com/recaptcha/api2/anchor?ar=1&hl=en&size=invisible&cb=cs3&k=$key&co=$domain&v=$vToken` params() [auth, cache] `[inferred]`
+- `GET` `$mainUrl/player/${id ?: return}` params() `[inferred]`
+- `GET` `auto` params() `[inferred]` ✓
+- `GET` `https://csrv.evosrv.com/captcha?m412548=` params() `[inferred]`
+- `GET` `https://cd2.evosrv.com/html/jsx/e.jsx` params() `[inferred]`
+- `GET` `$apiUrl/api/streaming/assign/$videoId` params() [auth] `[inferred]`
+- `GET` `$mainUrl/dist/js/config.js` params() [auth] `[inferred]`
+- `GET` `$mainUrl/embed-video/$id` params() `[inferred]`
+- `GET` `$mainUrl/api/file/share_out_list/?sortField=utime&sortAsc=0&pageNo=1&pageSize=50&shareToken=$token` params() [auth] `[inferred]`
+- `GET` `$mainUrl/api/assets/userload/js/videojs.js` params() `[inferred]`
+- `GET` `$host/s/$servers` params() `[inferred]`
+- `GET` `https://github.com/Blatzar/NiceHttp` params() `[inferred]`
+- `GET` `https://api.github.com/repos/blatzar/nicehttp` params() `[inferred]`
+- `GET` `https://github.com/` params() `[inferred]`

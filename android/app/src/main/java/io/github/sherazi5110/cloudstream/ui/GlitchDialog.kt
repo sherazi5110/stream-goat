@@ -51,6 +51,11 @@ fun GlitchDialog() {
     fun report(saved: String?) = GlitchReport.reportText(d, saved, log.orEmpty())
     SimpleDialog(
         "Report a glitch", ::close, confirm = "Send", onConfirm = {
+            // Reports without a description can't be acted on (and are closed on GitHub): ask for one first.
+            if (!GlitchReport.described(what)) {
+                App.toast("First say what went wrong, in a sentence: what you did, what you saw, what you expected")
+                return@SimpleDialog
+            }
             val saved = if (attach) d.shot?.let { GlitchReport.save(it) } else null
             if (attach && saved == null) App.toast("Couldn't save the screenshot")
             sendGlitch(context, GlitchReport.issueUrl(what, report(saved), saved != null), GlitchReport.issueUrl(what, report(saved), saved != null, maxReport = 900))

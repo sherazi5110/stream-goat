@@ -328,7 +328,28 @@ object PluginManager {
         return done
     }
 
-    /** Returns the plugins whose repository advertises a higher version, and installs them. */
+    /**
+     * The repository has a newer copy: a higher version, or another file with another version (a repository that
+     * replaced an extension with a rewrite numbered lower, as NetMirror's did: the old copy stopped working and
+     * was never updated, since only a higher number counted).
+     */
+    fun outdated(local: PluginData, version: Int, url: String?): Boolean =
+        version > local.version || (version != local.version && url != null && local.url != null && url != local.url)
+
+    /**
+     * [api] stopped working (its Home gave nothing while online): when its repository has another copy of its
+     * extension (see [outdated]), installs that one. True when it did.
+     */
+    suspend fun repair(api: com.lagradost.cloudstream3.MainAPI): Boolean {
+        val file = api.sourcePlugin ?: return false
+        val local = installed().firstOrNull { it.isOnline && it.repositoryUrl != null && (it.filePath == file || File(it.filePath).name == File(file).name) } ?: return false
+        val repo = RepositoryManager.getRepositories().find { it.url == local.repositoryUrl } ?: return false
+        val remote = RepositoryManager.getRepoPlugins(repo)?.find { it.plugin.internalName == local.internalName } ?: return false
+        if (!outdated(local, remote.plugin.version, remote.plugin.url)) return false
+        return install(remote).isSuccess
+    }
+
+    /** Returns the plugins whose repository advertises a newer copy (see [outdated]), and installs them. */
     suspend fun updateAll(): List<String> {
         val byRepo = installed().filter { it.isOnline && it.repositoryUrl != null }.groupBy { it.repositoryUrl!! }
         val updated = mutableListOf<String>()
@@ -337,7 +358,7 @@ object PluginManager {
             val available = RepositoryManager.getRepoPlugins(repoData) ?: continue
             for (local in plugins) {
                 val remote = available.find { it.plugin.internalName == local.internalName } ?: continue
-                if (remote.plugin.version > local.version && install(remote).isSuccess) updated += local.internalName
+                if (outdated(local, remote.plugin.version, remote.plugin.url) && install(remote).isSuccess) updated += local.internalName
             }
         }
         return updated

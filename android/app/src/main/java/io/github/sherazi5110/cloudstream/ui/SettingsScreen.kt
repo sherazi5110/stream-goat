@@ -103,6 +103,7 @@ enum class Section(val title: String, val text: String, val icon: ImageVector) {
     MUSIC("Music", "Charts for your country and languages, background play", Icons.Filled.MusicNote),
     YOUTUBE("YouTube", "Phone or TV look", Icons.Filled.SmartDisplay),
     WETRAKR("WeTrakr sync", "Mark what you watch on WeTrakr", Icons.Filled.Sync),
+    TRACKING("Tracking", "AniList, MyAnimeList, Simkl", Icons.Filled.Sync),
     HIDDEN("Hidden content", "Titles you hid, with Restore", Icons.Filled.VisibilityOff),
     METADATA("Metadata & integrations", "TMDB, IMDb ratings, AniList", Icons.Filled.Star),
     NETWORK("Network", "DNS over HTTPS, cookies", Icons.Filled.Public),
@@ -199,6 +200,7 @@ private fun SectionContent(s: Section) {
         Section.MUSIC -> MusicSettings()
         Section.YOUTUBE -> YouTubeSettings()
         Section.WETRAKR -> WeTrakrSection()
+        Section.TRACKING -> TrackingSection()
         Section.METADATA -> MetadataSection()
         Section.NETWORK -> NetworkSection()
         Section.LOGS -> AppLogsSection()
@@ -311,6 +313,11 @@ private fun AppearanceSection() {
         music = it; io.github.sherazi5110.cloudstream.Settings.showMusic = it
         if (!it && Nav.tab == Tab.MUSIC) Nav.select(Tab.HOME)
     }
+    var sports by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.showSports) }
+    SwitchRow("Sports tab", "Off hides the tab (and stops its scores from loading).", sports) {
+        sports = it; io.github.sherazi5110.cloudstream.Settings.showSports = it
+        if (!it && Nav.tab == Tab.SPORTS) Nav.select(Tab.HOME)
+    }
 
     // How much memory the app allows itself: TV sticks and 1–2 GB phones stay smooth on Saver.
     Heading("Memory use")
@@ -321,7 +328,7 @@ private fun AppearanceSection() {
         memMode = it; Settings.memoryMode = it; mem.trim(deep = true)
     }
     Hint(when (mem.level) {
-        io.github.sherazi5110.cloudstream.Memory.Level.SAVER -> "Saver: fewer pictures and titles kept in memory, a small video buffer, extensions load two at a time, no blur. For TV sticks and phones with 1–2 GB."
+        io.github.sherazi5110.cloudstream.Memory.Level.SAVER -> "Saver (light mode): fewer pictures and titles kept in memory, a small video buffer, extensions load two at a time, no blur, no film grain or focus animation, and the banner doesn't slide. For TV sticks and phones with 1–2 GB."
         io.github.sherazi5110.cloudstream.Memory.Level.BALANCED -> "Balanced: for devices with 3–4 GB."
         io.github.sherazi5110.cloudstream.Memory.Level.PERFORMANCE -> "Performance: keeps more in memory for faster scrolling and going back. For devices with 6 GB or more."
     } + " This device has ${if (mem.deviceMb > 0) "%.1f GB".format(mem.deviceMb / 1024.0) else "unknown"} RAM. Some changes apply after a restart.")
@@ -435,6 +442,14 @@ private fun PlayerSection() {
     SwitchRow("Even out loud and quiet sounds", "Quieter music and explosions, clearer voices: good on TVs and at night. Also in the player's Audio menu.", level) {
         level = it; Settings.levelAudio = it
     }
+    if (level) {
+        var strength by remember { mutableStateOf(Settings.levelStrength) }
+        Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(1 to "Light", 2 to "Medium", 3 to "Strong").forEach { (v, name) ->
+                Chip(name, strength == v) { strength = v; Settings.levelStrength = v }
+            }
+        }
+    }
     Heading("Picture")
     var rotation by remember { mutableStateOf(Settings.playerOrientation) }
     if (!isTv) {
@@ -526,7 +541,7 @@ private fun LiveTvSection() {
             }
             androidx.compose.material3.Switch(src.enabled, onCheckedChange = { LiveTv.setEnabled(src.id, it) },
                 colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Palette.accent))
-            IconAction(Icons.Filled.Delete, "Remove") { LiveTv.remove(src.id) }
+            IconAction(Icons.Filled.Delete, "Remove") { Confirm.ask("Remove ${src.name}?", "Its channels leave Live TV. You can add it again with its link.", "Remove") { LiveTv.remove(src.id) } }
         }
     }
     Heading("Add a source")
@@ -708,8 +723,10 @@ private fun MetadataSection() {
             if (index > 0) IconAction(Icons.Filled.KeyboardArrowUp, "Move up") { move(index, index - 1) }
             if (index < shownLinks.lastIndex) IconAction(Icons.Filled.KeyboardArrowDown, "Move down") { move(index, index + 1) }
             IconAction(Icons.Filled.Delete, "Remove") {
-                val next = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() && it != link }
-                Settings.mdblistLinks = next; links = next.joinToString("\n")
+                Confirm.ask("Remove this list?", "Its row leaves Home. You can add it again with its link.", "Remove") {
+                    val next = Settings.mdblistLinks.map { it.trim() }.filter { it.isNotEmpty() && it != link }
+                    Settings.mdblistLinks = next; links = next.joinToString("\n")
+                }
             }
         }
     }
@@ -767,12 +784,19 @@ private fun NetworkSection() {
     ChoiceChips(DnsProvider.entries, { it.label }, { it == dns }) { dns = it; Settings.dns = it }
     var fallback by remember { mutableStateOf(Settings.dnsFallback) }
     SwitchRow("Fall back to system DNS", "When the resolver is slow or blocked.", fallback) { fallback = it; Settings.dnsFallback = it }
+    var unblock by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.autoUnblock) }
+    val working = remember(unblock) { io.github.sherazi5110.cloudstream.Unblock.active() }
+    SwitchRow("Get past network blocks",
+        "When a network (school, office, internet provider) blocks an extension's site by its name, that site alone is " +
+            "looked up with a secure DNS, and the app goes back to normal when you change network. Not a VPN: it can't " +
+            "get past every kind of block." + (if (unblock && working.isNotEmpty()) " Working around ${working.size} site(s) now." else ""),
+        unblock) { unblock = it; io.github.sherazi5110.cloudstream.Settings.autoUnblock = it; if (!it) io.github.sherazi5110.cloudstream.Unblock.reset() }
     Hint("Applies when the app restarts. Helps when your network blocks some sites.")
     Heading("Cookies")
     var cookies by remember { mutableStateOf(Network.cookies.size) }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text("$cookies cookies stored", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-        PillButton("Clear", Icons.Filled.Delete, primary = false, compact = true) { Network.cookies.clear(); cookies = 0 }
+        PillButton("Clear", Icons.Filled.Delete, primary = false, compact = true) { Confirm.ask("Clear cookies?", "Sites and extensions you signed in to will ask you to sign in again.", "Clear") { Network.cookies.clear(); cookies = 0 } }
     }
 }
 
@@ -859,6 +883,58 @@ private fun LanguageChips(value: String, onChange: (String) -> Unit) {
     }
 }
 
+
+/** AniList, MyAnimeList and Simkl ([io.github.sherazi5110.cloudstream.Trackers]): sign in, and what you watch is marked there. */
+@Composable
+private fun TrackingSection() {
+    val T = io.github.sherazi5110.cloudstream.Trackers
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var version by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) { val off = T.onChange { version++ }; onDispose { off() } }
+    var pin by remember { mutableStateOf<io.github.sherazi5110.cloudstream.Trackers.Pin?>(null) }
+    Hint("Signed in, an episode or film you finish here (80%) is marked on your account: anime on AniList and MyAnimeList " +
+        "(episode count, Watching or Completed), films, shows and anime on Simkl. Each profile signs in on its own.")
+    io.github.sherazi5110.cloudstream.Trackers.Service.entries.forEach { s ->
+        androidx.compose.runtime.key(s, version) {
+            var id by remember { mutableStateOf(T.clientId(s)) }
+            Text(s.label + (T.user(s)?.takeIf { T.signedIn(s) }?.let { if (it.isBlank()) " · signed in" else " · signed in as $it" } ?: ""),
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
+            if (T.clientId(s).isBlank() || !T.signedIn(s)) {
+                androidx.compose.material3.OutlinedTextField(id, { id = it; T.setClientId(s, it) }, singleLine = true,
+                    label = { Text("${s.label} app ID") },
+                    supportingText = { Text(when (s) {
+                        io.github.sherazi5110.cloudstream.Trackers.Service.ANILIST -> "anilist.co/settings/developer → Create client, redirect URL ${T.ANILIST_REDIRECT}"
+                        io.github.sherazi5110.cloudstream.Trackers.Service.MAL -> "myanimelist.net/apiconfig → Create ID (type: other), redirect URL ${T.MAL_REDIRECT}"
+                        io.github.sherazi5110.cloudstream.Trackers.Service.SIMKL -> "simkl.com/settings/developer → New app (any redirect URL)"
+                    }) }, modifier = Modifier.fillMaxWidth())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
+                if (T.signedIn(s)) PillButton("Sign out", null, primary = false, compact = true) { T.signOut(s) }
+                else PillButton("Sign in", null, compact = true) {
+                    when {
+                        T.clientId(s).isBlank() -> io.github.sherazi5110.cloudstream.App.toast("Add the app ID first")
+                        s == io.github.sherazi5110.cloudstream.Trackers.Service.SIMKL -> scope.launch {
+                            runCatching { T.simklPin() }.onSuccess { p ->
+                                pin = p
+                                val ok = T.simklWait(p)
+                                pin = null
+                                io.github.sherazi5110.cloudstream.App.toast(if (ok) "Simkl: signed in" else "Simkl: the code ran out, try again")
+                            }.onFailure { io.github.sherazi5110.cloudstream.App.toast("Simkl: ${it.message}") }
+                        }
+                        isTv -> io.github.sherazi5110.cloudstream.App.toast("Sign in to ${s.label} on a phone or tablet (it needs a browser)")
+                        else -> T.signInUrl(s)?.let { url ->
+                            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                        }
+                    }
+                }
+            }
+            if (s == io.github.sherazi5110.cloudstream.Trackers.Service.SIMKL) pin?.let { p ->
+                Text("Go to ${p.url} and enter ${p.code}", style = MaterialTheme.typography.titleLarge, color = Palette.accent, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
 
 /**
  * Sync with WeTrakr: a code to enter on wetrakr.com/activate (a QR code on TVs), then what's watched here is

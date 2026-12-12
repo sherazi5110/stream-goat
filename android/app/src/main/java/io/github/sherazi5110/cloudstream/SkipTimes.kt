@@ -3,6 +3,8 @@ package io.github.sherazi5110.cloudstream
 import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.LoadResponse.Companion.getAniListId
 import com.lagradost.cloudstream3.LoadResponse.Companion.getMalId
+import com.lagradost.cloudstream3.LoadResponse.Companion.getImdbId
+import com.lagradost.cloudstream3.LoadResponse.Companion.getTMDbId
 import com.lagradost.cloudstream3.TvType
 import com.lagradost.cloudstream3.app
 import kotlinx.coroutines.Dispatchers
@@ -38,8 +40,55 @@ object SkipTimes {
         return r.tags.orEmpty().any { it.trim().equals("anime", true) || it.trim().equals("animes", true) }
     }
 
-    suspend fun forEpisode(r: LoadResponse, episode: Int?, durationMs: Long): List<Segment> = withContext(Dispatchers.IO) {
-        if (!applies(r)) return@withContext emptyList()
+    /**
+     * Skip times for what's playing: AniSkip for anime, then TheIntroDB (theintrodb.org: films and TV shows, by their
+     * TMDB or IMDb id, from the extension or found by title).
+     */
+    suspend fun forEpisode(r: LoadResponse, season: Int?, episode: Int?, durationMs: Long): List<Segment> {
+        val anime = if (applies(r)) aniSkip(r, episode, durationMs) else emptyList()
+        return anime.ifEmpty { introDb(r, season, episode, durationMs) }
+    }
+
+    private val introBase get() = System.getProperty("cs.introdb") ?: "https://api.theintrodb.org/v4"
+
+    private suspend fun introDb(r: LoadResponse, season: Int?, episode: Int?, durationMs: Long): List<Segment> = withContext(Dispatchers.IO) {
+        val movie = r is com.lagradost.cloudstream3.MovieLoadResponse || r.type == TvType.Movie || r.type == TvType.AnimeMovie
+        if (!movie && episode == null) return@withContext emptyList()
+        var tmdb = r.getTMDbId()?.toIntOrNull()
+        var imdb = r.getImdbId()?.takeIf { it.startsWith("tt") }
+        if (tmdb == null && imdb == null) {
+            val info = runCatching { Metadata.details(r) }.getOrNull()
+            tmdb = info?.tmdbId; imdb = info?.imdbId
+        }
+        val id = tmdb?.let { "tmdb_id=$it" } ?: imdb?.let { "imdb_id=$it" }
+            ?: run { android.util.Log.i("skip", "${r.name}: no TMDB or IMDb id, no skip times"); return@withContext emptyList() }
+        val key = "introdb:$id:${if (movie) "" else "${season ?: 1}:$episode"}"
+        synchronized(cache) { cache[key] }?.let { return@withContext it }
+        val url = "$introBase/media?$id" + (if (movie) "" else "&season=${season ?: 1}&episode=$episode") +
+            (if (durationMs > 0) "&duration_ms=$durationMs" else "")
+        val segments = runCatching {
+            parseIntroDb(app.get(url, headers = mapOf("Accept" to "application/json"), timeout = 10).text, durationMs)
+        }.getOrDefault(emptyList())
+        android.util.Log.i("skip", "${r.name} ($id) ${if (movie) "" else "S${season ?: 1}E$episode"}: " +
+            if (segments.isEmpty()) "no skip times on TheIntroDB yet" else segments.joinToString { "${it.kind.label} ${it.start / 1000}-${it.end / 1000}s" })
+        synchronized(cache) { cache[key] = segments }
+        segments
+    }
+
+    /** TheIntroDB's answer: {"intro":[{"start_ms":…,"end_ms":…}],"recap":[…],"credits":[…]}; a missing start is 0, a missing end the end. */
+    internal fun parseIntroDb(text: String, durationMs: Long): List<Segment> {
+        val json = JSONObject(text)
+        return listOf("intro" to Kind.INTRO, "recap" to Kind.RECAP, "credits" to Kind.CREDITS).flatMap { (name, kind) ->
+            val list = json.optJSONArray(name) ?: return@flatMap emptyList()
+            (0 until list.length()).mapNotNull { list.optJSONObject(it) }.mapNotNull { o ->
+                val start = if (o.isNull("start_ms")) 0L else o.optLong("start_ms", -1)
+                val end = if (o.isNull("end_ms")) durationMs else o.optLong("end_ms", -1)
+                if (start < 0 || end <= start) null else Segment(kind, start, end)
+            }
+        }.sortedBy { it.start }
+    }
+
+    private suspend fun aniSkip(r: LoadResponse, episode: Int?, durationMs: Long): List<Segment> = withContext(Dispatchers.IO) {
         val mal = r.getMalId()?.toIntOrNull()
             ?: r.getAniListId()?.toIntOrNull()?.let { id -> runCatching { Metadata.anilistMalId(id) }.getOrNull() }
             ?: runCatching { Metadata.anilistMedia(Metadata.cleanTitle(r.name).first)?.optInt("idMal")?.takeIf { it > 0 } }.getOrNull()

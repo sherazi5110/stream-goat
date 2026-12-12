@@ -48,7 +48,7 @@ jobs:
           else
             echo "::warning::VideoLAN published no .sha256 for this file; downloaded sha256 is $actual"
           fi
-          unzip -q vlc.zip -d vlc-unpacked
+          python -m zipfile -e vlc.zip vlc-unpacked   # the runner no longer has unzip
           src="vlc-unpacked/vlc-$VLC_VERSION"
           mkdir -p vlc
           cp "$src/libvlc.dll" "$src/libvlccore.dll" vlc/
