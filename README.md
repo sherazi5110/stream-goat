@@ -39,7 +39,7 @@ library and downloads carry over.)*
 > and shows**, **Discover** title pages that look for sources in all your extensions, **Ask** (type or say what you
 > feel like watching), **Local files** as your own library, **downloads with sound and resume**, **play while
 > downloading**, searching **one extension**, an automatic way **past network blocks**, and many speed and crash
-> fixes. [All changes](docs/releases/13.0.0.md) · [12.0.0 changes](docs/releases/12.0.0.md)
+> fixes. [All changes](docs/releases/13.0.0.md) · [13.0.1 fix](docs/releases/13.0.1.md) · [12.0.0 changes](docs/releases/12.0.0.md)
 
 - **One app on every screen:** Android phones, tablets and TV, Windows, Mac (Apple Silicon and Intel), Linux and the
   web, with the same look: a floating top bar on TVs, tablets and computers, chips and a floating bar on phones.
