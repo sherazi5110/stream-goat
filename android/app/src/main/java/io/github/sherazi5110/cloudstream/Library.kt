@@ -50,41 +50,34 @@ object Library {
     }
 
     /**
-     * Parsed values, per profile file and key. Reading parsed the whole saved JSON on every call: a long show's
-     * page asked once per episode and spent seconds on the main thread (6.4 s for 1,000 episodes and 3,000 saved
-     * progress entries on a fast computer; a TV is slower). Now each value is parsed once and forgotten whenever its
-     * key changes, however it changes (this object, a backup being restored, a sync).
+     * The last parsed value per profile file and key, with the saved text it came from. Reading parsed the whole
+     * saved JSON on every call: a long show's page asked once per episode and spent seconds on the main thread
+     * (6.4 s for 1,000 episodes and 3,000 saved progress entries on a fast computer; a TV is slower). The parse is
+     * reused only while the saved text is the same one (usually the very same String object), so a change made in
+     * any way (here, a restored backup, a sync, another thread) is seen at once and a late parse can't win.
      */
-    @PublishedApi internal val parsed = java.util.concurrent.ConcurrentHashMap<String, Any>()
-    private val watching = java.util.concurrent.ConcurrentHashMap<String, android.content.SharedPreferences.OnSharedPreferenceChangeListener>()
+    @PublishedApi internal val parsed = java.util.concurrent.ConcurrentHashMap<String, Pair<String, Any>>()
 
     @PublishedApi internal fun file(): Pair<String, android.content.SharedPreferences> {
         val name = Profiles.file("library")
-        val p = App.context.getSharedPreferences(name, 0)
-        watching.computeIfAbsent(name) {
-            android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-                if (key == null) parsed.keys.removeIf { it.startsWith("$name|") } else parsed.remove("$name|$key")
-            }.also { p.registerOnSharedPreferenceChangeListener(it) }   // kept in [watching]: the prefs hold it weakly
-        }
-        return name to p
+        return name to App.context.getSharedPreferences(name, 0)
     }
-
-    private fun forgetParsed() { val name = file().first; parsed.keys.removeIf { it.startsWith("$name|") } }
 
     private inline fun <reified T> read(key: String, default: T): T {
         val (name, p) = file()
-        @Suppress("UNCHECKED_CAST")
-        (parsed["$name|$key"] as? T)?.let { return it }
-        val value = p.getString(key, null)?.let { runCatching { mapper.readValue<T>(it) }.getOrNull() } ?: default
-        if (value != null) parsed["$name|$key"] = value
+        val raw = p.getString(key, null) ?: return default
+        val slot = "$name|$key"
+        parsed[slot]?.let { (text, value) ->
+            @Suppress("UNCHECKED_CAST")
+            if (text === raw || text == raw) (value as? T)?.let { return it }
+        }
+        val value = runCatching { mapper.readValue<T>(raw) }.getOrNull() ?: return default
+        parsed[slot] = raw to (value as Any)
         return value
     }
 
     private fun write(key: String, value: Any) {
-        val (name, p) = file()
-        parsed.remove("$name|$key")
-        p.edit().putString(key, mapper.writeValueAsString(value)).apply()
-        parsed.remove("$name|$key")
+        file().second.edit().putString(key, mapper.writeValueAsString(value)).apply()
         listeners.forEach { it() }
     }
 
@@ -135,7 +128,6 @@ object Library {
             .putString("progress", mapper.writeValueAsString(progress))
             .putString("history", mapper.writeValueAsString((listOf(entry) + history().filterNot { it.apiName == apiName && it.url == url }).take(500)))
             .apply()
-        forgetParsed()
         listeners.forEach { it() }
     }
 
@@ -148,7 +140,6 @@ object Library {
             .putString("progress", mapper.writeValueAsString(progress))
             .putString("history", mapper.writeValueAsString(history().filterNot { it.apiName == apiName && it.url == url }))
             .apply()
-        forgetParsed()
         listeners.forEach { it() }
     }
 

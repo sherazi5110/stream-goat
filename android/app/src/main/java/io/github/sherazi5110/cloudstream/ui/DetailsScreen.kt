@@ -140,7 +140,9 @@ private fun Details(api: MainAPI, r: LoadResponse) {
     val isSeries = r is TvSeriesLoadResponse || r is AnimeLoadResponse
     val dubs = remember(playables) { playables.map { it.dub }.distinct() }
     // Kept when you come back from the player (it went back to the first, and the episode list moved).
-    var dub by androidx.compose.runtime.saveable.rememberSaveable(r.url) { mutableStateOf(dubs.firstOrNull()) }
+    var savedDub by androidx.compose.runtime.saveable.rememberSaveable(r.url) { mutableStateOf(dubs.firstOrNull()) }
+    // A saved choice this answer doesn't offer (the page loaded differently) falls back to the first.
+    val dub = savedDub.takeIf { it in dubs } ?: dubs.firstOrNull()
     val seasons = remember(playables, dub) { playables.filter { it.dub == dub }.groupBy { it.season } }
     val target = remember(libraryVersion, r) { Playback.resumeTarget(api, r) }
     // Start finding the sources of what Play would start (after a moment on the page), so pressing it starts sooner.
@@ -331,7 +333,7 @@ private fun Details(api: MainAPI, r: LoadResponse) {
                                 if (picking) DownloadEpisodesDialog(api, r, playables.filter { it.dub == dub }) { picking = false }
                             }
                         }
-                        if (dubs.size > 1) Chips(dubs.map { (it ?: "Default") to null }, dubs.indexOf(dub), edge) { dub = dubs[it] }
+                        if (dubs.size > 1) Chips(dubs.map { (it ?: "Default") to null }, dubs.indexOf(dub), edge) { savedDub = dubs[it] }
                         val keys = seasons.keys.toList()
                         if (keys.size > 1 || keys.firstOrNull() != null) Chips(
                             keys.map { k -> (k?.let { "Season $it" } ?: "Episodes") to seasons[k]!!.size }, keys.indexOf(season), edge,

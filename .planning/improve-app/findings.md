@@ -44,3 +44,10 @@ Format: file:line — kind (crash, freeze, jank, battery, size, security, looks)
 - FIXED LocalLibrary.kt:72 — crash (HIGH). Regex `[^]]` is fine on the JVM but Android's ICU regex rejects it, so
   Local files would crash on a phone when cleaning a file name. Escaped. Caught by RegexIcuSafetyTest.
 - FIXED ScreenshotsTest phoneSearch* — tests had no activity result registry (voice button). Test-only fix.
+## Review (kotlin-reviewer) — all fixed
+- Library cache could keep a stale parse (a slow read finishing after a write). Now reused only while the saved text
+  is the same one (as on desktop); the change listener is gone.
+- Home's remembered Up next / MDBList rows weren't tied to the profile: the first frame after a switch could show the
+  other profile's rows. Now keyed by profile.
+- A saved Sub/Dub the page no longer offers falls back to the first.
+- Search / Retry on the same words now searches again (SearchMemory.fresh).

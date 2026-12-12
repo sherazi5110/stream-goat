@@ -126,7 +126,7 @@ fun SearchScreen() {
     val query = Nav.searchSubmitted
     // Kept while a title opened from here is on screen: back comes to the same results at the same place
     // (before, they were searched again and the list started at the top).
-    val run = remember(query, Nav.searchScope) { SearchMemory.of(query, Nav.searchScope) }
+    val run = remember(query, Nav.searchScope, SearchMemory.fresh) { SearchMemory.of(query, Nav.searchScope) }
     val results = run.results
     var searching by run.searching
     val focus = remember { FocusRequester() }
@@ -408,7 +408,9 @@ internal object SearchMemory {
     }
 
     /** A new search (Search pressed, a suggestion or a voice search) asks the extensions again. */
-    fun forget() { current = null }
+    fun forget() { current = null; fresh++ }
+    /** Changes on every new search, so pressing Search (or Retry) on the same words searches again. */
+    var fresh by mutableStateOf(0)
 }
 
 internal object CatalogMemory {
