@@ -40,7 +40,6 @@ data class Progress(val position: Double, val duration: Double)
 
 /** History, per-episode progress and bookmarks, persisted as JSON in the app data dir. */
 object Library {
-    private val prefs get() = App.context.getSharedPreferences(Profiles.file("library"), 0)
 
     private val listeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
 
@@ -50,11 +49,42 @@ object Library {
         return { listeners -= listener }
     }
 
-    private inline fun <reified T> read(key: String, default: T): T =
-        prefs.getString(key, null)?.let { runCatching { mapper.readValue<T>(it) }.getOrNull() } ?: default
+    /**
+     * Parsed values, per profile file and key. Reading parsed the whole saved JSON on every call: a long show's
+     * page asked once per episode and spent seconds on the main thread (6.4 s for 1,000 episodes and 3,000 saved
+     * progress entries on a fast computer; a TV is slower). Now each value is parsed once and forgotten whenever its
+     * key changes, however it changes (this object, a backup being restored, a sync).
+     */
+    @PublishedApi internal val parsed = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private val watching = java.util.concurrent.ConcurrentHashMap<String, android.content.SharedPreferences.OnSharedPreferenceChangeListener>()
+
+    @PublishedApi internal fun file(): Pair<String, android.content.SharedPreferences> {
+        val name = Profiles.file("library")
+        val p = App.context.getSharedPreferences(name, 0)
+        watching.computeIfAbsent(name) {
+            android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+                if (key == null) parsed.keys.removeIf { it.startsWith("$name|") } else parsed.remove("$name|$key")
+            }.also { p.registerOnSharedPreferenceChangeListener(it) }   // kept in [watching]: the prefs hold it weakly
+        }
+        return name to p
+    }
+
+    private fun forgetParsed() { val name = file().first; parsed.keys.removeIf { it.startsWith("$name|") } }
+
+    private inline fun <reified T> read(key: String, default: T): T {
+        val (name, p) = file()
+        @Suppress("UNCHECKED_CAST")
+        (parsed["$name|$key"] as? T)?.let { return it }
+        val value = p.getString(key, null)?.let { runCatching { mapper.readValue<T>(it) }.getOrNull() } ?: default
+        if (value != null) parsed["$name|$key"] = value
+        return value
+    }
 
     private fun write(key: String, value: Any) {
-        prefs.edit().putString(key, mapper.writeValueAsString(value)).apply()
+        val (name, p) = file()
+        parsed.remove("$name|$key")
+        p.edit().putString(key, mapper.writeValueAsString(value)).apply()
+        parsed.remove("$name|$key")
         listeners.forEach { it() }
     }
 
@@ -101,10 +131,11 @@ object Library {
         val (lastData, lastLabel) = episodes.last()
         val d = progress["$apiName|$lastData"]!!.duration
         val entry = WatchEntry(apiName, url, name, posterUrl, lastData, lastLabel, d, d, System.currentTimeMillis())
-        prefs.edit()
+        file().second.edit()
             .putString("progress", mapper.writeValueAsString(progress))
             .putString("history", mapper.writeValueAsString((listOf(entry) + history().filterNot { it.apiName == apiName && it.url == url }).take(500)))
             .apply()
+        forgetParsed()
         listeners.forEach { it() }
     }
 
@@ -113,10 +144,11 @@ object Library {
     fun markUnwatched(apiName: String, url: String, episodes: List<String>) {
         val progress = read<Map<String, Progress>>("progress", emptyMap()).toMutableMap()
         episodes.forEach { progress.remove("$apiName|$it") }
-        prefs.edit()
+        file().second.edit()
             .putString("progress", mapper.writeValueAsString(progress))
             .putString("history", mapper.writeValueAsString(history().filterNot { it.apiName == apiName && it.url == url }))
             .apply()
+        forgetParsed()
         listeners.forEach { it() }
     }
 
