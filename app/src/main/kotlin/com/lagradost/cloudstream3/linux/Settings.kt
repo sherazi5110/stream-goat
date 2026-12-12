@@ -84,6 +84,11 @@ object Settings {
         get() = runCatching { DnsProvider.valueOf(string("dns", "SYSTEM")) }.getOrDefault(DnsProvider.SYSTEM)
         set(v) = put("dns", v.name)
 
+    /** [Unblock]: reach extension sites a network blocks by their name, automatically. On unless turned off. */
+    var autoUnblock: Boolean
+        get() = string("auto_unblock", "true").toBoolean()
+        set(v) = put("auto_unblock", v)
+
     /** Use system DNS for a while when the DNS-over-HTTPS resolver fails. */
     var dnsFallback: Boolean
         get() = string("dns_fallback", "true").toBoolean()

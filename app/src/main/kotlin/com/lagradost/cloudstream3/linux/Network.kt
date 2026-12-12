@@ -88,6 +88,7 @@ object Network {
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(30, TimeUnit.SECONDS)
+            .addInterceptor(Unblock.Retry)
             .addInterceptor(RetryOnReset)
             .apply {
                 // CS_HTTP_LOG=1: every request and its answer on stderr (for finding why an extension fails).
@@ -117,17 +118,20 @@ object Network {
         }
         @Volatile private var degradedUntil = 0L
 
+        /** The computer's own DNS, with the automatic way past blocks ([Unblock]). */
+        private val system: Dns = Unblock.AutoDns(Dns.SYSTEM)
+
         override fun lookup(hostname: String): List<InetAddress> {
             val addresses = when {
-                doh == null -> Dns.SYSTEM.lookup(hostname)
-                fallback && System.currentTimeMillis() < degradedUntil -> Dns.SYSTEM.lookup(hostname)
+                doh == null -> system.lookup(hostname)
+                fallback && System.currentTimeMillis() < degradedUntil -> system.lookup(hostname)
                 else -> try {
                     doh.lookup(hostname)
                 } catch (e: IOException) {
                     if (!fallback) throw e
                     System.err.println("W/dns: DNS-over-HTTPS failed for $hostname ($e); using system DNS for 60 s")
                     degradedUntil = System.currentTimeMillis() + 60_000
-                    Dns.SYSTEM.lookup(hostname)
+                    system.lookup(hostname)
                 }
             }
             // IPv4 first: try IPv6 only after every IPv4 address.

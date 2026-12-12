@@ -782,6 +782,13 @@ private fun NetworkSection() {
     ChoiceChips(DnsProvider.entries, { it.label }, { it == dns }) { dns = it; Settings.dns = it }
     var fallback by remember { mutableStateOf(Settings.dnsFallback) }
     SwitchRow("Fall back to system DNS", "When the resolver is slow or blocked.", fallback) { fallback = it; Settings.dnsFallback = it }
+    var unblock by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.autoUnblock) }
+    val working = remember(unblock) { io.github.sherazi5110.cloudstream.Unblock.active() }
+    SwitchRow("Get past network blocks",
+        "When a network (school, office, internet provider) blocks an extension's site by its name, that site alone is " +
+            "looked up with a secure DNS, and the app goes back to normal when you change network. Not a VPN: it can't " +
+            "get past every kind of block." + (if (unblock && working.isNotEmpty()) " Working around ${working.size} site(s) now." else ""),
+        unblock) { unblock = it; io.github.sherazi5110.cloudstream.Settings.autoUnblock = it; if (!it) io.github.sherazi5110.cloudstream.Unblock.reset() }
     Hint("Applies when the app restarts. Helps when your network blocks some sites.")
     Heading("Cookies")
     var cookies by remember { mutableStateOf(Network.cookies.size) }
