@@ -122,10 +122,13 @@ fun CatalogScreen(screen: Screen.Catalog) {
 /** Search across every extension; each extension's results appear as soon as it answers. */
 @Composable
 fun SearchScreen() {
-    val results = remember { mutableStateListOf<Pair<MainAPI, List<SearchResponse>>>() }
-    var searching by remember { mutableStateOf(0) }
     val typed = Nav.searchQuery
     val query = Nav.searchSubmitted
+    // Kept while a title opened from here is on screen: back comes to the same results at the same place
+    // (before, they were searched again and the list started at the top).
+    val run = remember(query, Nav.searchScope) { SearchMemory.of(query, Nav.searchScope) }
+    val results = run.results
+    var searching by run.searching
     val focus = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     // Suggestions while typing, like the official app (TMDB with the user's key, else Cinemeta).
@@ -136,22 +139,24 @@ fun SearchScreen() {
         delay(220)
         suggestions = io.github.sherazi5110.cloudstream.Metadata.suggestions(typed)
     }
-    val submit: (String) -> Unit = { q -> Nav.searchQuery = q; Nav.searchSubmitted = q.trim(); suggestions = emptyList(); focusManager.clearFocus() }
+    val submit: (String) -> Unit = { q -> SearchMemory.forget(); Nav.searchQuery = q; Nav.searchSubmitted = q.trim(); suggestions = emptyList(); focusManager.clearFocus() }
 
     // Home's Search button searches only the extension Home shows; the Search tab searches all of them.
     val scope = Nav.searchScope
     val scopedApi = remember(scope) { scope?.let { name -> Engine.providers().firstOrNull { it.name == name } } }
-    LaunchedEffect(query, scopedApi) {
-        results.clear()
-        if (query.isBlank()) return@LaunchedEffect
-        io.github.sherazi5110.cloudstream.SearchHistory.add(query)
-        val apis = scopedApi?.let { listOf(it) } ?: Engine.providers()
+    LaunchedEffect(run, scopedApi) {
+        if (query.isBlank() || run.finished) return@LaunchedEffect
+        if (run.answered.isEmpty()) io.github.sherazi5110.cloudstream.SearchHistory.add(query)
+        // Left before every extension answered: ask only the ones that hadn't.
+        val apis = (scopedApi?.let { listOf(it) } ?: Engine.providers()).filter { it.name !in run.answered }
         searching = apis.size
         Engine.search(query.trim(), apis).collect { batch ->
             searching--
-            if (batch.results.isNotEmpty()) results.add(batch.api to batch.results)
+            run.answered += batch.api.name
+            if (batch.results.isNotEmpty() && results.none { it.first.name == batch.api.name }) results.add(batch.api to batch.results)
         }
         searching = 0
+        run.finished = true
     }
     LaunchedEffect(Unit) { if (!isTv && query.isBlank()) runCatching { focus.requestFocus() } }
 
@@ -204,15 +209,15 @@ fun SearchScreen() {
             results.isEmpty() && !App.online() -> OfflineState(Modifier.fillMaxWidth()) { submit(query) }
             results.isEmpty() -> EmptyState("Nothing found", (scopedApi?.let { "${it.name} had" } ?: "No extension had") + " results for \"$query\".", Modifier.fillMaxWidth())
             // One extension: its results as a grid.
-            scopedApi != null -> LazyVerticalGrid(GridCells.Adaptive(if (isWide) 140.dp else 112.dp),
+            scopedApi != null -> LazyVerticalGrid(GridCells.Adaptive(if (isWide) 140.dp else 112.dp), state = run.grid,
                 contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + LocalBottomInset.current), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 uniqueItems(results.flatMap { it.second }, key = { it.url }) { item -> PosterCard(item, 200.dp, Modifier.fillMaxWidth()) { openTitle(item) } }
             }
-            else -> androidx.compose.foundation.lazy.LazyColumn(contentPadding = PaddingValues(bottom = 24.dp + LocalBottomInset.current)) {
+            else -> androidx.compose.foundation.lazy.LazyColumn(state = run.list, contentPadding = PaddingValues(bottom = 24.dp + LocalBottomInset.current)) {
                 uniqueItems(results, key = { it.first.name }) { (api, list) ->
                     Column(Modifier.padding(top = 8.dp)) {
                         SectionTitle("${api.name} · ${list.size}", Modifier.padding(horizontal = 16.dp))
-                        LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        LazyRow(state = run.row(api.name), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             uniqueItems(list, key = { it.url }) { item -> PosterCard(item, if (isWide) 140.dp else 112.dp) { openTitle(item) } }
                         }
                     }
@@ -381,6 +386,31 @@ internal fun RecentSearches(
 }
 
 /** "View all" pages you opened lately: their titles, pages loaded and scroll position (the last 6). */
+/** The last search's results and scroll positions, kept while you look at a title from it. */
+internal object SearchMemory {
+    class Run(val key: String) {
+        val results = mutableStateListOf<Pair<MainAPI, List<SearchResponse>>>()
+        val searching = mutableStateOf(0)
+        /** Extensions that have answered (with or without results). */
+        val answered = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+        @Volatile var finished = false
+        val list = androidx.compose.foundation.lazy.LazyListState()
+        val grid = androidx.compose.foundation.lazy.grid.LazyGridState()
+        private val rows = HashMap<String, androidx.compose.foundation.lazy.LazyListState>()
+        /** Each extension's row keeps how far it was scrolled sideways. */
+        fun row(name: String) = rows.getOrPut(name) { androidx.compose.foundation.lazy.LazyListState() }
+    }
+    private var current: Run? = null
+
+    fun of(query: String, scope: String?): Run {
+        val key = "${scope.orEmpty()}|${query.trim()}"
+        return current?.takeIf { it.key == key } ?: Run(key).also { current = it }
+    }
+
+    /** A new search (Search pressed, a suggestion or a voice search) asks the extensions again. */
+    fun forget() { current = null }
+}
+
 internal object CatalogMemory {
     class Page {
         val items = mutableStateListOf<SearchResponse>()

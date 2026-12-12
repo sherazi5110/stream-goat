@@ -287,8 +287,10 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
 fun UpNextRow(cardWidth: androidx.compose.ui.unit.Dp) {
     var version by remember { mutableStateOf(0) }
     androidx.compose.runtime.DisposableEffect(Unit) { val off = Library.onChange { version++ }; onDispose { off() } }
-    val items by androidx.compose.runtime.produceState<List<io.github.sherazi5110.cloudstream.UpNext.Item>>(emptyList(), version) {
-        value = runCatching { io.github.sherazi5110.cloudstream.UpNext.items() }.getOrDefault(value)
+    // Starts from the last answer, so the row is there at once when you come back to Home and the rows below it
+    // don't shift (Home then reopened at the wrong place).
+    val items by androidx.compose.runtime.produceState(HomeRowsMemory.upNext, version) {
+        value = runCatching { io.github.sherazi5110.cloudstream.UpNext.items() }.getOrDefault(value).also { HomeRowsMemory.upNext = it }
     }
     if (items.isEmpty()) return
     val edge = if (isWide) 40.dp else 16.dp
@@ -305,12 +307,18 @@ fun UpNextRow(cardWidth: androidx.compose.ui.unit.Dp) {
     }
 }
 
+/** Home's rows that load separately, as last shown. */
+internal object HomeRowsMemory {
+    var upNext: List<io.github.sherazi5110.cloudstream.UpNext.Item> = emptyList()
+    var mdb: Pair<String, List<io.github.sherazi5110.cloudstream.MdbList.Row>> = "" to emptyList()
+}
+
 /** Your MDBList lists (Settings → Metadata & integrations), a row each. */
 @Composable
 fun MdbListRows(posterWidth: androidx.compose.ui.unit.Dp) {
     val key = io.github.sherazi5110.cloudstream.Settings.mdblistKey + io.github.sherazi5110.cloudstream.Settings.mdblistLinks
-    val rows by androidx.compose.runtime.produceState<List<io.github.sherazi5110.cloudstream.MdbList.Row>>(emptyList(), key) {
-        value = runCatching { io.github.sherazi5110.cloudstream.MdbList.rows() }.getOrDefault(emptyList())
+    val rows by androidx.compose.runtime.produceState(HomeRowsMemory.mdb.takeIf { it.first == key }?.second.orEmpty(), key) {
+        value = runCatching { io.github.sherazi5110.cloudstream.MdbList.rows() }.getOrDefault(emptyList()).also { HomeRowsMemory.mdb = key to it }
     }
     val edge = if (isWide) 40.dp else 16.dp
     Column {
