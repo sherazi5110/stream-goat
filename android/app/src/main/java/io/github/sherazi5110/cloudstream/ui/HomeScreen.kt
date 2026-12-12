@@ -154,6 +154,8 @@ internal fun PhoneHome(state: HomeState) {
                 Text("From", style = MaterialTheme.typography.bodyMedium)
                 SourcePicker(state, plain = true)
                 Spacer(Modifier.weight(1f))
+                HomeSearchButton(compact = true)
+                Spacer(Modifier.width(8.dp))
                 DiscoverButton()
                 Spacer(Modifier.width(8.dp))
                 EditCatalogsButton(state)
@@ -532,6 +534,7 @@ private fun HeroInfo(state: HomeState, featured: List<SearchResponse>, pager: an
         val pickers: @Composable () -> Unit = {
             Row(Modifier.statusBarsPadding().padding(start = 48.dp, top = TopNavHeight - 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SourcePicker(state)
+                HomeSearchButton()
                 EditCatalogsButton(state)
                 DiscoverButton()
             }
@@ -605,6 +608,20 @@ private fun ViewAllTile(title: String, width: androidx.compose.ui.unit.Dp, onCli
         }
         Text(title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(top = 6.dp, start = 2.dp))
+    }
+}
+
+/** Next to the extension picker: search only the extension Home shows (Search can then switch to all). */
+@Composable
+private fun HomeSearchButton(compact: Boolean = false) {
+    Row(
+        Modifier.card(RoundedCornerShape(50)) { Nav.searchHome() }
+            .barGlass(RoundedCornerShape(50), elevation = 8)
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Filled.Search, null, modifier = Modifier.size(18.dp))
+        if (!compact) Text("Search here", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
     }
 }
 
