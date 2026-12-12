@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -641,6 +642,10 @@ private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (
                 CastButton()
                 // One tap: Fit → Fill → Stretch (Original, 16:9 and 4:3 are in Settings → Player).
                 BarButton(Icons.Filled.AspectRatio, c.zoom.label) { c.cycleZoom(); poke() }
+                // Skip times found (AniSkip, TheIntroDB): skip the intro from anywhere before its end, not only while it plays.
+                c.segments.firstOrNull { it.kind == io.github.sherazi5110.cloudstream.SkipTimes.Kind.INTRO && c.time < it.end }?.let { seg ->
+                    BarButton(Icons.Filled.FastForward, "Skip intro") { c.seekTo(seg.end); poke() }
+                }
                 c.next?.let { next -> BarButton(Icons.Filled.SkipNext, "Next episode") { Nav.replace(Screen.Player(c.api, c.response, next)) } }
             }
             }
