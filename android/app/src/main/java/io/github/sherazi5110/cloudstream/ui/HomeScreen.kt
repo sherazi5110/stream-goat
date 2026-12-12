@@ -310,6 +310,11 @@ fun UpNextRow(cardWidth: androidx.compose.ui.unit.Dp) {
     }
 }
 
+/** Home rows found to have wide (landscape) pictures, by extension and row name. */
+internal object WideRows {
+    val wide = androidx.compose.runtime.mutableStateMapOf<String, Boolean>()
+}
+
 /** Home's rows that load separately, as last shown. */
 internal object HomeRowsMemory {
     /** With the profile it belongs to: another profile never sees it. */
@@ -408,12 +413,17 @@ fun CatalogRow(
         ) {
             val ranked = isRankedRow(section.list.name) || isRankedRow(section.section.name)
             val ranks = if (ranked) section.list.list.take(10).mapIndexed { i, it -> it.url to i + 1 }.toMap() else emptyMap()
+            // Wide pictures: the extension says so for this row, or its first picture turned out wider than tall.
+            val rowKey = section.api.name + "|" + section.list.name
+            val wide = section.list.isHorizontalImages || WideRows.wide[rowKey] == true
+            val width = if (wide) posterWidth * 1.8f else posterWidth
             uniqueItems(section.list.list, key = { it.url }) { item ->
                 val card = @Composable {
-                    PosterCard(item, posterWidth, modifier = if (item.url == firstUrl) Modifier.focusRequester(first) else Modifier,
-                        onFocus = onFocus?.let { { it(item) } }) { openTitle(item) }
+                    PosterCard(item, width, modifier = if (item.url == firstUrl) Modifier.focusRequester(first) else Modifier,
+                        onFocus = onFocus?.let { { it(item) } }, wide = wide,
+                        onImageSize = if (item.url == firstUrl && !wide) { w, h -> if (w > h * 1.2f) WideRows.wide[rowKey] = true } else null) { openTitle(item) }
                 }
-                ranks[item.url]?.let { RankedPoster(it, posterWidth, card) } ?: card()
+                ranks[item.url]?.let { RankedPoster(it, width, card) } ?: card()
             }
             item(key = "view-all") { ViewAllTile(section.list.name, posterWidth) { viewAll() } }
         } }

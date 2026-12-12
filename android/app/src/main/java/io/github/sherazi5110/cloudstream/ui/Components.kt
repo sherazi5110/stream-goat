@@ -388,6 +388,10 @@ fun PosterCard(
     modifier: Modifier = Modifier,
     onFocus: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
+    /** A landscape picture (16:9) instead of a poster: rows whose extension uses wide images. */
+    wide: Boolean = false,
+    /** The picture's size once loaded (for noticing wide images). */
+    onImageSize: ((Int, Int) -> Unit)? = null,
     onClick: () -> Unit,
 ) {
     // Hidden titles (long-press → Hide) don't show anywhere a poster is listed.
@@ -398,7 +402,7 @@ fun PosterCard(
     if (about) AboutTitle(item) { about = false }
     Column(modifier.width(width)) {
         Box(
-            Modifier.fillMaxWidth().aspectRatio(2f / 3f).onFocusChanged { selected = it.hasFocus }
+            Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).onFocusChanged { selected = it.hasFocus }
                 .card(RoundedCornerShape(14.dp), focusScale = 1.08f, onFocus = onFocus, onLongClick = onLongClick ?: { menu = true }, selectFirst = true, onClick = onClick)
         ) {
             androidx.compose.material3.DropdownMenu(menu, { menu = false }, Modifier.freshOkOnly()) {
@@ -409,7 +413,8 @@ fun PosterCard(
                     io.github.sherazi5110.cloudstream.App.toast("Hidden. Restore it in Settings → Profiles → Hidden titles")
                 })
             }
-            NetImage(item.posterUrl, Modifier.fillMaxSize(), item.posterHeaders)
+            NetImage(item.posterUrl, Modifier.fillMaxSize(), item.posterHeaders,
+                onImage = onImageSize?.let { cb -> { img: coil3.Image -> cb(img.width, img.height) } })
             item.scoreText()?.let { ScoreBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             WatchedStamp(item)
             PosterRating(item, Modifier.align(Alignment.BottomStart).padding(6.dp))
