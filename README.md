@@ -5,8 +5,8 @@
 <p align="center"><b>Movies, series, anime and Live TV on Android phones, tablets and TV, Windows, Mac, Linux and the web.</b><br>
 Created by <b>Syed Ali Hamza</b></p>
 
-<p align="center"><a href="https://github.com/sherazi5110/Goat-HomeApp"><img src="https://img.shields.io/badge/%F0%9F%93%BA%20Goat%20Home%20App-Try%20now-b5f23d?style=for-the-badge" alt="Goat Home App: try now"></a><br>
-<sub>An ad-free home screen for Android TV and projectors, with CloudStream extensions and Live TV built in.</sub></p>
+<p align="center"><a href="https://github.com/sherazi5110/FlexNet"><img src="https://img.shields.io/badge/%F0%9F%93%B1%20FlexNet-Try%20it-b5f23d?style=for-the-badge" alt="FlexNet: try it"></a><br>
+<sub>Also from me: <b>FlexNet</b>, a simple streaming app for Android phones and tablets, powered by CloudStream extensions.</sub></p>
 
 ![Stream Goat: Home](docs/screenshots/home.jpg)
 
