@@ -260,6 +260,12 @@ private fun ProfilesSection() {
 private fun AppearanceSection() {
     var intro by remember { mutableStateOf(Settings.startupAnimation) }
     SwitchRow("Startup animation", "The short Stream Goat intro when the app opens (tap to skip).", intro) { intro = it; Settings.startupAnimation = it }
+    Heading("Poster size")
+    var posterSize by remember { mutableStateOf(Settings.posterSize) }
+    ChoiceChips(listOf("small", "medium", "large"), { it.replaceFirstChar { c -> c.uppercase() } }, { it == posterSize }) {
+        posterSize = it; Settings.posterSize = it; ScaleState.version++
+    }
+    Hint("Posters and cards on Home, Search, Discover and the other grids. Small fits more on the screen.")
     Heading("Language")
     ChoiceChips(io.github.sherazi5110.cloudstream.I18n.languages.keys.toList(), { io.github.sherazi5110.cloudstream.I18n.languages.getValue(it) },
         { it == Settings.appLanguage }) { io.github.sherazi5110.cloudstream.I18n.change(it) }

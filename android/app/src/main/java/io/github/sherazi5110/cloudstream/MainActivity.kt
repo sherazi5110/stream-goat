@@ -44,7 +44,7 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         setContent {
             io.github.sherazi5110.cloudstream.ui.TvScale {
                 CloudStreamTheme {
-                    AppRoot()
+                    io.github.sherazi5110.cloudstream.ui.TvKeyboard.Provide { AppRoot() }
                     // Over every screen, the player included.
                     io.github.sherazi5110.cloudstream.ui.GlitchDialog()
                     io.github.sherazi5110.cloudstream.ui.GitHubReportQr()
@@ -66,6 +66,8 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         val ok = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
             event.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER || event.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_A
         if (ok && event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount > 0) return true
+        // A text box selected with the remote opens the keyboard only now (TvKeyboard).
+        if (ok && event.action == android.view.KeyEvent.ACTION_DOWN) io.github.sherazi5110.cloudstream.ui.TvKeyboard.okPressed()
         val arrow = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN ||
             event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
         if (arrow && event.action == android.view.KeyEvent.ACTION_DOWN &&

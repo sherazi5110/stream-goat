@@ -132,6 +132,12 @@ object Settings {
         set(v) = put("dns", v.name)
 
     /** Use system DNS for a while when the DNS-over-HTTPS resolver fails. */
+    /** Poster and card size: "small", "medium" or "large" (Settings → Appearance). */
+    var posterSize: String
+        get() = string("poster_size", "medium")
+        set(v) = put("poster_size", v)
+    val posterScale: Float get() = when (posterSize) { "small" -> 0.82f; "large" -> 1.18f; else -> 1f }
+
     /** [Unblock]: reach extension sites a network blocks by their name, automatically. On unless turned off. */
     var autoUnblock: Boolean
         get() = string("auto_unblock", "true").toBoolean()

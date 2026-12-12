@@ -240,7 +240,8 @@ private fun Details(api: MainAPI, r: LoadResponse) {
 
     Box(Modifier.fillMaxSize().pageBackground()) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
-            val columns = if (wide) ((maxWidth - edge * 2) / 270.dp).toInt().coerceIn(2, 6) else 1
+            // Smaller episode cards (more at once), following Settings → Appearance → Poster size.
+            val columns = if (wide) ((maxWidth - edge * 2) / 205.dp.poster).toInt().coerceIn(3, 8) else 1
             val heroHeight = (maxHeight * 0.8f).coerceIn(380.dp, 760.dp)
             // Where each part starts, for the section chips: hero (0), chips (1), then cast, episodes, more like this.
             var at = 2

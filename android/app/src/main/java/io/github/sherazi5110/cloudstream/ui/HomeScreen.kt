@@ -163,11 +163,11 @@ internal fun PhoneHome(state: HomeState) {
         }
         item(key = "hero") { PhoneHero(state) }
         if (state.continueWatching.isNotEmpty()) item(key = "continue") {
-            ContinueRow(state.continueWatching, cardWidth = 200.dp)
+            ContinueRow(state.continueWatching, cardWidth = 200.dp.poster)
         }
-        item(key = "upnext") { UpNextRow(200.dp) }
+        item(key = "upnext") { UpNextRow(200.dp.poster) }
         uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
-            CatalogRow(section, posterWidth = 112.dp)
+            CatalogRow(section, posterWidth = 112.dp.poster)
         }
         if (state.loading && state.sections.isEmpty()) item { Spinner(Modifier.fillMaxWidth().height(200.dp)) }
         if (state.offline && state.sections.isEmpty()) item { OfflineState(Modifier.fillMaxWidth()) { state.catalogVersion++ } }
@@ -477,10 +477,10 @@ internal fun WideHome(state: HomeState) {
                     if (f.hasFocus && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)) scope.launch { list.animateScrollToItem(0) }
                 }) { HeroInfo(state, featured, pager, heroHeight) }
             }
-            if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp, onFocus = { browsing = null }) }
-            item(key = "upnext") { UpNextRow(280.dp) }
+            if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp.poster, onFocus = { browsing = null }) }
+            item(key = "upnext") { UpNextRow(280.dp.poster) }
             uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
-                CatalogRow(section, 140.dp, onFocus = null)
+                CatalogRow(section, 140.dp.poster, onFocus = null)
             }
             if (state.loading && state.sections.isEmpty()) item { Spinner(Modifier.fillMaxWidth().height(200.dp)) }
             if (state.offline && state.sections.isEmpty()) item { OfflineState(Modifier.fillMaxWidth()) { state.catalogVersion++ } }

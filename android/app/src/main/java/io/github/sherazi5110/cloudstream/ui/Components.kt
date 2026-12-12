@@ -381,6 +381,12 @@ fun ScoreBadge(text: String, modifier: Modifier = Modifier) {
 fun SearchResponse.scoreText(): String? = score?.toString(10)?.takeIf { it != "0" && it != "0.0" }
 
 /** A poster in a catalog row or a grid: image with its score, the title under it. */
+/** Settings → Appearance → Poster size; [version] redraws the screens when it changes. */
+object ScaleState { var version by androidx.compose.runtime.mutableIntStateOf(0) }
+
+/** A poster or card width at the chosen poster size. */
+val Dp.poster: Dp @Composable get() { ScaleState.version; return this * io.github.sherazi5110.cloudstream.Settings.posterScale }
+
 @Composable
 fun PosterCard(
     item: SearchResponse,
@@ -418,11 +424,6 @@ fun PosterCard(
             item.scoreText()?.let { ScoreBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             WatchedStamp(item)
             PosterRating(item, Modifier.align(Alignment.BottomStart).padding(6.dp))
-            // The remote's selection: an accent ▶ in the middle (OK opens the title).
-            if (selected && isTv) Box(Modifier.align(Alignment.Center).size(width * 0.36f).shadow(10.dp, CircleShape).background(Palette.accentBrush, CircleShape),
-                contentAlignment = Alignment.Center) {
-                Icon(Icons.Filled.PlayArrow, null, tint = Palette.onAccent, modifier = Modifier.size(width * 0.2f))
-            }
         }
         Text(
             // Always two lines tall: rows of one- and two-line titles changed height as they scrolled, which moved the

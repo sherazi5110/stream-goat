@@ -73,7 +73,7 @@ fun BackBar(title: String, modifier: Modifier = Modifier) {
     }
 }
 
-private val gridCells @Composable get() = if (isWide) GridCells.Adaptive(140.dp) else GridCells.Adaptive(108.dp)
+private val gridCells @Composable get() = if (isWide) GridCells.Adaptive(140.dp.poster) else GridCells.Adaptive(108.dp.poster)
 
 /** "See all": a catalog's pages, loading the next one near the bottom until the extension says there are no more. */
 @Composable
@@ -215,7 +215,7 @@ fun SearchScreen() {
             results.isEmpty() && !App.online() -> OfflineState(Modifier.fillMaxWidth()) { submit(query) }
             results.isEmpty() -> EmptyState("Nothing found", (scopedApi?.let { "${it.name} had" } ?: "No extension had") + " results for \"$query\".", Modifier.fillMaxWidth())
             // One extension: its results as a grid.
-            scopedApi != null -> LazyVerticalGrid(GridCells.Adaptive(if (isWide) 140.dp else 112.dp), state = run.grid,
+            scopedApi != null -> LazyVerticalGrid(GridCells.Adaptive(if (isWide) 140.dp.poster else 112.dp.poster), state = run.grid,
                 contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + LocalBottomInset.current), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 uniqueItems(results.flatMap { it.second }, key = { it.url }) { item -> PosterCard(item, 200.dp, Modifier.fillMaxWidth()) { openTitle(item) } }
             }
@@ -224,7 +224,7 @@ fun SearchScreen() {
                     Column(Modifier.padding(top = 8.dp)) {
                         SectionTitle("${api.name} · ${list.size}", Modifier.padding(horizontal = 16.dp))
                         LazyRow(state = run.row(api.name), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            uniqueItems(list, key = { it.url }) { item -> PosterCard(item, if (isWide) 140.dp else 112.dp) { openTitle(item) } }
+                            uniqueItems(list, key = { it.url }) { item -> PosterCard(item, if (isWide) 140.dp.poster else 112.dp.poster) { openTitle(item) } }
                         }
                     }
                 }
