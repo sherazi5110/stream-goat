@@ -5,12 +5,12 @@
 <p align="center"><b>Movies, series, anime and Live TV on Android phones, tablets and TV, Windows, Mac, Linux and the web.</b><br>
 Created by <b>Syed Ali Hamza</b></p>
 
-<p align="center"><a href="https://github.com/sherazi5110/Goat-HomeApp"><img src="https://img.shields.io/badge/%F0%9F%93%BA%20Goat%20Home%20App-Try%20now-b5f23d?style=for-the-badge" alt="Goat Home App: try now"></a><br>
-<sub>An ad-free home screen for Android TV and projectors, with CloudStream extensions and Live TV built in.</sub></p>
+<p align="center"><a href="https://github.com/sherazi5110/FlexNet"><img src="https://img.shields.io/badge/%F0%9F%93%B1%20FlexNet-Try%20it-b5f23d?style=for-the-badge" alt="FlexNet: try it"></a><br>
+<sub>Also from me: <b>FlexNet</b>, a simple streaming app for Android phones and tablets, powered by CloudStream extensions.</sub></p>
 
 ![Stream Goat: Home](docs/screenshots/home.jpg)
 
-> **12.0 is out.** Everything below marked 12.0 is in the [latest release](https://github.com/sherazi5110/stream-goat/releases/latest). The Mac and Linux apps are built and checked automatically but haven't been tested by hand yet, so please report anything odd.
+> **13.0 is out.** Everything below marked 13.0 is in the [latest release](https://github.com/sherazi5110/stream-goat/releases/latest). The Mac and Linux apps are built and checked automatically but haven't been tested by hand yet, so please report anything odd.
 
 > **Disclaimer.** Stream Goat is only a media player and organiser. It does not host, provide, link to or endorse any movies, shows, channels or other content, and it ships with no content sources. You add your own extensions, add-ons and playlists and are responsible for having the rights to whatever you play. Titles, posters and logos belong to their owners and appear in the screenshots only to show how the app looks.
 
@@ -35,11 +35,11 @@ library and downloads carry over.)*
 
 ## What it does
 
-> **New in 12.0:** a **new look** on every screen (a floating top bar on TVs, tablets and computers, a new phone
-> layout and title page), **themes** with any colour and real glass blur, **customisable avatars**, **Discover**,
-> **Up next**, **WeTrakr and MDBList** on Home, **sources from other extensions** right in the source list, audio and
-> subtitles **remembered per show**, a **smoother TV remote**, **Memory use** for 1–2 GB TV sticks, **8 app languages**
-> and a **Mac app for Intel**. [All changes](docs/releases/12.0.0.md) · [11.0.0 changes](docs/releases/11.0.0.md)
+> **New in 13.0:** **Chromecast**, **AniList, MyAnimeList and Simkl** sync, a **sleep timer**, **skip intro for films
+> and shows**, **Discover** title pages that look for sources in all your extensions, **Ask** (type or say what you
+> feel like watching), **Local files** as your own library, **downloads with sound and resume**, **play while
+> downloading**, searching **one extension**, an automatic way **past network blocks**, and many speed and crash
+> fixes. [All changes](docs/releases/13.0.0.md) · [13.0.1 fix](docs/releases/13.0.1.md) · [12.0.0 changes](docs/releases/12.0.0.md)
 
 - **One app on every screen:** Android phones, tablets and TV, Windows, Mac (Apple Silicon and Intel), Linux and the
   web, with the same look: a floating top bar on TVs, tablets and computers, chips and a floating bar on phones.
