@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Bedtime
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -112,7 +113,7 @@ import kotlin.math.abs
 
 private enum class Sheet(val title: String) { SOURCES("Sources"), SUBTITLES("Subtitles"), ONLINE("Online subtitles"), TRANSLATE("Translate subtitles"), AUDIO("Audio"), BOOST("Volume boost"), ENGINE("Player engine"), SPEED("Speed"), ZOOM("Zoom"), QUALITY("Quality"),
     SUB_SYNC("Sync subtitles"), AUDIO_SYNC("Sync audio"), SUB_STYLE("Subtitle style"),
-    LEVEL("Even out loud and quiet sounds") }
+    LEVEL("Even out loud and quiet sounds"), SLEEP("Sleep timer") }
 
 fun Context.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -143,7 +144,7 @@ fun PlayerScreen(screen: Screen.Player) {
     var countdownLeft by remember(c) { mutableIntStateOf(-1) } // -1 = not showing
     var countdownCancelled by remember(c) { mutableStateOf(false) }
     val countdownAt = c.countdownStart()
-    val inCountdown = Settings.autoPlayNext && countdownAt != null && c.started && c.time >= countdownAt && !c.ended
+    val inCountdown = Settings.autoPlayNext && !io.github.sherazi5110.cloudstream.player.SleepTimer.atEnd && countdownAt != null && c.started && c.time >= countdownAt && !c.ended
     LaunchedEffect(inCountdown) { if (!inCountdown) { countdownLeft = -1; countdownCancelled = false } }
     LaunchedEffect(inCountdown, countdownCancelled) {
         if (!inCountdown || countdownCancelled) { countdownLeft = -1; return@LaunchedEffect }
@@ -188,7 +189,18 @@ fun PlayerScreen(screen: Screen.Player) {
     LaunchedEffect(c.ended) {
         if (!c.ended) return@LaunchedEffect
         val next = c.next
+        val sleep = io.github.sherazi5110.cloudstream.player.SleepTimer
+        if (sleep.atEnd) { sleep.off(); io.github.sherazi5110.cloudstream.App.toast("Sleep timer: stopped at the end of the episode"); Nav.back(); return@LaunchedEffect }
         if (next != null && Settings.autoPlayNext) Nav.replace(Screen.Player(c.api, c.response, next)) else Nav.back()
+    }
+    // Sleep timer: pause when it runs out (it keeps counting across episodes).
+    LaunchedEffect(io.github.sherazi5110.cloudstream.player.SleepTimer.until) {
+        val until = io.github.sherazi5110.cloudstream.player.SleepTimer.until
+        if (until <= 0) return@LaunchedEffect
+        delay((until - System.currentTimeMillis()).coerceAtLeast(0))
+        c.pause()
+        io.github.sherazi5110.cloudstream.player.SleepTimer.off()
+        io.github.sherazi5110.cloudstream.App.toast("Sleep timer: paused")
     }
 
     LaunchedEffect(controls, poke, c.playing, sheet) {
@@ -335,8 +347,11 @@ fun PlayerScreen(screen: Screen.Player) {
                 NextEpisodeCard(c, countdownLeft, Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 110.dp),
                     onPlay = playNext, onCancel = { countdownCancelled = true })
             } else if (seg != null && !locked) {
-                PillButton(seg.kind.label + (if (isTv && !controls) "  (OK)" else ""), Icons.Filled.SkipNext,
-                    Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 110.dp), primary = false) { c.skipSegment() }
+                // TV: selected as soon as it appears (with the controls showing too), so OK skips.
+                val skipFocus = remember { FocusRequester() }
+                if (isTv) LaunchedEffect(seg) { delay(50); runCatching { skipFocus.requestFocus() } }
+                PillButton(seg.kind.label + (if (isTv) "  (OK)" else ""), Icons.Filled.SkipNext,
+                    Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 110.dp).focusRequester(skipFocus), primary = false) { c.skipSegment() }
             }
         }
 
@@ -593,6 +608,7 @@ private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (
                 if (c.variants.isNotEmpty()) BarButton(Icons.Filled.HighQuality, c.variant?.label ?: "Auto") { onSheet(Sheet.QUALITY) }
                 BarButton(Icons.Filled.Memory, c.engine.kind.label) { onSheet(Sheet.ENGINE) }
                 BarButton(Icons.Filled.Speed, "${c.speed}×") { onSheet(Sheet.SPEED) }
+                BarButton(Icons.Filled.Bedtime, io.github.sherazi5110.cloudstream.player.SleepTimer.label() ?: "Sleep") { onSheet(Sheet.SLEEP) }
                 // One tap: Fit → Fill → Stretch (Original, 16:9 and 4:3 are in Settings → Player).
                 BarButton(Icons.Filled.AspectRatio, c.zoom.label) { c.cycleZoom(); poke() }
                 c.next?.let { next -> BarButton(Icons.Filled.SkipNext, "Next episode") { Nav.replace(Screen.Player(c.api, c.response, next)) } }
@@ -734,6 +750,11 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
                 io.github.sherazi5110.cloudstream.player.EngineKind.entries.map { k ->
                     Option(k.label + if (c.engine.kind == k) " (playing)" else "", k.detail, c.pinnedEngine == k) { c.useEngine(k); onClose() }
                 }
+            Sheet.SLEEP -> io.github.sherazi5110.cloudstream.player.SleepTimer.choices.map { (m, label) ->
+                val t = io.github.sherazi5110.cloudstream.player.SleepTimer
+                val selected = when { m == 0 -> !t.on; m < 0 -> t.atEnd; else -> false }
+                Option(label, null, selected) { t.set(m); onClose() }
+            }
             Sheet.SPEED -> listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f).map { r -> Option("$r×", if (r == 1f) "Normal" else null, r == c.speed) { c.setRate(r); onClose() } }
             Sheet.ZOOM -> Zoom.entries.map { z -> Option(z.label, null, z == c.zoom) { c.setZoomMode(z); onClose() } }
             Sheet.SUB_SYNC, Sheet.AUDIO_SYNC, Sheet.SUB_STYLE -> emptyList()

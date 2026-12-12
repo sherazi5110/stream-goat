@@ -835,10 +835,10 @@ class PlayerController(
     }
 
     private fun loadSegments() {
-        if (segmentsRequested || isLive || length <= 0 || !SkipTimes.applies(response)) return
+        if (segmentsRequested || isLive || length <= 0) return
         if (!Settings.skipButtons && !Settings.autoSkip && !Settings.autoPlayNext) return
         segmentsRequested = true
-        scope.launch { segments = runCatching { SkipTimes.forEpisode(response, playable.episode, length) }.getOrDefault(emptyList()) }
+        scope.launch { segments = runCatching { SkipTimes.forEpisode(response, playable.season, playable.episode, length) }.getOrDefault(emptyList()) }
     }
 
     private fun updateSkip(t: Long) {
