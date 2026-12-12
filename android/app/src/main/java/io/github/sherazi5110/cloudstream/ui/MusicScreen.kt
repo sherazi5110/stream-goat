@@ -99,6 +99,8 @@ import kotlinx.coroutines.launch
  * with Play next / Save to playlist / Share and the rest. Kept while the app runs, so coming back shows the same page.
  */
 object MusicUi {
+    /** The charts last shown, with the country and languages they were for. */
+    var charts by mutableStateOf<Pair<String, List<io.github.sherazi5110.cloudstream.MusicCharts.Chart>>>("" to emptyList())
     var page by mutableStateOf("home")            // home, explore, library
     /** Quick picks as they were when the Music tab opened: kept while songs play (they used to change with each one). */
     var quickPicks by mutableStateOf<List<Music.Track>>(emptyList())
@@ -258,10 +260,13 @@ private fun HomePage(openMood: (String) -> Unit) {
     if (MusicUi.quickPicks.isEmpty() && live.isNotEmpty()) MusicUi.quickPicks = live
     val quick = MusicUi.quickPicks.ifEmpty { live }
     // The charts for your country, languages and the world (Settings → Music), once a day.
-    var charts by remember { mutableStateOf<List<io.github.sherazi5110.cloudstream.MusicCharts.Chart>>(emptyList()) }
+    // Kept in [MusicUi] between visits: coming back to Music shows them at once, at the same place (they loaded again
+    // and the page jumped back up).
     val choices = io.github.sherazi5110.cloudstream.Settings.musicCountry + io.github.sherazi5110.cloudstream.Settings.musicLanguages
+    val charts = MusicUi.charts.takeIf { it.first == choices }?.second.orEmpty()
     LaunchedEffect(choices, io.github.sherazi5110.cloudstream.Settings.musicSetupDone) {
-        charts = runCatching { io.github.sherazi5110.cloudstream.MusicCharts.load() }.getOrDefault(emptyList())
+        val fresh = runCatching { io.github.sherazi5110.cloudstream.MusicCharts.load() }.getOrDefault(emptyList())
+        if (fresh.isNotEmpty() || MusicUi.charts.first != choices) MusicUi.charts = choices to fresh
     }
     val recent = MusicUi.tracks(WebHistory.songs.items.take(20))
     val liked = MusicUi.tracks(MusicLibrary.favourites.items.take(20))

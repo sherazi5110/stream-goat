@@ -14,3 +14,10 @@ Format: file:line — kind (crash, freeze, jank, battery, size, security, looks)
 - DISMISSED Downloads.kt runBlocking (hlsPiece) — proxy threads, not main. Downloads.kt join() runBlocking — download
   coroutine on IO; LOW, could be suspend.
 - DISMISSED CloudBackup.kt commit() — small prefs, background callers. LOW.
+## Lost place on Back
+- FIXED Search (SearchMemory), Home Up next / MDBList rows (HomeRowsMemory) — earlier commit f575d7f.
+- FIXED MusicScreen.kt HomePage — charts reloaded on every visit and the page jumped; kept in MusicUi.charts.
+- FIXED DetailsScreen.kt:142 — Sub/Dub choice reset after the player; now rememberSaveable.
+- CHECKED OK: CatalogScreen (CatalogMemory), Discover (DiscoverMemory), Local files (LocalLibrary.titles), Details
+  response (Titles cache), season and range (rememberSaveable), Library tabs (synchronous data), Live TV (in-memory).
+- MINOR: Discover genre chips (produceState empty first) — chips above the grid, grid keeps its place.

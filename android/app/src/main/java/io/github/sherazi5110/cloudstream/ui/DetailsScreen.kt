@@ -139,7 +139,8 @@ private fun Details(api: MainAPI, r: LoadResponse) {
     LaunchedEffect(r) { runCatching { io.github.sherazi5110.cloudstream.WeTrakrSync.apply(api.name, r, playables) } }
     val isSeries = r is TvSeriesLoadResponse || r is AnimeLoadResponse
     val dubs = remember(playables) { playables.map { it.dub }.distinct() }
-    var dub by remember(r) { mutableStateOf(dubs.firstOrNull()) }
+    // Kept when you come back from the player (it went back to the first, and the episode list moved).
+    var dub by androidx.compose.runtime.saveable.rememberSaveable(r.url) { mutableStateOf(dubs.firstOrNull()) }
     val seasons = remember(playables, dub) { playables.filter { it.dub == dub }.groupBy { it.season } }
     val target = remember(libraryVersion, r) { Playback.resumeTarget(api, r) }
     // Start finding the sources of what Play would start (after a moment on the page), so pressing it starts sooner.
