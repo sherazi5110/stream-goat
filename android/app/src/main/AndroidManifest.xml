@@ -77,6 +77,8 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="cloudstreamrepo" />
+                <!-- AniList and MyAnimeList sign-in come back here (Trackers). -->
+                <data android:scheme="streamgoat" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

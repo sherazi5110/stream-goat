@@ -103,6 +103,7 @@ enum class Section(val title: String, val text: String, val icon: ImageVector) {
     MUSIC("Music", "Charts for your country and languages, background play", Icons.Filled.MusicNote),
     YOUTUBE("YouTube", "Phone or TV look", Icons.Filled.SmartDisplay),
     WETRAKR("WeTrakr sync", "Mark what you watch on WeTrakr", Icons.Filled.Sync),
+    TRACKING("Tracking", "AniList, MyAnimeList, Simkl", Icons.Filled.Sync),
     HIDDEN("Hidden content", "Titles you hid, with Restore", Icons.Filled.VisibilityOff),
     METADATA("Metadata & integrations", "TMDB, IMDb ratings, AniList", Icons.Filled.Star),
     NETWORK("Network", "DNS over HTTPS, cookies", Icons.Filled.Public),
@@ -199,6 +200,7 @@ private fun SectionContent(s: Section) {
         Section.MUSIC -> MusicSettings()
         Section.YOUTUBE -> YouTubeSettings()
         Section.WETRAKR -> WeTrakrSection()
+        Section.TRACKING -> TrackingSection()
         Section.METADATA -> MetadataSection()
         Section.NETWORK -> NetworkSection()
         Section.LOGS -> AppLogsSection()
@@ -881,6 +883,58 @@ private fun LanguageChips(value: String, onChange: (String) -> Unit) {
     }
 }
 
+
+/** AniList, MyAnimeList and Simkl ([io.github.sherazi5110.cloudstream.Trackers]): sign in, and what you watch is marked there. */
+@Composable
+private fun TrackingSection() {
+    val T = io.github.sherazi5110.cloudstream.Trackers
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
+    var version by remember { mutableIntStateOf(0) }
+    DisposableEffect(Unit) { val off = T.onChange { version++ }; onDispose { off() } }
+    var pin by remember { mutableStateOf<io.github.sherazi5110.cloudstream.Trackers.Pin?>(null) }
+    Hint("Signed in, an episode or film you finish here (80%) is marked on your account: anime on AniList and MyAnimeList " +
+        "(episode count, Watching or Completed), films, shows and anime on Simkl. Each profile signs in on its own.")
+    io.github.sherazi5110.cloudstream.Trackers.Service.entries.forEach { s ->
+        androidx.compose.runtime.key(s, version) {
+            var id by remember { mutableStateOf(T.clientId(s)) }
+            Text(s.label + (T.user(s)?.takeIf { T.signedIn(s) }?.let { if (it.isBlank()) " · signed in" else " · signed in as $it" } ?: ""),
+                style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 14.dp))
+            if (T.clientId(s).isBlank() || !T.signedIn(s)) {
+                androidx.compose.material3.OutlinedTextField(id, { id = it; T.setClientId(s, it) }, singleLine = true,
+                    label = { Text("${s.label} app ID") },
+                    supportingText = { Text(when (s) {
+                        io.github.sherazi5110.cloudstream.Trackers.Service.ANILIST -> "anilist.co/settings/developer → Create client, redirect URL ${T.ANILIST_REDIRECT}"
+                        io.github.sherazi5110.cloudstream.Trackers.Service.MAL -> "myanimelist.net/apiconfig → Create ID (type: other), redirect URL ${T.MAL_REDIRECT}"
+                        io.github.sherazi5110.cloudstream.Trackers.Service.SIMKL -> "simkl.com/settings/developer → New app (any redirect URL)"
+                    }) }, modifier = Modifier.fillMaxWidth())
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
+                if (T.signedIn(s)) PillButton("Sign out", null, primary = false, compact = true) { T.signOut(s) }
+                else PillButton("Sign in", null, compact = true) {
+                    when {
+                        T.clientId(s).isBlank() -> io.github.sherazi5110.cloudstream.App.toast("Add the app ID first")
+                        s == io.github.sherazi5110.cloudstream.Trackers.Service.SIMKL -> scope.launch {
+                            runCatching { T.simklPin() }.onSuccess { p ->
+                                pin = p
+                                val ok = T.simklWait(p)
+                                pin = null
+                                io.github.sherazi5110.cloudstream.App.toast(if (ok) "Simkl: signed in" else "Simkl: the code ran out, try again")
+                            }.onFailure { io.github.sherazi5110.cloudstream.App.toast("Simkl: ${it.message}") }
+                        }
+                        isTv -> io.github.sherazi5110.cloudstream.App.toast("Sign in to ${s.label} on a phone or tablet (it needs a browser)")
+                        else -> T.signInUrl(s)?.let { url ->
+                            runCatching { ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
+                        }
+                    }
+                }
+            }
+            if (s == io.github.sherazi5110.cloudstream.Trackers.Service.SIMKL) pin?.let { p ->
+                Text("Go to ${p.url} and enter ${p.code}", style = MaterialTheme.typography.titleLarge, color = Palette.accent, modifier = Modifier.padding(top = 8.dp))
+            }
+        }
+    }
+}
 
 /**
  * Sync with WeTrakr: a code to enter on wetrakr.com/activate (a QR code on TVs), then what's watched here is

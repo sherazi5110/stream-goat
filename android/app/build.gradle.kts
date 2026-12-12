@@ -33,6 +33,10 @@ android {
         // WeTrakr sync: the app key (client_id) of the Stream Goat app registered on wetrakr.com (GitHub secret
         // WETRAKR_CLIENT_ID). Its client secret is never put in the app: the device sign-in doesn't need it.
         buildConfigField("String", "WETRAKR_CLIENT_ID", quoted("WETRAKR_CLIENT_ID"))
+        // AniList, MyAnimeList and Simkl app IDs (public, no secrets): Settings → Tracking can also take them.
+        buildConfigField("String", "ANILIST_CLIENT_ID", quoted("ANILIST_CLIENT_ID"))
+        buildConfigField("String", "MAL_CLIENT_ID", quoted("MAL_CLIENT_ID"))
+        buildConfigField("String", "SIMKL_CLIENT_ID", quoted("SIMKL_CLIENT_ID"))
     }
 
     // The release key comes from the environment (GitHub Actions secrets, see android/README.md) and is never

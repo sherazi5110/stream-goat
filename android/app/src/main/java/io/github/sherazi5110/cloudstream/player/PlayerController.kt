@@ -1109,11 +1109,18 @@ class PlayerController(
     private val trakr by lazy { if (isLive) null else io.github.sherazi5110.cloudstream.WeTrakr.Session(response, playable.season, playable.episode) }
     private fun percent(): Double = if (length > 0) time * 100.0 / length else 0.0
 
+    private var trackersTold = false
+
     fun save(finished: Boolean = false) {
         if (finished) trakr?.stopped(100.0)
         if (isLive || !started) return
         val len = length.takeIf { it > 0 } ?: return
         val pos = if (finished) len else time
+        // AniList, MyAnimeList, Simkl: once, when it counts as watched.
+        if (!trackersTold && pos.toDouble() / len >= Library.WATCHED_AT) {
+            trackersTold = true
+            io.github.sherazi5110.cloudstream.Trackers.watched(response, playable.season, playable.episode)
+        }
         Library.record(WatchEntry(
             api.name, response.url, response.name, response.posterUrl, playable.data,
             if (playables.size > 1) playable.label else null, pos / 1000.0, len / 1000.0, System.currentTimeMillis(),

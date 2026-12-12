@@ -120,6 +120,7 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
     private fun handle(intent: Intent?) {
         val data = intent?.data?.toString() ?: return
         if (intent.action != Intent.ACTION_VIEW) return
+        if (Trackers.handleRedirect(data)) { Nav.select(Tab.MORE); return }
         PendingRepo.url = data
         Nav.select(Tab.EXTENSIONS)
     }
