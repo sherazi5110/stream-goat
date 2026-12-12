@@ -35,11 +35,11 @@ library and downloads carry over.)*
 
 ## What it does
 
-> **New in 12.0:** a **new look** on every screen (a floating top bar on TVs, tablets and computers, a new phone
-> layout and title page), **themes** with any colour and real glass blur, **customisable avatars**, **Discover**,
-> **Up next**, **WeTrakr and MDBList** on Home, **sources from other extensions** right in the source list, audio and
-> subtitles **remembered per show**, a **smoother TV remote**, **Memory use** for 1–2 GB TV sticks, **8 app languages**
-> and a **Mac app for Intel**. [All changes](docs/releases/12.0.0.md) · [11.0.0 changes](docs/releases/11.0.0.md)
+> **New in 13.0:** **Chromecast**, **AniList, MyAnimeList and Simkl** sync, a **sleep timer**, **skip intro for films
+> and shows**, **Discover** title pages that look for sources in all your extensions, **Ask** (type or say what you
+> feel like watching), **Local files** as your own library, **downloads with sound and resume**, **play while
+> downloading**, searching **one extension**, an automatic way **past network blocks**, and many speed and crash
+> fixes. [All changes](docs/releases/13.0.0.md) · [12.0.0 changes](docs/releases/12.0.0.md)
 
 - **One app on every screen:** Android phones, tablets and TV, Windows, Mac (Apple Silicon and Intel), Linux and the
   web, with the same look: a floating top bar on TVs, tablets and computers, chips and a floating bar on phones.
