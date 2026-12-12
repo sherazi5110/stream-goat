@@ -10,7 +10,7 @@ Created by <b>Syed Ali Hamza</b></p>
 
 ![Stream Goat: Home](docs/screenshots/home.jpg)
 
-> **12.0 is out.** Everything below marked 12.0 is in the [latest release](https://github.com/sherazi5110/stream-goat/releases/latest). The Mac and Linux apps are built and checked automatically but haven't been tested by hand yet, so please report anything odd.
+> **13.0 is out.** Everything below marked 13.0 is in the [latest release](https://github.com/sherazi5110/stream-goat/releases/latest). The Mac and Linux apps are built and checked automatically but haven't been tested by hand yet, so please report anything odd.
 
 > **Disclaimer.** Stream Goat is only a media player and organiser. It does not host, provide, link to or endorse any movies, shows, channels or other content, and it ships with no content sources. You add your own extensions, add-ons and playlists and are responsible for having the rights to whatever you play. Titles, posters and logos belong to their owners and appear in the screenshots only to show how the app looks.
 
