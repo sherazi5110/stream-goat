@@ -537,6 +537,12 @@ private fun LiveTvSection() {
     var version by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) { val off = LiveTv.onChange { version++ }; onDispose { off() } }
     val sources = remember(version) { LiveTv.sources() }
+    if (isWide) {
+        Heading("Layout")
+        var layout by remember { mutableStateOf(Settings.liveLayout) }
+        ChoiceChips(listOf("list", "cards"), { if (it == "list") "Channel list" else "Cards" }, { it == layout }) { layout = it; Settings.liveLayout = it }
+        Hint("Channel list: categories, channels and a preview with what's on now and next. Cards: the channel cards and guide rows.")
+    }
     if (sources.isEmpty()) Hint("No sources yet. Add an M3U playlist (with an optional XMLTV guide), an Xtream Codes login, or a Stremio add-on with TV channels.")
     sources.forEach { src ->
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Palette.surface, RoundedCornerShape(10.dp)).padding(10.dp),

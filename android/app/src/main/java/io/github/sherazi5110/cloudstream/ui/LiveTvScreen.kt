@@ -412,6 +412,14 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
     } }
 
     // On now, Starting soon and Tonight: programmes from the guide on the channels showing.
+    // TVs and tablets: the compact channel list (categories · channels · preview), unless Cards is picked in Settings.
+    if (wide && io.github.sherazi5110.cloudstream.Settings.liveLayout == "list") {
+        val numbers = remember(all) { all.withIndex().associate { (i, c) -> c.key to (c.number.takeIf { it > 0 } ?: (i + 1)) } }
+        val filters = remember(groups, favourites) { listOf("All") + (if (favourites.isNotEmpty()) listOf("★ Favourites") else emptyList()) + groups }
+        LiveChannelList(shown, filters, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, toolbar,
+            onPlay = { c -> LivePlayback.play(scope, c, shown) }, onMenu = { c -> holdFavourite(c) })
+        return
+    }
     val listings = remember(shown, now, guideVersion) { LiveListings.of(shown, now) }
 
     LazyVerticalGrid(

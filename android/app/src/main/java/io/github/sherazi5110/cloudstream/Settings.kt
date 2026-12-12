@@ -303,6 +303,11 @@ object Settings {
 
     /** Ask which engine to play with every time a video starts. */
     /** Live TV's country filter as last picked: null = never picked (your country), "ALL" = all countries. */
+    /** Live TV on TVs and tablets: "list" (categories · channels · preview) or "cards". */
+    var liveLayout: String
+        get() = string("live_layout", "list")
+        set(v) = put("live_layout", v)
+
     var liveCountry: String?
         get() = string("live_country", "").ifBlank { null }
         set(v) = put("live_country", v ?: "")
