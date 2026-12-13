@@ -1,6 +1,10 @@
 package io.github.sherazi5110.cloudstream.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,6 +50,7 @@ import io.github.sherazi5110.cloudstream.StreamProxy
 internal fun LiveChannelList(
     shown: List<LiveTv.Channel>,
     filters: List<String>,
+    counts: Map<String, Int>,
     filter: String,
     onFilter: (String) -> Unit,
     favourites: Set<String>,
@@ -58,59 +63,73 @@ internal fun LiveChannelList(
 ) {
     var selected by remember { mutableStateOf<LiveTv.Channel?>(null) }
     var preview by remember { mutableStateOf<LiveTv.Channel?>(null) }
-    Column(Modifier.fillMaxSize().padding(start = 24.dp, end = 24.dp, top = TopNavHeight, bottom = 16.dp)) {
+    val tv = isTv
+    // The page already starts below the top bar: no second gap above the search row.
+    Column(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp)) {
         toolbar()
-        Row(Modifier.fillMaxSize().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-            // Categories
-            Column(Modifier.width(230.dp).fillMaxHeight().background(Palette.surface, RoundedCornerShape(22.dp)).padding(10.dp)) {
-                Text("Channels", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(8.dp))
+        Row(Modifier.fillMaxSize().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            // Categories, with how many channels each has
+            Column(Modifier.width(220.dp).fillMaxHeight().background(Palette.surface, RoundedCornerShape(22.dp)).padding(10.dp)) {
+                Text("Channels", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 6.dp))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(filters, key = { "f|$it" }) { f ->
                         val on = f == filter
-                        Text(f, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            color = if (on) Palette.onAccent else Palette.text,
-                            modifier = Modifier.fillMaxWidth().card(RoundedCornerShape(12.dp), focusScale = 1.02f, onFocus = { onFilter(f) }) { onFilter(f) }
-                                .background(if (on) Palette.accent else Color.Transparent, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 9.dp))
+                        Row(Modifier.fillMaxWidth().card(RoundedCornerShape(12.dp), focusScale = 1.02f, onFocus = { onFilter(f) }) { onFilter(f) }
+                            .background(if (on) Palette.accent else Color.Transparent, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(f, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = if (on) Palette.onAccent else Palette.text, modifier = Modifier.weight(1f))
+                            counts[f]?.let { Text(it.toString(), style = MaterialTheme.typography.labelSmall, color = if (on) Palette.onAccent else Palette.muted) }
+                        }
                     }
                 }
             }
-            // Channels
-            LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            // Channels: logo, name, what's on, ★ and number, close together like IPTV players
+            LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (shown.isEmpty()) item(key = "none") {
                     Text("No channels here.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.padding(16.dp))
                 }
                 items(shown, key = { it.key }) { c ->
                     val onNow = remember(c.key, guideVersion, now / 60_000) { LiveTv.nowNext(c, now).first }
+                    val previewing = preview?.key == c.key
                     Row(Modifier.fillMaxWidth().card(RoundedCornerShape(12.dp), focusScale = 1.01f, onFocus = { selected = c }, onLongClick = { onMenu(c) }) {
-                            if (preview?.key == c.key) onPlay(c) else { preview = c; selected = c }
-                        }.padding(horizontal = 10.dp, vertical = 7.dp),
+                            if (previewing) onPlay(c) else { preview = c; selected = c }
+                        }.background(if (previewing) Palette.accent.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(12.dp))
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically) {
-                        ChannelLogo(c, 42.dp)
+                        Text(numberOf(c).toString(), style = MaterialTheme.typography.labelMedium, color = if (previewing) Palette.accent else Palette.muted,
+                            textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(40.dp).padding(end = 10.dp))
+                        ChannelLogo(c, 36.dp)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Text(c.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            onNow?.let { Text(it.title, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                            Text(c.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                color = if (previewing) Palette.accent else Palette.text)
+                            val sub = onNow?.title ?: c.groupLabel
+                            sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
-                        if (c.key in favourites) Text("★", color = Palette.accent, modifier = Modifier.padding(horizontal = 6.dp))
-                        Text(numberOf(c).toString(), style = MaterialTheme.typography.labelMedium, color = Palette.muted,
-                            textAlign = TextAlign.End, modifier = Modifier.width(36.dp))
+                        if (previewing) Text("▶", color = Palette.accent, modifier = Modifier.padding(horizontal = 6.dp))
+                        if (c.key in favourites) Text("★", color = Palette.accent, modifier = Modifier.padding(start = 4.dp))
                     }
                 }
             }
-            // Preview and what's on
-            Column(Modifier.weight(0.8f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // Preview and what's on: as wide as the list, like IPTV players
+            Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(18.dp)).background(Palette.surfaceHigh), contentAlignment = Alignment.Center) {
                     val p = preview
                     if (p != null) LivePreviewPlayer(p)
-                    else Text("Press OK to preview a channel", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+                    else Text(if (tv) "Press OK to preview a channel" else "Tap a channel to preview it", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
                 }
-                (selected ?: preview)?.let { c -> ChannelInfo(c, numberOf(c), now, guideVersion, playing = preview?.key == c.key) }
+                val info = selected ?: preview ?: shown.firstOrNull()
+                if (info != null) {
+                    if (!tv && preview?.key == info.key) PillButton("Watch full screen", Icons.Filled.Fullscreen, compact = true) { onPlay(info) }
+                    ChannelInfo(info, numberOf(info), now, guideVersion, playing = preview?.key == info.key, tv = tv)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ChannelInfo(c: LiveTv.Channel, number: Int, now: Long, guideVersion: Int, playing: Boolean) {
+private fun ChannelInfo(c: LiveTv.Channel, number: Int, now: Long, guideVersion: Int, playing: Boolean, tv: Boolean) {
     val (onNow, _) = remember(c.key, guideVersion, now / 60_000) { LiveTv.nowNext(c, now) }
     val later = remember(c.key, guideVersion, now / 60_000) { LiveTv.programmes(c, now, now + 6 * 3_600_000L).filter { it.start > now }.take(3) }
     Column(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(18.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -118,7 +137,7 @@ private fun ChannelInfo(c: LiveTv.Channel, number: Int, now: Long, guideVersion:
             ChannelLogo(c, 40.dp)
             Column(Modifier.padding(start = 10.dp)) {
                 Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("● LIVE  ·  CH $number" + if (playing) "  ·  OK again: full screen" else "",
+                Text("● LIVE  ·  CH $number" + (c.groupLabel?.let { "  ·  $it" } ?: "") + if (playing && tv) "  ·  OK again: full screen" else if (playing) "  ·  tap again: full screen" else "",
                     style = MaterialTheme.typography.labelSmall, color = Palette.muted)
             }
         }

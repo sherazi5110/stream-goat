@@ -564,3 +564,29 @@ class TvCommunityBannerTest {
         }
     }
 }
+
+/** Live TV's channel list on a tablet (categories with counts, compact rows, preview and channel info). */
+class LiveListLayoutTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.NEXUS_10.copy(orientation = com.android.resources.ScreenOrientation.LANDSCAPE), maxPercentDifference = 0.1)
+
+    @Test fun tablet() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        io.github.sherazi5110.cloudstream.ui.tvForTests = false
+        val names = listOf("Cricket Gold", "Crime 360", "Crime 360", "Crime Scene TV", "Crime Scene TV", "Crimen Y Historia", "Crímenes Reales", "Curro Jimenez", "Daystar Español", "Daystar Español", "Dateline 24/7", "Deal or No Deal")
+        val list = names.mapIndexed { i, n -> LiveTv.Channel("k$i", "s", n, null, if (i % 2 == 0) "United States" else "Canada", "http://x/$i.m3u8", number = 1778 + i) }
+        val merged = LiveTv.mergeSame(list)
+        try {
+            paparazzi.snapshot("live-list-tablet") {
+                CloudStreamTheme {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                        io.github.sherazi5110.cloudstream.ui.LiveChannelList(merged, listOf("All", "★ Favourites", "United States", "Canada"),
+                            mapOf("All" to merged.size, "★ Favourites" to 1, "United States" to 6, "Canada" to 4), "All", {}, setOf("k3"),
+                            { it.number }, System.currentTimeMillis(), 0, { androidx.compose.material3.Text("  [search row]") }, {}, {})
+                    }
+                }
+            }
+        } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
+    }
+}

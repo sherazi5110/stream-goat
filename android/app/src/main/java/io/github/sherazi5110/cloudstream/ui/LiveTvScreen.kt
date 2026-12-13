@@ -416,7 +416,12 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
     if (wide && io.github.sherazi5110.cloudstream.Settings.liveLayout == "list") {
         val numbers = remember(all) { all.withIndex().associate { (i, c) -> c.key to (c.number.takeIf { it > 0 } ?: (i + 1)) } }
         val filters = remember(groups, favourites) { listOf("All") + (if (favourites.isNotEmpty()) listOf("★ Favourites") else emptyList()) + groups }
-        LiveChannelList(shown, filters, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, toolbar,
+        val merged = remember(all) { LiveTv.mergeSame(all) }
+        val counts = remember(merged, favourites) {
+            merged.flatMap { c -> c.groups.ifEmpty { listOf("Other") } }.groupingBy { it }.eachCount() +
+                mapOf("All" to merged.size, "★ Favourites" to merged.count { it.key in favourites })
+        }
+        LiveChannelList(remember(shown) { LiveTv.mergeSame(shown) }, filters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, toolbar,
             onPlay = { c -> LivePlayback.play(scope, c, shown) }, onMenu = { c -> holdFavourite(c) })
         return
     }

@@ -299,10 +299,39 @@ object LiveTv {
             val head = body.trimStart().take(200).lowercase()
             if (head.startsWith("<!doctype html") || head.startsWith("<html") || (head.startsWith("<") && "#extinf" !in body.take(20000).lowercase()))
                 throw IllegalArgumentException("That address is a web page, not a playlist. Use the playlist file's own address (it usually ends in .m3u or .m3u8; on GitHub, the \"Raw\" button).")
+            prefs.edit().putString("guide_of_${source.id}", playlistGuide(body).orEmpty()).apply()
             parseM3u(source.id, body)
         }
         Kind.XTREAM -> xtream(source)
         Kind.STREMIO -> stremio(source)
+    }
+
+    /**
+     * The guide a playlist names in its first line (#EXTM3U url-tvg="…" or x-tvg-url="…"; several are split by commas),
+     * used when no guide address was typed for the source.
+     */
+    internal fun playlistGuide(body: String): String? {
+        val head = body.trimStart().lineSequence().firstOrNull()?.takeIf { it.startsWith("#EXTM3U", true) } ?: return null
+        return Regex("""(?:url-tvg|x-tvg-url|tvg-url)\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE).find(head)?.groupValues?.get(1)
+            ?.split(',')?.map { it.trim() }?.filter { it.startsWith("http", true) }?.distinct()?.joinToString(",")?.ifBlank { null }
+    }
+
+    /** The playlist's own guide; for lists saved before 13.1, read once from the start of the playlist. */
+    private fun guideNamedIn(s: Source): String? {
+        val key = "guide_of_${s.id}"
+        if (prefs.contains(key)) return prefs.getString(key, null)?.ifBlank { null }
+        val found = runCatching {
+            if (s.url.startsWith("file:")) playlistGuide(text(s.url))
+            else app.baseClient.newCall(okhttp3.Request.Builder().url(s.url).header("User-Agent", com.lagradost.cloudstream3.USER_AGENT).build()).execute().use { r ->
+                if (!r.isSuccessful) return null
+                val src = r.body.source()
+                val gz = src.request(2) && src.buffer[0] == 0x1f.toByte() && src.buffer[1] == 0x8b.toByte()
+                val line = if (gz) GZIPInputStream(src.inputStream()).bufferedReader().readLine() else src.readUtf8Line()
+                playlistGuide(line.orEmpty())
+            }
+        }.getOrElse { return null }
+        prefs.edit().putString(key, found.orEmpty()).apply()
+        return found
     }
 
     /** GitHub page links to a file ("…/blob/…") become the file itself (raw.githubusercontent.com). */
@@ -370,6 +399,12 @@ object LiveTv {
     /** Quality marks only: a country in brackets, "ATV (Pakistan)", is part of the name. */
     private val qualityTags = Regex("\\((?:\\d{3,4}p|hd|sd|fhd|uhd|4k)\\)|\\[[^\\]]*]|\\b(?:hd|sd|fhd|uhd|4k|\\d{3,4}p)\\b")
     private fun sameName(n: String) = n.lowercase().replace(qualityTags, " ").replace(Regex("[^\\p{L}\\p{N}]+"), "")
+
+    /**
+     * One row per channel: lists (and services' regions) carry the same channel many times. The first is kept; the
+     * player still tries the others when it doesn't play ([alternatives]).
+     */
+    fun mergeSame(list: List<Channel>): List<Channel> = list.distinctBy { sameName(it.name).ifEmpty { it.key } }
 
     /** A source's name, for "Backup from …". */
     fun sourceName(id: String): String? = sources().firstOrNull { it.id == id }?.name
@@ -723,11 +758,12 @@ object LiveTv {
     /** Loads the XMLTV guides of the enabled sources (Xtream ones come with the login). */
     suspend fun loadGuides(force: Boolean = false) = withContext(Dispatchers.IO) {
         for (s in sources().filter { it.enabled }) {
-            val url = when (s.kind) {
-                Kind.M3U -> s.epgUrl
+            val urls = when (s.kind) {
+                Kind.M3U -> s.epgUrl ?: guideNamedIn(s)
                 Kind.XTREAM -> s.epgUrl ?: "${s.url}/xmltv.php?username=${enc(s.user.orEmpty())}&password=${enc(s.pass.orEmpty())}"
                 Kind.STREMIO -> null
             } ?: continue
+            for (url in urls.split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
             if (!force && url in guideLoaded) continue
             val file = File(cacheDir, "guide-" + MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).take(6).joinToString("") { "%02x".format(it) } + ".xml")
             runCatching {
@@ -742,6 +778,7 @@ object LiveTv {
                 synchronized(guide) { guide.putAll(parsed) }
                 guideLoaded += url
             }.onFailure { android.util.Log.w("livetv", "guide $url: $it") }
+            }
         }
         changed()
     }
