@@ -414,7 +414,8 @@ object LiveTv {
     /** What the last check found for a channel: whether it answered, when, and if not, why (a few words). */
     data class Health(val ok: Boolean, val at: Long, val why: String? = null)
 
-    private val healthFile get() = File(cacheDir, "health.json")
+    // health2: results from before 13.1 are dropped (that check cut long addresses short and failed working channels).
+    private val healthFile get() = File(cacheDir, "health2.json").also { File(cacheDir, "health.json").delete() }
     @Volatile private var healthCache: MutableMap<String, Health>? = null
 
     private fun healthMap(): MutableMap<String, Health> = healthCache ?: synchronized(this) {
@@ -524,6 +525,9 @@ object LiveTv {
     fun markWorking(key: String) { if (healthMap()[key]?.ok == false) saveHealth(mapOf(key to Health(true, System.currentTimeMillis()))) }
 
     /** null when the stream answers like a stream; otherwise why not, in a few words. */
+    /** [probe]'s depth for a piece of video (read a little, not followed). */
+    private const val SEGMENT = 9
+
     private fun probe(client: okhttp3.OkHttpClient, url: String, headers: Map<String, String>, depth: Int): String? {
         val request = okhttp3.Request.Builder().url(url).apply {
             header("User-Agent", headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: com.lagradost.cloudstream3.USER_AGENT)
@@ -531,26 +535,32 @@ object LiveTv {
         }.build()
         client.newCall(request).execute().use { r ->
             if (!r.isSuccessful) return when (r.code) {
-                401, 403 -> "refused (HTTP ${r.code}): blocked here or needs a login"
-                404, 410 -> "gone (HTTP ${r.code})"
-                else -> "HTTP ${r.code}"
+                401, 403, 451 -> "refused (HTTP ${r.code} from ${r.request.url.host}): blocked in this country, or needs a login"
+                404, 410 -> "gone (HTTP ${r.code} from ${r.request.url.host})"
+                else -> "HTTP ${r.code} from ${r.request.url.host}"
             }
-            val buffer = ByteArray(8 * 1024)
+            // Lists in full (up to 256 KB): Pluto TV's is 20 KB with 2.5 KB addresses, and reading only 8 KB cut its
+            // first stream address in half, which Pluto refused (401): 2,748 working channels were hidden.
+            val buffer = ByteArray(if (depth >= SEGMENT) 8 * 1024 else 256 * 1024)
             var n = 0
             r.body.byteStream().use { input ->
-                while (n < buffer.size) { val got = input.read(buffer, n, buffer.size - n); if (got < 0) break; n += got; if (depth > 0 && n >= 2048) break }
+                while (n < buffer.size) { val got = input.read(buffer, n, buffer.size - n); if (got < 0) break; n += got; if (depth >= SEGMENT && n >= 2048) break }
             }
             if (n == 0) return "empty answer"
-            val text = String(buffer, 0, n, Charsets.UTF_8)
+            // Cut short (a bigger list): its last line may be half an address, so it's left out.
+            val text = String(buffer, 0, n, Charsets.UTF_8).let { if (n == buffer.size) it.substringBeforeLast('\n') else it }
             val head = text.trimStart().take(64).lowercase()
             val playlist = "#extm3u" in text.take(2048).lowercase()
             if (!playlist && (head.startsWith("<!doctype html") || head.startsWith("<html"))) return "a web page, not a stream"
-            if (!playlist || depth > 0) return null
-            // A master list: follow the first quality (or the first media file) one level.
+            if (!playlist || depth >= SEGMENT) return null
+            // A master list: follow the first quality one level. A media list: try its first piece of video, as
+            // services that lock channels to a country (Pluto TV, Samsung TV Plus, Plex) hand out the lists
+            // anywhere and refuse only the video.
             val next = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return "an empty list"
             val nextUrl = r.request.url.resolve(next)?.toString() ?: return null
-            if (!(nextUrl.substringBefore('?').endsWith(".m3u8") || "#ext-x-stream-inf" in text.lowercase())) return null
-            return probe(client, nextUrl, headers, depth + 1)
+            if (nextUrl.substringBefore('?').endsWith(".m3u8") || "#ext-x-stream-inf" in text.lowercase())
+                return if (depth >= 2) null else probe(client, nextUrl, headers, depth + 1)
+            return probe(client, nextUrl, headers, SEGMENT)?.let { "the video is refused: $it" }
         }
     }
 

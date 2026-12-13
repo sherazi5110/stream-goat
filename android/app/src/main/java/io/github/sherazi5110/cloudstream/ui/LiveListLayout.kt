@@ -206,7 +206,7 @@ internal fun LivePreviewPlayer(c: LiveTv.Channel) {
     DisposableEffect(player) {
         val l = object : androidx.media3.common.Player.Listener {
             override fun onPlaybackStateChanged(s: Int) { if (s == androidx.media3.common.Player.STATE_READY) state = "" }
-            override fun onPlayerError(e: androidx.media3.common.PlaybackException) { state = "This channel didn't open. OK again tries the full player." }
+            override fun onPlayerError(e: androidx.media3.common.PlaybackException) { state = previewError(e) }
         }
         player.addListener(l)
         onDispose { player.removeListener(l); player.release() }
@@ -223,4 +223,20 @@ internal fun LivePreviewPlayer(c: LiveTv.Channel) {
         Text(if (isTv) "OK again for full screen" else "Tap again for full screen", style = MaterialTheme.typography.labelSmall, color = Color.White,
             modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp))
     }
+}
+
+/** Why the preview didn't open, in words: a refusal (often a country lock), a missing address, no answer… */
+private fun previewError(e: androidx.media3.common.PlaybackException): String {
+    val code = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+    val why = when {
+        code == 401 || code == 403 || code == 451 -> "Refused (HTTP $code): this channel is probably locked to another country."
+        code == 404 || code == 410 -> "The channel's address is gone (HTTP $code)."
+        code == 502 -> "Its server didn't answer properly (HTTP 502)."
+        code != null -> "Its server said HTTP $code."
+        e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Couldn't connect to its server."
+        e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Its server didn't answer in time."
+        e.errorCode in 4000..4999 -> "This device can't play its video format."
+        else -> "It didn't open (${e.errorCodeName})."
+    }
+    return "$why\n${if (isTv) "OK again" else "Tap again"} tries the full player."
 }
