@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.sherazi5110.cloudstream.I18n
 import io.github.sherazi5110.cloudstream.Sports
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -220,7 +221,7 @@ private fun SportCard(group: String, live: Int, selected: Boolean, onClick: () -
         .then(if (selected) Modifier.border(3.dp, Color.White, shape) else Modifier)) {
         Text(sportEmoji[group] ?: "🏟️", fontSize = if (isWide) 44.sp else 36.sp, modifier = Modifier.align(Alignment.TopEnd).padding(10.dp))
         if (live > 0) LivePill("$live live", Modifier.align(Alignment.TopStart).padding(10.dp), small = true)
-        Text(group.uppercase(), fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = if (isWide) 20.sp else 17.sp, color = Color.White,
+        Text(I18n.tr(group).uppercase(), fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = if (isWide) 20.sp else 17.sp, color = Color.White,
             lineHeight = 20.sp, maxLines = 2, modifier = Modifier.align(Alignment.BottomStart).padding(12.dp))
     }
 }
@@ -256,7 +257,8 @@ private fun ScoreCard(m: Sports.Match, modifier: Modifier, events: List<Sports.E
         .clip(shape).background(Brush.linearGradient(sportColors(m.group)), shape).grain().padding(horizontal = 18.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         when {
-            m.live -> LivePill("Live " + (m.minute?.let { "$it'" } ?: m.status))
+            // Cricket's status is just "Live": it was shown twice ("Live Live").
+            m.live -> LivePill((m.minute?.let { "$it'" } ?: m.status.takeUnless { it.isBlank() || it.equals("live", true) })?.let { "Live $it" } ?: "Live")
             m.upcoming -> LivePill(startText(m.start))
             else -> Text(m.status, fontWeight = FontWeight.Bold, color = Color.White)
         }
@@ -329,7 +331,7 @@ private fun WeekStrip(day: java.time.LocalDate, onPick: (java.time.LocalDate) ->
         .border(1.dp, Palette.outline.copy(alpha = 0.6f), shape).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RoundButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Last week", size = 40.dp) { onPick(day.minusWeeks(1)) }
-            Text(day.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy")), style = MaterialTheme.typography.titleMedium,
+            Text(day.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", I18n.locale)), style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             RoundButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next week", size = 40.dp) { onPick(day.plusWeeks(1)) }
         }
@@ -342,7 +344,7 @@ private fun WeekStrip(day: java.time.LocalDate, onPick: (java.time.LocalDate) ->
                 Column(Modifier.weight(1f).card(RoundedCornerShape(50), focusScale = 1.08f) { onPick(d) }
                     .then(if (on) Modifier.background(Color.White, RoundedCornerShape(50)) else Modifier).padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(d.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()),
+                    Text(d.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW_STANDALONE, I18n.locale),
                         style = MaterialTheme.typography.labelMedium, color = if (on) Color(0xFF1A1A1A) else Palette.muted)
                     Text("${d.dayOfMonth}", style = MaterialTheme.typography.titleMedium, color = if (on) Color(0xFF1A1A1A) else Palette.text)
                 }
@@ -494,7 +496,7 @@ private fun startText(t: Long): String {
         today -> time
         today.plusDays(1) -> "Tomorrow $time"
         today.minusDays(1) -> "Yesterday $time"
-        else -> d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")) + " $time"
+        else -> d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", I18n.locale)) + " $time"
     }
 }
 

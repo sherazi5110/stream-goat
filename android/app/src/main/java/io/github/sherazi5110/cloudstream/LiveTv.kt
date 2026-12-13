@@ -524,6 +524,40 @@ object LiveTv {
     /** A channel that played: counted as working again. */
     fun markWorking(key: String) { if (healthMap()[key]?.ok == false) saveHealth(mapOf(key to Health(true, System.currentTimeMillis()))) }
 
+    private val hlsKnown = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    /**
+     * Whether [url] is a live playlist (HLS). Most addresses say so (.m3u8), but Samsung TV Plus and Plex ones have
+     * no ending and only redirect to one; ExoPlayer then read them as a video file and stopped ("None of the
+     * available extractors could read the stream"). Those are opened once to look.
+     */
+    suspend fun isHls(url: String, headers: Map<String, String>): Boolean {
+        if (!url.startsWith("http", true)) return false
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        if (path.endsWith(".m3u8") || path.endsWith(".m3u")) return true
+        if (Regex("\\.(ts|mp4|m4v|mkv|webm|mov|avi|flv|mpd|mp3|aac|m4a)$").containsMatchIn(path)) return false
+        hlsKnown[url]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val client = app.baseClient.newBuilder().callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build()
+                val request = okhttp3.Request.Builder().url(url).apply {
+                    header("User-Agent", headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: com.lagradost.cloudstream3.USER_AGENT)
+                    headers.forEach { (k, v) -> if (!k.equals("User-Agent", true)) header(k, v) }
+                }.build()
+                client.newCall(request).execute().use { r ->
+                    val type = r.header("Content-Type").orEmpty().lowercase()
+                    val buffer = ByteArray(1024)
+                    var n = 0
+                    r.body.byteStream().use { input ->
+                        while (n < buffer.size) { val got = input.read(buffer, n, buffer.size - n); if (got < 0) break; n += got }
+                    }
+                    "mpegurl" in type || r.request.url.encodedPath.lowercase().endsWith(".m3u8") ||
+                        "#extm3u" in String(buffer, 0, n, Charsets.UTF_8).lowercase()
+                }.also { hlsKnown[url] = it }
+            }.getOrDefault(false)
+        }
+    }
+
     /** null when the stream answers like a stream; otherwise why not, in a few words. */
     /** [probe]'s depth for a piece of video (read a little, not followed). */
     private const val SEGMENT = 9

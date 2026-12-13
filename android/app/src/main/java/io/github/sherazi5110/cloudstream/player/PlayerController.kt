@@ -572,11 +572,14 @@ class PlayerController(
         scope.launch {
             val url = if (source.startsWith("file:") || !needsProxy) source
                 else withContext(Dispatchers.Default) { StreamProxy.wrap(source, headers, expiredOk) }
+            // A TV address that only redirects to a live playlist (Samsung TV Plus, Plex): ExoPlayer must be told.
+            val liveHls = !hls && !inline && api is io.github.sherazi5110.cloudstream.LiveApi &&
+                io.github.sherazi5110.cloudstream.LiveTv.isHls(source, headers)
             if (engine !== opened || current?.url != link.url || released) return@launch
             val ahead = bufferAheadMs(variantUrl)
             engine.open(OpenRequest(
                 url = url, original = source, headers = headers, proxied = needsProxy, startMs = keep,
-                hls = hls || inline, dash = dash, softwareDecode = softwareDecode,
+                hls = hls || inline || liveHls, dash = dash, softwareDecode = softwareDecode,
                 bufferAheadMs = ahead, startBufferMs = Settings.startBufferMs, bufferMemoryMb = bufferMemoryMb(),
                 levelAudio = Settings.levelAudio, passthrough = Settings.passthrough, volume = boost, rate = speed,
                 zoom = zoom, hdrSurface = hdrSurface, live = isLive,

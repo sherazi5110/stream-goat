@@ -26,6 +26,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -195,11 +196,15 @@ internal fun LivePreviewPlayer(c: LiveTv.Channel) {
     val player = remember(c.key) {
         // Starts as soon as half a second is loaded (a preview doesn't need the full player's safety margin).
         val quick = androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 15_000, 500, 1_000).build()
-        androidx.media3.exoplayer.ExoPlayer.Builder(ctx).setLoadControl(quick).build().apply {
-            setMediaItem(androidx.media3.common.MediaItem.fromUri(StreamProxy.wrap(c.url, c.headers)))
-            playWhenReady = true
-            prepare()
-        }
+        androidx.media3.exoplayer.ExoPlayer.Builder(ctx).setLoadControl(quick).build().apply { playWhenReady = true }
+    }
+    // Told it's a live playlist when the address doesn't say so (Samsung TV Plus, Plex redirect to one).
+    LaunchedEffect(player) {
+        val hls = LiveTv.isHls(c.url, c.headers)
+        val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { StreamProxy.wrap(c.url, c.headers) }
+        player.setMediaItem(androidx.media3.common.MediaItem.Builder().setUri(uri)
+            .apply { if (hls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }.build())
+        player.prepare()
     }
     // "Opening…" until the first picture (or what went wrong).
     var state by remember(player) { mutableStateOf("Opening…") }
