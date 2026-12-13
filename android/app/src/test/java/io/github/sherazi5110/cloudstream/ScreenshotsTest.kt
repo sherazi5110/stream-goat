@@ -14,6 +14,7 @@ import org.junit.Test
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.asImageBitmap
 import io.github.sherazi5110.cloudstream.ui.GoatArt
@@ -524,4 +525,42 @@ internal fun WithActivityResults(content: @androidx.compose.runtime.Composable (
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides owner) { content() }
+}
+
+/** The "Join our Reddit community" banner on a phone and on a 1080p TV. */
+class CommunityBannerTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, maxPercentDifference = 0.1)
+
+    @Test fun phone() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        paparazzi.snapshot("community-phone") {
+            CloudStreamTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xCC000000)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    io.github.sherazi5110.cloudstream.ui.CommunityCard(false, {}, {}, {})
+                }
+            }
+        }
+    }
+}
+
+class TvCommunityBannerTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 1920, screenHeight = 1080,
+        density = com.android.resources.Density.XHIGH, orientation = com.android.resources.ScreenOrientation.LANDSCAPE), maxPercentDifference = 0.1)
+
+    @Test fun tv() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        paparazzi.snapshot("community-tv") {
+            CloudStreamTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xCC000000)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    io.github.sherazi5110.cloudstream.ui.CommunityCard(true, {}, {}, {})
+                }
+            }
+        }
+    }
 }

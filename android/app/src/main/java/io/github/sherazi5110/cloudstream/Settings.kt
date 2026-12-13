@@ -132,6 +132,14 @@ object Settings {
         set(v) = put("dns", v.name)
 
     /** Use system DNS for a while when the DNS-over-HTTPS resolver fails. */
+    /** "Join our Reddit community" once per version (Settings → About, or "Don't show again" on it). */
+    var communityBanner: Boolean
+        get() = string("community_banner", "true").toBoolean()
+        set(v) = put("community_banner", v)
+    /** The version the Reddit banner was last shown for. */
+    var communitySeen: String
+        get() = string("community_seen", "")
+        set(v) = put("community_seen", v)
     /** TV: the keyboard opens only when OK is pressed on a text box (off: as soon as a text box is selected, as before 13.1). */
     var keyboardOnOk: Boolean
         get() = string("keyboard_on_ok", "true").toBoolean()
