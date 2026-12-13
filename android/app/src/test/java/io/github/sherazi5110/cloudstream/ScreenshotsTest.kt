@@ -590,3 +590,36 @@ class LiveListLayoutTest {
         } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
     }
 }
+
+/** Live TV's guide (time grid) on a tablet, with a few programmes. */
+class LiveGuideLayoutTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.NEXUS_10.copy(orientation = com.android.resources.ScreenOrientation.LANDSCAPE), maxPercentDifference = 0.1)
+
+    @Test fun tablet() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        io.github.sherazi5110.cloudstream.ui.tvForTests = false
+        val now = 1_765_627_200_000L + 17 * 60_000L // 12:17
+        val names = listOf("00s Replay", "48 Hours", "5 Cops", "50 Cent Action", "60 Minutes", "70s Cinema", "90's Kids")
+        val list = names.mapIndexed { i, n -> LiveTv.Channel("k$i", "s", n, null, "United States", "http://x/$i.m3u8", epgId = "e$i", number = i + 1) }
+        val guide = LiveTv::class.java.getDeclaredField("guide").apply { isAccessible = true }.get(LiveTv) as MutableMap<String, List<LiveTv.Programme>>
+        list.forEachIndexed { i, c ->
+            var t = now - (20 + i * 7) * 60_000L
+            guide[c.epgId!!] = (0 until 8).map { k ->
+                val len = (25 + (i * 13 + k * 17) % 50) * 60_000L
+                LiveTv.Programme(t, t + len, "${c.name}: Episode ${k + 1}", "A short description of episode ${k + 1}.").also { t += len }
+            }
+        }
+        try {
+            paparazzi.snapshot("live-guide-tablet") {
+                CloudStreamTheme {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                        io.github.sherazi5110.cloudstream.ui.LiveGuide(list, setOf("k1"), { it.number }, now, 1, null, {}, {}, {}, {},
+                            androidx.compose.ui.Modifier.padding(16.dp))
+                    }
+                }
+            }
+        } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null; guide.clear() }
+    }
+}

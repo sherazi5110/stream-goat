@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.NetworkCheck
@@ -364,13 +365,15 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                         if (ok != null) App.toast("$ok of ${list.size} channels work" + if (ok < list.size) ". \"Hide not working\" leaves the others out." else "")
                     }
                 }
+                IconAction(Icons.Filled.SettingsRemote, "Remote and mouse guide") { RemoteHelp.show = true }
                 IconAction(Icons.Filled.Refresh, "Refresh") { onRefresh() }
                 IconAction(Icons.Filled.Settings, "Live TV sources") {
                     ProfileUi.guarded { if (wide) Nav.select(Tab.MORE) else Nav.open(Screen.SettingsPage(Section.LIVETV.name)) }
                 }
             }
     }
-    val chipRow: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    // withGroups: the category chips (the channel list and guide have them down the side instead).
+    val chipRowOf: @Composable (Boolean) -> Unit = { withGroups -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             checking?.let { (done, working) ->
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("Checking channels… $done of $checkTotal · $working work", style = MaterialTheme.typography.labelLarge, color = Palette.accent)
@@ -402,7 +405,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                         hideDead = !hideDead; LiveTv.hideNotWorking = hideDead
                     }
                 }
-                val chips = listOf("All", "★ Favourites") + groups
+                val chips = if (withGroups) listOf("All", "★ Favourites") + groups else emptyList()
                 items(chips) { g ->
                     val on = g == filter
                     val count = when (g) { "All" -> all.size; "★ Favourites" -> favourites.size; else -> null }
@@ -410,10 +413,11 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                 }
             }
     } }
+    val chipRow: @Composable () -> Unit = { chipRowOf(true) }
 
     // On now, Starting soon and Tonight: programmes from the guide on the channels showing.
     // TVs and tablets: the compact channel list (categories · channels · preview), unless Cards is picked in Settings.
-    if (wide && io.github.sherazi5110.cloudstream.Settings.liveLayout == "list") {
+    if (wide && io.github.sherazi5110.cloudstream.Settings.liveLayout != "cards") {
         val numbers = remember(all) { all.withIndex().associate { (i, c) -> c.key to (c.number.takeIf { it > 0 } ?: (i + 1)) } }
         val filters = remember(groups, favourites) { listOf("All") + (if (favourites.isNotEmpty()) listOf("★ Favourites") else emptyList()) + groups }
         val merged = remember(all) { LiveTv.mergeSame(all) }
@@ -421,8 +425,10 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
             merged.flatMap { c -> c.groups.ifEmpty { listOf("Other") } }.groupingBy { it }.eachCount() +
                 mapOf("All" to merged.size, "★ Favourites" to merged.count { it.key in favourites })
         }
-        LiveChannelList(remember(shown) { LiveTv.mergeSame(shown) }, filters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, toolbar,
-            onPlay = { c -> LivePlayback.play(scope, c, shown) }, onMenu = { c -> holdFavourite(c) })
+        LiveChannelList(remember(shown) { LiveTv.mergeSame(shown) }, filters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, { Column { toolbar(); chipRowOf(false) } },
+            onPlay = { c -> LivePlayback.play(scope, c, shown) }, onMenu = { c -> holdFavourite(c) },
+            onFavourite = { c -> val adding = c.key !in favourites; LiveTv.toggleFavourite(c); favVersion++
+                App.toast(if (adding) "★ ${c.name} added to favourites" else "${c.name} removed from favourites") })
         return
     }
     val listings = remember(shown, now, guideVersion) { LiveListings.of(shown, now) }

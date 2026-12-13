@@ -113,6 +113,7 @@ fun AppRoot() {
         @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
         val calm = if (isTv) arrayOf(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) else emptyArray()
         CompositionLocalProvider(LocalWide provides wide, Glass.LocalHaze provides (if (top is Screen.Player || top is Screen.WebPlayer) null else haze), *calm) {
+            RemoteHelpDialog()
             if (top is Screen.Player) {
                 PlayerScreen(top)
                 return@CompositionLocalProvider

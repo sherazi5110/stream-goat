@@ -551,8 +551,9 @@ private fun LiveTvSection() {
     if (isWide) {
         Heading("Layout")
         var layout by remember { mutableStateOf(Settings.liveLayout) }
-        ChoiceChips(listOf("list", "cards"), { if (it == "list") "Channel list" else "Cards" }, { it == layout }) { layout = it; Settings.liveLayout = it }
-        Hint("Channel list: categories, channels and a preview with what's on now and next. Cards: the channel cards and guide rows.")
+        ChoiceChips(listOf("list", "guide", "cards"), { when (it) { "list" -> "Channel list"; "guide" -> "TV guide"; else -> "Cards" } }, { it == layout }) { layout = it; Settings.liveLayout = it }
+        PillButton("Remote and mouse guide", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) { RemoteHelp.show = true }
+        Hint("Channel list: categories, channels and a preview with what's on now and next. TV guide: the same with a time grid of the programmes. Cards: the channel cards and guide rows.")
     }
     if (sources.isEmpty()) Hint("No sources yet. Add an M3U playlist (with an optional XMLTV guide), an Xtream Codes login, or a Stremio add-on with TV channels.")
     sources.forEach { src ->

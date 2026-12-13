@@ -132,6 +132,10 @@ object Settings {
         set(v) = put("dns", v.name)
 
     /** Use system DNS for a while when the DNS-over-HTTPS resolver fails. */
+    /** The remote and mouse guide was shown (TVs see it once, the first time Live TV opens). */
+    var remoteHelpSeen: Boolean
+        get() = string("remote_help_seen", "false").toBoolean()
+        set(v) = put("remote_help_seen", v)
     /** "Join our Reddit community" once per version (Settings → About, or "Don't show again" on it). */
     var communityBanner: Boolean
         get() = string("community_banner", "true").toBoolean()

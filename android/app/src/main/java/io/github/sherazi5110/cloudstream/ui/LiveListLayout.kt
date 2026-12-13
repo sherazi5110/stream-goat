@@ -60,7 +60,11 @@ internal fun LiveChannelList(
     toolbar: @Composable () -> Unit,
     onPlay: (LiveTv.Channel) -> Unit,
     onMenu: (LiveTv.Channel) -> Unit,
+    onFavourite: (LiveTv.Channel) -> Unit = {},
 ) {
+    // List (channels and a preview) or Guide (the time grid); kept in Settings → Live TV → Layout.
+    var mode by remember { mutableStateOf(if (io.github.sherazi5110.cloudstream.Settings.liveLayout == "guide") "guide" else "list") }
+    androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(800); RemoteHelp.firstTime() }
     var selected by remember { mutableStateOf<LiveTv.Channel?>(null) }
     var preview by remember { mutableStateOf<LiveTv.Channel?>(null) }
     val tv = isTv
@@ -70,7 +74,16 @@ internal fun LiveChannelList(
         Row(Modifier.fillMaxSize().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             // Categories, with how many channels each has
             Column(Modifier.width(220.dp).fillMaxHeight().background(Palette.surface, RoundedCornerShape(22.dp)).padding(10.dp)) {
-                Text("Channels", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 6.dp))
+                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Palette.surfaceHigh, RoundedCornerShape(50)).padding(3.dp)) {
+                    listOf("list" to "Channels", "guide" to "Guide").forEach { (m, label) ->
+                        val on = mode == m
+                        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1,
+                            color = if (on) Palette.onAccent else Palette.text,
+                            modifier = Modifier.weight(1f).card(RoundedCornerShape(50), focusScale = 1.02f) {
+                                mode = m; io.github.sherazi5110.cloudstream.Settings.liveLayout = m
+                            }.background(if (on) Palette.accent else Color.Transparent, RoundedCornerShape(50)).padding(vertical = 7.dp))
+                    }
+                }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(filters, key = { "f|$it" }) { f ->
                         val on = f == filter
@@ -83,6 +96,11 @@ internal fun LiveChannelList(
                         }
                     }
                 }
+            }
+            if (mode == "guide") {
+                LiveGuide(shown, favourites, numberOf, now, guideVersion, preview, onPreview = { preview = it; selected = it },
+                    onPlay = onPlay, onMenu = onMenu, onFavourite = onFavourite, modifier = Modifier.weight(1f).fillMaxHeight())
+                return@Row
             }
             // Channels: logo, name, what's on, ★ and number, close together like IPTV players
             LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -97,6 +115,7 @@ internal fun LiveChannelList(
                         }.background(if (previewing) Palette.accent.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(12.dp))
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.width(3.dp).height(28.dp).background(if (previewing) Palette.accent else Color.Transparent, RoundedCornerShape(2.dp)))
                         Text(numberOf(c).toString(), style = MaterialTheme.typography.labelMedium, color = if (previewing) Palette.accent else Palette.muted,
                             textAlign = TextAlign.End, maxLines = 1, modifier = Modifier.width(40.dp).padding(end = 10.dp))
                         ChannelLogo(c, 36.dp)
@@ -169,21 +188,39 @@ private fun clock(t: Long) = java.text.SimpleDateFormat("HH:mm", java.util.Local
 
 /** A small preview of the channel, with sound, in the panel (ExoPlayer, through the stream proxy for the headers). */
 @Composable
-private fun LivePreviewPlayer(c: LiveTv.Channel) {
+internal fun LivePreviewPlayer(c: LiveTv.Channel) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     val direct = c.url.startsWith("http", true)
     if (!direct) { Text("Press OK again to watch", style = MaterialTheme.typography.bodyMedium, color = Palette.muted); return }
     val player = remember(c.key) {
-        androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build().apply {
+        // Starts as soon as half a second is loaded (a preview doesn't need the full player's safety margin).
+        val quick = androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 15_000, 500, 1_000).build()
+        androidx.media3.exoplayer.ExoPlayer.Builder(ctx).setLoadControl(quick).build().apply {
             setMediaItem(androidx.media3.common.MediaItem.fromUri(StreamProxy.wrap(c.url, c.headers)))
             playWhenReady = true
             prepare()
         }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
+    // "Opening…" until the first picture (or what went wrong).
+    var state by remember(player) { mutableStateOf("Opening…") }
+    DisposableEffect(player) {
+        val l = object : androidx.media3.common.Player.Listener {
+            override fun onPlaybackStateChanged(s: Int) { if (s == androidx.media3.common.Player.STATE_READY) state = "" }
+            override fun onPlayerError(e: androidx.media3.common.PlaybackException) { state = "This channel didn't open. OK again tries the full player." }
+        }
+        player.addListener(l)
+        onDispose { player.removeListener(l); player.release() }
+    }
     androidx.compose.ui.viewinterop.AndroidView(
         factory = { context -> androidx.media3.ui.PlayerView(context).apply { useController = false; this.player = player } },
         update = { it.player = player },
         modifier = Modifier.fillMaxSize(),
     )
+    if (state.isNotEmpty()) Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        Text(state, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center, modifier = Modifier.padding(12.dp))
+    }
+    Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.BottomCenter) {
+        Text(if (isTv) "OK again for full screen" else "Tap again for full screen", style = MaterialTheme.typography.labelSmall, color = Color.White,
+            modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp))
+    }
 }

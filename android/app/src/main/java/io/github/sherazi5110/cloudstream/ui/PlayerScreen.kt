@@ -36,6 +36,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.CalendarViewWeek
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -249,16 +259,20 @@ fun PlayerScreen(screen: Screen.Player) {
     val liveChannels = screen.channels; val liveChannel = screen.channel
     var liveList by remember(screen) { mutableStateOf(false) }
     var liveMenu by remember(screen) { mutableStateOf(false) }
+    // OK (or a tap) on the picture: the channel's banner with buttons; it hides itself after 8 s without a key.
+    var liveBar by remember(screen) { mutableStateOf(RemoteHelp.barAfterZap.also { RemoteHelp.barAfterZap = false }) }
+    LaunchedEffect(liveBar, poke) { if (liveBar) { delay(8_000); liveBar = false } }
     var bannerUntil by remember(screen) { mutableStateOf(if (liveChannel != null) System.currentTimeMillis() + 5000 else 0L) }
     var bannerTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(bannerUntil) { val wait = bannerUntil - System.currentTimeMillis(); if (wait > 0) { delay(wait); bannerTick++ } }
     val showBanner = { bannerUntil = System.currentTimeMillis() + 5000 }
     // The channel list or menu closed: the picture takes the remote again (↑/↓ change channel, ← the list…).
-    LaunchedEffect(liveList, liveMenu) { if (liveChannel != null && !liveList && !liveMenu && !controls && sheet == null) { delay(50); runCatching { rootFocus.requestFocus() } } }
+    LaunchedEffect(liveList, liveMenu, liveBar) { if (liveChannel != null && !liveList && !liveMenu && !liveBar && !controls && sheet == null) { delay(50); runCatching { rootFocus.requestFocus() } } }
 
     BackHandler {
         when {
             liveMenu -> liveMenu = false
+            liveBar -> liveBar = false
             liveList -> liveList = false
             sheet == Sheet.SOURCES && !c.started && c.current == null -> Nav.back()
             sheet != null -> sheet = null
@@ -287,16 +301,18 @@ fun PlayerScreen(screen: Screen.Player) {
                     KeyEvent.KEYCODE_MEDIA_NEXT -> { c.next?.let { Nav.replace(Screen.Player(c.api, c.response, it)) }; true }
                     KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> zap(-1)
                     KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> zap(1)
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!controls && sheet == null && countdownLeft > 0) { playNext(); true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (liveBar || liveList || liveMenu) false
+                        else if (liveChannel != null && !controls && sheet == null && c.started) { liveBar = true; true }
+                        else if (!controls && sheet == null && countdownLeft > 0) { playNext(); true }
                         else if (!controls && sheet == null && c.activeSegment != null) { c.skipSegment(); true }
                         else if (!controls && c.started && sheet == null) { c.togglePause(); controls = true; true } else false
                     // Live TV with the picture alone on screen: the channel keys of a TV remote.
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (liveChannel != null && liveChannels != null && !controls && sheet == null && !liveList && !liveMenu) {
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (liveBar) false else if (liveChannel != null && liveChannels != null && !controls && sheet == null && !liveList && !liveMenu) {
                         zap(if (e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
                     } else if (!controls && c.started && sheet == null && !liveList && !liveMenu) { controls = true; true } else false
-                    KeyEvent.KEYCODE_DPAD_LEFT -> if (liveChannel != null && liveChannels != null && !controls && sheet == null && !liveList && !liveMenu) { liveList = true; true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (liveBar) false else if (liveChannel != null && liveChannels != null && !controls && sheet == null && !liveList && !liveMenu) { liveList = true; true }
                         else if (!controls && c.started && sheet == null && !liveList && !liveMenu) { c.seekBy(-10_000); true } else false
-                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> if (liveChannel != null && !controls && sheet == null && !liveList && !liveMenu) { showBanner(); true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> if (liveBar) false else if (liveChannel != null && !controls && sheet == null && !liveList && !liveMenu) { showBanner(); true }
                         else if (e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && !controls && c.started && sheet == null && !liveList && !liveMenu) { c.seekBy(10_000); true } else false
                     KeyEvent.KEYCODE_MENU -> if (liveChannel != null && sheet == null && !liveList) { liveMenu = true; true }
                         else if (!controls && c.started && sheet == null) { controls = true; true } else false
@@ -339,7 +355,7 @@ fun PlayerScreen(screen: Screen.Player) {
         } else {
             // On a TV too: a remote sends no pointer events, but a mouse (an air mouse) then works as on a phone:
             // click for the controls, double-click ±10 s, hold and drag for volume and brightness, the wheel for volume.
-            Gestures(locked, onTap = { controls = !controls; poke++ }, onSeek = { c.seekBy(it); poke++ }, onPinch = { pinch = (pinch * it).coerceIn(1f, 4f) })
+            Gestures(locked, onTap = { if (liveChannel != null && !controls) liveBar = !liveBar else controls = !controls; poke++ }, onSeek = { c.seekBy(it); poke++ }, onPinch = { pinch = (pinch * it).coerceIn(1f, 4f) })
             if (c.buffering && c.error == null) Spinner(Modifier.fillMaxSize())
             if (c.slowWarning && c.error == null) {
                 Row(Modifier.align(Alignment.TopCenter).padding(top = 72.dp).widthIn(max = 640.dp)
@@ -387,8 +403,23 @@ fun PlayerScreen(screen: Screen.Player) {
 
         if (liveChannel != null) {
             bannerTick.let { }
-            if (!controls && sheet == null && !liveList && System.currentTimeMillis() < bannerUntil)
-                ChannelBanner(liveChannel, liveChannels, c.measured, Modifier.align(Alignment.BottomCenter))
+            if (!controls && sheet == null && !liveList && !liveMenu && (liveBar || System.currentTimeMillis() < bannerUntil))
+                Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+                    ChannelBanner(liveChannel, liveChannels, c.measured, Modifier)
+                    if (liveBar) {
+                        var fav by remember(liveChannel) { mutableStateOf(liveChannel.key in io.github.sherazi5110.cloudstream.LiveTv.favourites()) }
+                        LiveBar(c.playing, fav, hasList = liveChannels != null,
+                            onZap = { RemoteHelp.barAfterZap = true; zap(it); poke++ },
+                            onChannels = { liveBar = false; liveList = true },
+                            onGuide = { io.github.sherazi5110.cloudstream.Settings.liveLayout = "guide"; Nav.back() },
+                            onFavourite = { fav = io.github.sherazi5110.cloudstream.LiveTv.toggleFavourite(liveChannel); poke++ },
+                            onPause = { c.togglePause(); poke++ },
+                            onSheet = { liveBar = false; sheet = it },
+                            onMore = { liveBar = false; controls = true },
+                            onHelp = { RemoteHelp.show = true })
+                    } else if (isTv) Text("OK  buttons     ◀  channels     ▲ ▼  change channel", style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 10.dp))
+                }
             if (liveList && liveChannels != null) LiveChannelList(liveChannels, liveChannel, Modifier.align(Alignment.CenterStart),
                 onPick = { ch -> liveList = false; if (ch.key != liveChannel.key) LivePlayback.play(scope, ch, liveChannels, replace = true) },
                 onClose = { liveList = false })
@@ -867,6 +898,30 @@ private fun ChannelBanner(ch: io.github.sherazi5110.cloudstream.LiveTv.Channel, 
             cur?.let { ProgressLine(((now - it.start).toFloat() / (it.stop - it.start).coerceAtLeast(1)).coerceIn(0f, 1f), Modifier.widthIn(max = 300.dp).padding(vertical = 6.dp)) }
             next?.let { Text("Next  ${time.format(Date(it.start))}  ${it.title}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
         }
+    }
+}
+
+/** The live bar's buttons: what the remote's keys do, for a mouse or a finger too (no hidden "hold" gestures). */
+@Composable
+private fun LiveBar(playing: Boolean, favourite: Boolean, hasList: Boolean, onZap: (Int) -> Unit, onChannels: () -> Unit, onGuide: () -> Unit,
+                    onFavourite: () -> Unit, onPause: () -> Unit, onSheet: (Sheet) -> Unit, onMore: () -> Unit, onHelp: () -> Unit) {
+    val first = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
+    androidx.compose.foundation.lazy.LazyRow(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 18.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
+        if (hasList) {
+            item { PillButton("Channels", Icons.Filled.List, Modifier.focusRequester(first), compact = true) { onChannels() } }
+            item { PillButton("Previous", Icons.Filled.KeyboardArrowUp, primary = false, compact = true) { onZap(-1) } }
+            item { PillButton("Next", Icons.Filled.KeyboardArrowDown, primary = false, compact = true) { onZap(1) } }
+        }
+        item { PillButton("TV guide", Icons.Filled.CalendarViewWeek, if (hasList) Modifier else Modifier.focusRequester(first), primary = !hasList, compact = true) { onGuide() } }
+        item { PillButton(if (favourite) "Favourite" else "Add to favourites", if (favourite) Icons.Filled.Star else Icons.Filled.StarBorder, primary = false, compact = true) { onFavourite() } }
+        item { PillButton(if (playing) "Pause" else "Play", if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, primary = false, compact = true) { onPause() } }
+        item { PillButton("Subtitles", Icons.Filled.ClosedCaption, primary = false, compact = true) { onSheet(Sheet.SUBTITLES) } }
+        item { PillButton("Audio", Icons.Filled.Audiotrack, primary = false, compact = true) { onSheet(Sheet.AUDIO) } }
+        item { PillButton("Another link", Icons.Filled.SwapHoriz, primary = false, compact = true) { onSheet(Sheet.SOURCES) } }
+        item { PillButton("More controls", Icons.Filled.Tune, primary = false, compact = true) { onMore() } }
+        item { PillButton("Remote help", Icons.Filled.SettingsRemote, primary = false, compact = true) { onHelp() } }
     }
 }
 
