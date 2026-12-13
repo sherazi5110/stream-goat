@@ -35,7 +35,7 @@ object TvKeyboard {
     @OptIn(ExperimentalComposeUiApi::class)
     @Composable
     fun Provide(content: @Composable () -> Unit) {
-        if (!isTv) return content()
+        if (!isTv || !io.github.sherazi5110.cloudstream.Settings.keyboardOnOk) return content()
         InterceptPlatformTextInput(interceptor) { content() }
     }
 }

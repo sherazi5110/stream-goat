@@ -132,6 +132,19 @@ object Settings {
         set(v) = put("dns", v.name)
 
     /** Use system DNS for a while when the DNS-over-HTTPS resolver fails. */
+    /** TV: the keyboard opens only when OK is pressed on a text box (off: as soon as a text box is selected, as before 13.1). */
+    var keyboardOnOk: Boolean
+        get() = string("keyboard_on_ok", "true").toBoolean()
+        set(v) = put("keyboard_on_ok", v)
+    /** TV: an accent ▶ in the middle of the selected poster (as before 13.1). */
+    var posterPlayIcon: Boolean
+        get() = string("poster_play_icon", "false").toBoolean()
+        set(v) = put("poster_play_icon", v)
+    /** TVs and tablets: smaller episode cards, more per row (off: the larger ones from before 13.1). */
+    var compactEpisodes: Boolean
+        get() = string("compact_episodes", "true").toBoolean()
+        set(v) = put("compact_episodes", v)
+
     /** Poster and card size: "small", "medium" or "large" (Settings → Appearance). */
     var posterSize: String
         get() = string("poster_size", "medium")

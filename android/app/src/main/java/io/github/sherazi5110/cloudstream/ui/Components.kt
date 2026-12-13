@@ -424,6 +424,11 @@ fun PosterCard(
             item.scoreText()?.let { ScoreBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             WatchedStamp(item)
             PosterRating(item, Modifier.align(Alignment.BottomStart).padding(6.dp))
+            // The ▶ on the selected poster: off unless turned on (Settings → Appearance; the border shows the selection).
+            if (selected && isTv && io.github.sherazi5110.cloudstream.Settings.posterPlayIcon) Box(Modifier.align(Alignment.Center).size(width * 0.36f)
+                .shadow(10.dp, CircleShape).background(Palette.accentBrush, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(Icons.Filled.PlayArrow, null, tint = Palette.onAccent, modifier = Modifier.size(width * 0.2f))
+            }
         }
         Text(
             // Always two lines tall: rows of one- and two-line titles changed height as they scrolled, which moved the

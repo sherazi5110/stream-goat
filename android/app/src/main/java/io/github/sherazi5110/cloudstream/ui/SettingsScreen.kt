@@ -265,7 +265,18 @@ private fun AppearanceSection() {
     ChoiceChips(listOf("small", "medium", "large"), { it.replaceFirstChar { c -> c.uppercase() } }, { it == posterSize }) {
         posterSize = it; Settings.posterSize = it; ScaleState.version++
     }
-    Hint("Posters and cards on Home, Search, Discover and the other grids. Small fits more on the screen.")
+    Hint("Posters and cards on Home, Search, Discover and the other grids. Small fits more on the screen. Medium is the size from before 13.1.")
+    var compactEps by remember { mutableStateOf(Settings.compactEpisodes) }
+    SwitchRow("Compact episode cards", "Smaller episode cards on TVs and tablets, so more show at once. Off: the larger ones from before.", compactEps) {
+        compactEps = it; Settings.compactEpisodes = it }
+    if (isTv) {
+        var okKeyboard by remember { mutableStateOf(Settings.keyboardOnOk) }
+        SwitchRow("Keyboard opens on OK", "The keyboard opens when you press OK on a text box. Off: as soon as a text box is selected (restart the app).", okKeyboard) {
+            okKeyboard = it; Settings.keyboardOnOk = it }
+        var playIcon by remember { mutableStateOf(Settings.posterPlayIcon) }
+        SwitchRow("Play icon on the selected poster", "A ▶ in the middle of the poster the remote is on, as before 13.1.", playIcon) {
+            playIcon = it; Settings.posterPlayIcon = it }
+    }
     Heading("Language")
     ChoiceChips(io.github.sherazi5110.cloudstream.I18n.languages.keys.toList(), { io.github.sherazi5110.cloudstream.I18n.languages.getValue(it) },
         { it == Settings.appLanguage }) { io.github.sherazi5110.cloudstream.I18n.change(it) }
