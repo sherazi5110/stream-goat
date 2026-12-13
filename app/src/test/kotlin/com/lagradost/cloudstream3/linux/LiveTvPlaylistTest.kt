@@ -70,6 +70,7 @@ class LiveTvPlaylistTest {
         }
         route("/ok/master.m3u8", 200, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow.m3u8\n")
         route("/ok/low.m3u8", 200, "#EXTM3U\n#EXTINF:6,\nseg1.ts\n")
+        route("/ok/seg1.ts", 200, "G" + "\u0000".repeat(500))
         route("/dead/master.m3u8", 200, "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=800000\nlow.m3u8\n")  // its quality is gone
         route("/page", 200, "<!DOCTYPE html><html><body>Watch live on our site</body></html>")
         route("/ts", 200, "G" + "\u0000".repeat(500))
@@ -86,9 +87,9 @@ class LiveTvPlaylistTest {
             assertEquals(6 to 2, last)
             val why = list.associate { it.name to LiveTv.health(it) }
             assertTrue(why.getValue("ok")!!.ok && why.getValue("ts")!!.ok)
-            assertEquals("gone (HTTP 404)", why.getValue("dead")!!.why)
+            assertEquals("gone (HTTP 404 from 127.0.0.1)", why.getValue("dead")!!.why)
             assertEquals("a web page, not a stream", why.getValue("page")!!.why)
-            assertTrue(why.getValue("blocked")!!.why!!.startsWith("refused (HTTP 403)"))
+            assertTrue(why.getValue("blocked")!!.why!!.startsWith("refused (HTTP 403 from 127.0.0.1)"))
             assertEquals("its server refused the connection", why.getValue("down")!!.why)
         } finally {
             server.stop(0)
