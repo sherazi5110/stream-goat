@@ -30,6 +30,10 @@ class YtLiveProbe {
         val home = await { Yt.home().first() }
         println("HOME " + home.map { it.title + ":" + it.items.size })
         val music = await { kotlinx.coroutines.withTimeoutOrNull(15_000) { var last = emptyList<Yt.Row>(); Yt.music().collect { last = it }; last } ?: emptyList() }
+        for ((n, f) in listOf("TRENDING" to { Yt.trending() }, "LIVE" to { Yt.live() }, "NEWS" to { Yt.news() }, "GAMING" to { Yt.gaming() }, "SPORTS" to { Yt.sports() })) {
+            val r = await { kotlinx.coroutines.withTimeoutOrNull(15_000) { var last = emptyList<Yt.Row>(); f().collect { last = it }; last } ?: emptyList() }
+            println("$n " + r.sumOf { it.items.count { i -> i.isVideo } })
+        }
         println("MUSIC " + music.map { it.title + ":" + it.items.count { i -> i.isVideo } })
     }
 }

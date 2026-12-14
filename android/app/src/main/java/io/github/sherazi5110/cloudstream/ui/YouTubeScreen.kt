@@ -72,6 +72,8 @@ private sealed interface YtPage {
     data class Search(val query: String) : YtPage
     data class Channel(val item: Yt.Item) : YtPage
     data class Playlist(val item: Yt.Item) : YtPage
+    /** One of Home's topics (Music, Trending, Live…). */
+    data class Topic(val name: String) : YtPage
 }
 
 /** A page's videos, loaded once and kept while you move around the app. */
@@ -96,7 +98,34 @@ private object YtTab {
     var loadedFor = -1
     /** Goes up with Refresh: the page showing loads again. */
     var refreshes by mutableStateOf(0)
-    fun refresh() { stack.lastOrNull()?.let { feeds.remove(it) }; refreshes++ }
+    fun refresh() {
+        Yt.forgetPages()
+        feeds.clear(); homeChips.clear()
+        refreshes++
+    }
+
+    /**
+     * Home's row, as in MeeTube: All, your most-watched channels (from your history), then topics. The selected one
+     * shows under Home (null: All).
+     */
+    val homeChips = mutableStateListOf<Pair<String, YtPage>>()
+    var homeChip by mutableStateOf<YtPage?>(null)
+    val topics = listOf("Music", "Bollywood", "Technology", "Live", "News", "Gaming", "Sports")
+    fun loadChips(scope: CoroutineScope) {
+        if (homeChips.isNotEmpty()) return
+        homeChips += topics.map { it to YtPage.Topic(it) }
+        if (!Yt.signedIn) return
+        scope.launch {
+            val channels = runCatching { Yt.history().items }.getOrDefault(emptyList())
+                .filter { it.channelId != null }.groupBy { it.channelId }.entries.sortedByDescending { it.value.size }.take(8)
+                .map { (id, v) ->
+                    val name = v.first().subtitle.substringBefore('•').trim()
+                    name to YtPage.Channel(v.first().copy(videoId = null, playlistId = null, channelId = id, title = name,
+                        type = com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_CHANNEL))
+                }.filter { it.first.isNotBlank() }
+            homeChips.addAll(0, channels)
+        }
+    }
     /** "Can't find anything to watch?" and other rows that aren't videos. */
     private fun keep(r: Yt.Row) = r.items.any { it.isVideo || it.isChannel || it.isPlaylist } && !r.title.startsWith("Can't find")
 
@@ -128,6 +157,13 @@ private object YtTab {
                     is YtPage.Search -> rows(f, Yt.search(p.query))
                     is YtPage.Channel -> rows(f, Yt.channel(p.item))
                     is YtPage.Playlist -> one(f, Yt.open(p.item))
+                    // Live, News, Gaming and Sports are YouTube's own feeds; the others are searches (YouTube's Music
+                    // and Trending feeds came back empty).
+                    is YtPage.Topic -> rows(f, when (p.name) {
+                        "Live" -> Yt.live(); "News" -> Yt.news(); "Gaming" -> Yt.gaming(); "Sports" -> Yt.sports()
+                        "Music" -> Yt.search("new music videos"); "Bollywood" -> Yt.search("bollywood songs")
+                        else -> Yt.search(p.name.lowercase())
+                    })
                 }
             }.onFailure { f.error = it.message ?: it.toString() }
             if (f.items.isEmpty() && f.error == null) f.done = true
@@ -185,13 +221,22 @@ fun YouTubeScreen() {
                 is YtPage.Search -> "Results for \"${page.query}\""
                 is YtPage.Channel -> page.item.title
                 is YtPage.Playlist -> page.item.title
+                is YtPage.Topic -> page.name
                 is YtPage.Section -> null
             }
             title?.let { Text(it, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            val onHome = page == YtPage.Section("Home")
+            if (onHome) {
+                LaunchedEffect(Yt.accountVersion, YtTab.refreshes) { YtTab.loadChips(App.scope) }
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item { Chip("All", YtTab.homeChip == null, compact = true) { YtTab.homeChip = null } }
+                    YtTab.homeChips.forEach { (label, p) -> item { Chip(label, YtTab.homeChip == p, compact = true) { YtTab.homeChip = p } } }
+                }
+            }
             if (YtTab.needsSignIn(page)) EmptyState("Sign in to see your ${(page as YtPage.Section).name.lowercase()}",
                 "Sign in with your Google account: you get your own Home feed, subscriptions, history and playlists, here and in Music.",
                 button = "Sign in") { signingIn = true }
-            else Feed(page, scope, wide)
+            else Feed(if (onHome) YtTab.homeChip ?: page else page, scope, wide)
         }
     }
     if (signingIn) YouTubeSignIn { signingIn = false }

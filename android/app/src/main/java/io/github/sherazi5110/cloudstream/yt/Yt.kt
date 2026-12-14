@@ -163,6 +163,13 @@ object Yt {
     fun channel(item: Item) = rows(content.getChannelObserve(item.raw))
     fun music() = rows(content.musicObserve)
     fun trending() = rows(content.trendingObserve)
+    fun live() = rows(content.liveObserve)
+    fun news() = rows(content.newsObserve)
+    fun gaming() = rows(content.gamingObserve)
+    fun sports() = rows(content.sportsObserve)
+
+    /** Refresh: the engine's kept pages are dropped, so Home comes again with new recommendations. */
+    fun forgetPages() { runCatching { service.invalidateCache() } }
 
     private suspend fun one(o: Observable<MediaGroup>): Row = withContext(Dispatchers.IO) { row(o.awaitFirstOrNull()) }
     suspend fun shorts() = one(content.shortsObserve)
