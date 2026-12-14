@@ -152,7 +152,7 @@ fun YouTubeScreen() {
     val scope = rememberCoroutineScope()
     val page = YtTab.stack.last()
     BackHandler(enabled = YtTab.stack.size > 1) { YtTab.stack.removeAt(YtTab.stack.lastIndex) }
-    LaunchedEffect(Unit) { io.github.sherazi5110.cloudstream.Music.pauseForVideo(); Yt.init(App.context); Yt.refreshAccount() }
+    LaunchedEffect(Unit) { Yt.init(App.context); Yt.refreshAccount() }
     var signingIn by remember { mutableStateOf(false) }
     val wide = isWide || isTv
     val edge = if (wide) 24.dp else 12.dp

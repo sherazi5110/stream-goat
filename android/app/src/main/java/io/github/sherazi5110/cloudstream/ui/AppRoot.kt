@@ -95,11 +95,7 @@ fun AppRoot() {
     // above the player, so playing a video and coming back doesn't reset it (it used to: Downloads → My list).
     val saved = rememberSaveableStateHolder()
     BackHandler(enabled = Nav.stack.isNotEmpty() || Nav.tab != Tab.HOME) { Nav.back() }
-    // Leaving the Music section stops the music (it keeps playing with the screen off or the app in the background).
-    androidx.compose.runtime.LaunchedEffect(Nav.tab) {
-        if (Nav.tab != Tab.MUSIC && io.github.sherazi5110.cloudstream.Music.current != null && !io.github.sherazi5110.cloudstream.Settings.musicBackground)
-            io.github.sherazi5110.cloudstream.Music.pauseForLeaving()
-    }
+    // Music and YouTube keep playing when you leave their tabs: their mini players carry on (only one plays at once).
     FocusKeeperRoot { keeper ->
     // The page and the glass background are what glass bars, sheets and menus blur (the bars are drawn beside
     // them, not inside, as the blur needs).
@@ -132,6 +128,8 @@ fun AppRoot() {
                     TopNav(Modifier.align(Alignment.TopCenter))
                     MiniPlayer(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).widthIn(max = 720.dp))
                 }
+                // The YouTube video away from its page: floating in the corner.
+                YtMiniPlayer(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 20.dp))
             } else Column(Modifier.fillMaxSize()) {
                 // Phone: Live TV, Sports, Music and YouTube open with the section chips (Home draws its own, in its list).
                 val chips = top == null && Nav.tab in sectionTabs() && Nav.tab != Tab.HOME
@@ -139,6 +137,7 @@ fun AppRoot() {
                     if (chips) SectionChips(Modifier.statusBarsPadding())
                     Box(Modifier.weight(1f).hazeSource(haze, zIndex = 1f)) { Content(top, saved) }
                 }
+                YtMiniPlayer(Modifier.padding(top = 6.dp))
                 if (top == null) { MiniPlayer(Modifier.padding(top = 6.dp)); FloatingBar() }
             }
             ProfileOverlays()

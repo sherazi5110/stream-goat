@@ -178,6 +178,7 @@ fun PlayerScreen(screen: Screen.Player) {
         val orientation = activity?.requestedOrientation
         view.keepScreenOn = true
         io.github.sherazi5110.cloudstream.Music.pauseForVideo()
+        YtSession.pause()
         onDispose {
             insets?.show(WindowInsetsCompat.Type.systemBars())
             if (!isTv) activity?.requestedOrientation = orientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED

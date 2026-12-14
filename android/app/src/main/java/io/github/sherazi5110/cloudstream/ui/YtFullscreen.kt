@@ -108,7 +108,7 @@ internal fun YtFullscreen(
         }.focusable()
         .pointerInput(Unit) { detectTapGestures(onTap = { if (sheet != null) sheet = null else hud = !hud }) }) {
         AndroidView({ c -> PlayerView(c).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; this.player = player } },
-            Modifier.fillMaxSize())
+            Modifier.fillMaxSize(), onRelease = { it.player = null })
 
         AnimatedVisibility(hud, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xC7040305), 0.26f to Color(0x1F040305),

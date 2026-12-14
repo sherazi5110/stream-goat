@@ -234,6 +234,8 @@ object Music {
 
     /** Plays [track]; the rest of [list] after it plays next. */
     fun play(track: Track, list: List<Track> = listOf(track)) {
+        // One thing at a time: a YouTube video playing waits.
+        runCatching { io.github.sherazi5110.cloudstream.ui.YtSession.pause() }
         queue = list
         current = track; loading = true; error = null; position = 0; length = track.seconds * 1000
         WebHistory.songs.add(HistoryStore.Entry(track.url, track.title, track.artist, track.thumbnail))
@@ -292,7 +294,7 @@ object Music {
         when {
             player.isPlaying -> { player.pause(); savePlace() }
             current != null && (player.media == null || resumeAt > 0 && !loading && player.length <= 0) -> current?.let { play(it, queue.ifEmpty { listOf(it) }) }
-            current != null -> player.play()
+            current != null -> { runCatching { io.github.sherazi5110.cloudstream.ui.YtSession.pause() }; player.play() }
         }
     }
 

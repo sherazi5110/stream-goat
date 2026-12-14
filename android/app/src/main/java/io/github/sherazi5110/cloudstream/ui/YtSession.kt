@@ -1,0 +1,198 @@
+package io.github.sherazi5110.cloudstream.ui
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.Player
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import com.lagradost.cloudstream3.SubtitleFile
+import com.lagradost.cloudstream3.utils.ExtractorLink
+import com.lagradost.cloudstream3.utils.ExtractorLinkType
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItemMetadata
+import io.github.sherazi5110.cloudstream.App
+import io.github.sherazi5110.cloudstream.yt.Yt
+import io.github.sherazi5110.cloudstream.yt.YouTubeApi
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The YouTube video playing, kept while you move around the app: the watch page shows it, and away from it the mini
+ * player does (a bar on phones, a floating video on tablets and TVs). One video at a time; a song or another video
+ * pauses it.
+ */
+object YtSession {
+    var item by mutableStateOf<Yt.Item?>(null)
+        private set
+    var meta by mutableStateOf<MediaItemMetadata?>(null)
+        private set
+    var error by mutableStateOf<String?>(null)
+    var subtitles by mutableStateOf<List<SubtitleFile>>(emptyList())
+        private set
+    var subChoice by mutableStateOf<Int?>(null)
+    var playing by mutableStateOf(false)
+        private set
+    var position by mutableLongStateOf(0L)
+        private set
+    var duration by mutableLongStateOf(0L)
+        private set
+    var speed by mutableFloatStateOf(1f)
+    var audioOnly by mutableStateOf(false)
+    var height by mutableStateOf(0)
+        private set
+    var width by mutableStateOf(0)
+        private set
+
+    // Every stream for the video, tried in turn when one doesn't play (then NewPipe's).
+    private val links = mutableStateListOf<ExtractorLink>()
+    private var linkIndex = 0
+    private var triedBackup = false
+    private var loadJob: Job? = null
+    private var ticker: Job? = null
+
+    private var created: ExoPlayer? = null
+    val player: ExoPlayer get() = created ?: build().also { created = it }
+
+    private fun build(): ExoPlayer {
+        val ctx = App.context
+        val http = DefaultHttpDataSource.Factory().setUserAgent(YouTubeApi.MEDIA_USER_AGENT).setAllowCrossProtocolRedirects(true)
+        return ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http))).build().apply {
+            playWhenReady = true
+            addListener(object : Player.Listener {
+                override fun onIsPlayingChanged(isPlaying: Boolean) {
+                    playing = isPlaying
+                    if (isPlaying) io.github.sherazi5110.cloudstream.Music.pauseForVideo()
+                }
+                override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { height = videoSize.height; width = videoSize.width }
+                override fun onPlaybackStateChanged(state: Int) {
+                    // The end: the next video, like YouTube's autoplay (the watch page follows it).
+                    if (state == Player.STATE_ENDED) next()?.let { n ->
+                        open(n)
+                        if (Nav.top is Screen.YtWatch) Nav.replace(Screen.YtWatch(n))
+                    }
+                }
+                override fun onPlayerError(e: androidx.media3.common.PlaybackException) = recover(e)
+            })
+        }
+    }
+
+    private fun next(): Yt.Item? = (meta?.nextVideo?.let(Yt::item) ?: meta?.suggestions?.firstOrNull()?.mediaItems?.firstOrNull()?.let(Yt::item))
+        ?.takeIf { it.isVideo && !it.shorts }
+
+    /** Plays [v] (nothing happens when it's already the one playing). */
+    fun open(v: Yt.Item) {
+        val id = v.videoId ?: return
+        if (item?.videoId == id) { if (!player.isPlaying && error == null) player.play(); return }
+        saveHistory()
+        item = v; meta = null; error = null; subtitles = emptyList(); subChoice = null; audioOnly = false
+        links.clear(); linkIndex = 0; triedBackup = false
+        player.stop(); player.clearMediaItems()
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
+        loadJob?.cancel()
+        loadJob = App.scope.launch {
+            launch {
+                runCatching {
+                    val found = mutableListOf<ExtractorLink>(); val subs = mutableListOf<SubtitleFile>()
+                    YouTubeApi.loadLinks(YouTubeApi.data(v), false, { subs += it }, { found += it })
+                    withContext(Dispatchers.Main) {
+                        if (item?.videoId != id) return@withContext
+                        subtitles = subs
+                        links.clear(); links += found; linkIndex = 0
+                        start(found.first(), emptyList(), 0)
+                    }
+                }.onFailure { if (item?.videoId == id) error = it.message ?: "Couldn't play this video" }
+            }
+            launch {
+                val m = withContext(Dispatchers.IO) { runCatching { Yt.service.mediaItemService.getMetadata(id) }.getOrNull() }
+                if (item?.videoId == id) meta = m
+            }
+        }
+        if (ticker?.isActive != true) ticker = App.scope.launch(Dispatchers.Main) {
+            while (true) { created?.let { position = it.currentPosition; duration = it.duration.coerceAtLeast(0) }; delay(500) }
+        }
+    }
+
+    /** Stops the video and closes the mini player. */
+    fun close() {
+        saveHistory()
+        loadJob?.cancel(); ticker?.cancel(); ticker = null
+        created?.let { it.stop(); it.clearMediaItems() }
+        item = null; meta = null; playing = false
+    }
+
+    /** Another video or a song started: this one waits. */
+    fun pause() { created?.takeIf { it.isPlaying }?.pause() }
+
+    fun toggle() { val p = created ?: return; if (p.isPlaying) p.pause() else p.play() }
+
+    private fun saveHistory() {
+        val id = item?.videoId ?: return
+        val at = created?.currentPosition ?: 0
+        if (at > 0) Yt.savePosition(id, at / 1000f)
+    }
+
+    /** Captions: [choice] is the subtitle's place in [subtitles]; null turns them off. */
+    fun pickSubtitle(choice: Int?) {
+        if (links.isEmpty()) return
+        subChoice = choice
+        start(links[linkIndex], choice?.let { listOfNotNull(subtitles.getOrNull(it)) }.orEmpty(), player.currentPosition)
+    }
+
+    fun defaultSubtitle(): Int? {
+        if (subtitles.isEmpty()) return null
+        val lang = java.util.Locale.getDefault().displayLanguage
+        return subtitles.indexOfFirst { it.lang.contains(lang, true) }.takeIf { it >= 0 }
+            ?: subtitles.indexOfFirst { it.lang.contains("English", true) }.takeIf { it >= 0 } ?: 0
+    }
+
+    private fun recover(e: androidx.media3.common.PlaybackException) {
+        val at = player.currentPosition
+        val id = item?.videoId ?: return
+        if (subChoice != null) {
+            // The captions failed, not the video: carry on without them.
+            subChoice = null
+            start(links[linkIndex], emptyList(), at)
+            App.toast("Captions aren't available for this video")
+            return
+        }
+        if (linkIndex + 1 < links.size) { linkIndex++; start(links[linkIndex], emptyList(), at); return }
+        if (!triedBackup) {
+            triedBackup = true
+            App.scope.launch {
+                val more = runCatching { YouTubeApi.fallbackLinks(id) }.getOrDefault(emptyList())
+                withContext(Dispatchers.Main) {
+                    if (item?.videoId != id) return@withContext
+                    if (more.isEmpty()) { error = "Couldn't play: ${e.errorCodeName}"; return@withContext }
+                    links += more; linkIndex++; start(links[linkIndex], emptyList(), at)
+                }
+            }
+            return
+        }
+        error = "Couldn't play: ${e.errorCodeName}"
+    }
+
+    /** Plays [link] (DASH, HLS or a file); captions only when [subs] has one, marked to show. */
+    private fun start(link: ExtractorLink, subs: List<SubtitleFile>, at: Long) {
+        val mime = when (link.type) { ExtractorLinkType.DASH -> MimeTypes.APPLICATION_MPD; ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8; else -> null }
+        val subConfigs = subs.mapIndexed { i, s ->
+            MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url)).setMimeType(MimeTypes.TEXT_VTT).setLabel(s.lang).setId("yt$i")
+                .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED).build()
+        }
+        player.setMediaItem(MediaItem.Builder().setUri(link.url).apply { mime?.let(::setMimeType) }.setSubtitleConfigurations(subConfigs).build(), at)
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subs.isEmpty())
+            .setPreferredTextLanguage(null).build()
+        player.prepare()
+        player.play()
+    }
+}

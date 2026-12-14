@@ -86,90 +86,22 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val wide = (isWide && androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600) || isTv
-    var meta by remember(id) { mutableStateOf<MediaItemMetadata?>(null) }
-    var error by remember(id) { mutableStateOf<String?>(null) }
+    // The video plays in the app-wide YouTube player: leaving this page, it carries on in the mini player.
+    LaunchedEffect(id) { YtSession.open(item) }
+    val player = YtSession.player
+    val meta = YtSession.meta
+    val error = YtSession.error
+    val subtitles = YtSession.subtitles
+    val subChoice = YtSession.subChoice
+    val captions = subChoice != null
+    val playing = YtSession.playing; val position = YtSession.position; val duration = YtSession.duration
+    val speed = YtSession.speed; val audioOnly = YtSession.audioOnly; val height = YtSession.height; val width = YtSession.width
     var full by remember { mutableStateOf(false) }
     var sideComments by remember { mutableStateOf(false) }
     val comments = remember(id) { mutableStateListOf<CommentItem>() }
     var nextComments by remember(id) { mutableStateOf<String?>(null) }
-    var subtitles by remember(id) { mutableStateOf<List<SubtitleFile>>(emptyList()) }
-    // Every stream for the video, tried in turn when one doesn't play (then NewPipe's).
-    val links = remember(id) { mutableStateListOf<ExtractorLink>() }
-    var linkIndex by remember(id) { mutableStateOf(0) }
-    var triedBackup by remember(id) { mutableStateOf(false) }
-
-    val player = remember {
-        val http = DefaultHttpDataSource.Factory().setUserAgent(YouTubeApi.MEDIA_USER_AGENT).setAllowCrossProtocolRedirects(true)
-        ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http))).build()
-            .apply { playWhenReady = true }
-    }
-    var position by remember { mutableLongStateOf(0L) }
-    var duration by remember { mutableLongStateOf(0L) }
-    var playing by remember { mutableStateOf(false) }
-    var speed by remember { mutableFloatStateOf(1f) }
-    var audioOnly by remember { mutableStateOf(false) }
-    // Captions load only when turned on, one track at a time: a refused caption file used to stop the whole video.
-    var subChoice by remember(id) { mutableStateOf<Int?>(null) }
-    val captions = subChoice != null
-    var height by remember { mutableStateOf(0) }
-    var width by remember { mutableStateOf(0) }
-
-    DisposableEffect(Unit) {
-        io.github.sherazi5110.cloudstream.Music.pauseForVideo()
-        val l = object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { height = videoSize.height; width = videoSize.width }
-            override fun onPlaybackStateChanged(state: Int) {
-                // The end: the next video, like YouTube's autoplay.
-                if (state == Player.STATE_ENDED) (meta?.nextVideo?.let(Yt::item) ?: meta?.suggestions?.firstOrNull()?.mediaItems?.firstOrNull()?.let(Yt::item))
-                    ?.takeIf { it.isVideo && !it.shorts }?.let { Nav.replace(Screen.YtWatch(it)) }
-            }
-            override fun onPlayerError(e: androidx.media3.common.PlaybackException) {
-                val at = player.currentPosition
-                if (subChoice != null) {
-                    // The captions failed, not the video: carry on without them.
-                    subChoice = null
-                    startLink(player, links[linkIndex], emptyList(), at)
-                    App.toast("Captions aren't available for this video")
-                    return
-                }
-                if (linkIndex + 1 < links.size) { linkIndex++; startLink(player, links[linkIndex], emptyList(), at); return }
-                if (!triedBackup) {
-                    triedBackup = true
-                    scope.launch {
-                        val more = runCatching { YouTubeApi.fallbackLinks(id) }.getOrDefault(emptyList())
-                        if (more.isEmpty()) { error = "Couldn't play: ${e.errorCodeName}"; return@launch }
-                        links += more; linkIndex++; startLink(player, links[linkIndex], emptyList(), at)
-                    }
-                    return
-                }
-                error = "Couldn't play: ${e.errorCodeName}"
-            }
-        }
-        player.addListener(l)
-        onDispose {
-            if (player.currentPosition > 0) Yt.savePosition(id, player.currentPosition / 1000f)
-            player.removeListener(l); player.release()
-        }
-    }
-    LaunchedEffect(Unit) { while (true) { position = player.currentPosition; duration = player.duration.coerceAtLeast(0); delay(500) } }
-
-    // The stream (the same links the app's player uses) and the page's details.
-    LaunchedEffect(id) {
-        error = null
-        launch {
-            runCatching {
-                val found = mutableListOf<ExtractorLink>(); val subs = mutableListOf<SubtitleFile>()
-                YouTubeApi.loadLinks(YouTubeApi.data(item), false, { subs += it }, { found += it })
-                subtitles = subs
-                links.clear(); links += found; linkIndex = 0
-                startLink(player, links.first(), emptyList(), 0)
-            }.onFailure { error = it.message ?: "Couldn't play this video" }
-        }
-        launch {
-            meta = withContext(Dispatchers.IO) { runCatching { Yt.service.mediaItemService.getMetadata(id) }.getOrNull() }
-            meta?.commentsKey?.let { key -> loadComments(key, comments) { nextComments = it } }
-        }
+    LaunchedEffect(id, meta?.commentsKey) {
+        if (comments.isEmpty()) meta?.commentsKey?.let { key -> loadComments(key, comments) { nextComments = it } }
     }
 
     BackHandler(enabled = full) { full = false }
@@ -198,26 +130,17 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
         }
     }
 
-    fun defaultSubtitle(): Int? {
-        if (subtitles.isEmpty()) return null
-        val lang = java.util.Locale.getDefault().displayLanguage
-        return subtitles.indexOfFirst { it.lang.contains(lang, true) }.takeIf { it >= 0 }
-            ?: subtitles.indexOfFirst { it.lang.contains("English", true) }.takeIf { it >= 0 } ?: 0
-    }
-    fun pickSubtitle(choice: Int?) {
-        if (links.isEmpty()) return
-        subChoice = choice
-        startLink(player, links[linkIndex], choice?.let { listOfNotNull(subtitles.getOrNull(it)) }.orEmpty(), player.currentPosition)
-    }
+    fun defaultSubtitle(): Int? = YtSession.defaultSubtitle()
+    fun pickSubtitle(choice: Int?) = YtSession.pickSubtitle(choice)
 
     val stage: @Composable (Modifier) -> Unit = { m ->
         VideoStage(m, player, item, meta, full, playing, position, duration, speed, audioOnly, captions, subtitles.isNotEmpty(), height, error,
             onPlay = { if (player.isPlaying) player.pause() else player.play() },
             onSeek = { player.seekTo(it) },
-            onSpeed = { speed = it; player.setPlaybackSpeed(it) },
+            onSpeed = { YtSession.speed = it; player.setPlaybackSpeed(it) },
             onAudio = {
-                audioOnly = !audioOnly
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly).build()
+                YtSession.audioOnly = !audioOnly
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, !audioOnly).build()
             },
             onCaptions = { pickSubtitle(if (captions) null else defaultSubtitle()) },
             onQuality = { h ->
@@ -236,7 +159,7 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
     if (full) {
         YtFullscreen(player, meta?.title ?: item.title, playing, position, duration, speed, height,
             subtitleNames = subtitles.map { it.lang }, subChoice = subChoice, defaultSubtitle = defaultSubtitle(), onPickSubtitle = ::pickSubtitle,
-            onSpeed = { speed = it; player.setPlaybackSpeed(it) },
+            onSpeed = { YtSession.speed = it; player.setPlaybackSpeed(it) },
             onQuality = { h ->
                 val b = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                 if (h > 0) player.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }?.let { g ->
@@ -284,20 +207,6 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
     }
 }
 
-/** Plays [link] in [player] (DASH, HLS or a file), with the video's captions off until asked for. */
-private fun startLink(player: ExoPlayer, link: ExtractorLink, subs: List<SubtitleFile>, at: Long) {
-    val mime = when (link.type) { ExtractorLinkType.DASH -> MimeTypes.APPLICATION_MPD; ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8; else -> null }
-    val subConfigs = subs.mapIndexed { i, s ->
-        // Marked as the one to show: without it the player loaded the captions and showed nothing.
-        MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url)).setMimeType(MimeTypes.TEXT_VTT).setLabel(s.lang).setId("yt$i")
-            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED).build()
-    }
-    player.setMediaItem(MediaItem.Builder().setUri(link.url).apply { mime?.let(::setMimeType) }.setSubtitleConfigurations(subConfigs).build(), at)
-    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subs.isEmpty())
-        .setPreferredTextLanguage(null).build()
-    player.prepare()
-}
-
 private suspend fun loadComments(key: String, into: MutableList<CommentItem>, next: (String?) -> Unit) {
     val g = withContext(Dispatchers.IO) { runCatching { Yt.service.commentsService.getCommentsObserve(key).awaitFirstOrNull() }.getOrNull() } ?: return
     into += g.comments.orEmpty().filter { !it.isEmpty }
@@ -330,7 +239,7 @@ private fun VideoStage(
         Box((if (full) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().aspectRatio(16f / 9f)).clip(RoundedCornerShape(if (full) 0.dp else 14.dp))
             .background(Color.Black).pointerInput(full) { detectTapGestures(onTap = { showControls = !showControls }, onDoubleTap = { onFull() }) }) {
             AndroidView({ c -> PlayerView(c).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; this.player = player } },
-                Modifier.fillMaxSize())
+                Modifier.fillMaxSize(), onRelease = { it.player = null })
             if (audioOnly) Box(Modifier.fillMaxSize()) {
                 NetImage(item.thumbnail, Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))
