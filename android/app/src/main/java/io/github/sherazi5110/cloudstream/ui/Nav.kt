@@ -21,6 +21,8 @@ sealed interface Screen {
         val channels: List<io.github.sherazi5110.cloudstream.LiveTv.Channel>? = null,
         val channel: io.github.sherazi5110.cloudstream.LiveTv.Channel? = null,
     ) : Screen
+    /** A YouTube video's watch page (the video, its channel, Up next and comments). */
+    data class YtWatch(val item: io.github.sherazi5110.cloudstream.yt.Yt.Item) : Screen
     /** A Live TV channel that's a YouTube, Twitch or Dailymotion channel: plays in that service's embed player. */
     data class WebPlayer(
         val channel: io.github.sherazi5110.cloudstream.LiveTv.Channel,

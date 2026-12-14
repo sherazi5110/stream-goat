@@ -254,13 +254,7 @@ private fun open(scope: CoroutineScope, item: Yt.Item) {
     when {
         item.isChannel -> YtTab.go(YtPage.Channel(item))
         item.isPlaylist -> YtTab.go(YtPage.Playlist(item))
-        else -> scope.launch {
-            runCatching {
-                val r = YouTubeApi.load(YouTubeApi.data(item))
-                val p = Engine.playables(r).first()
-                withContext(Dispatchers.Main) { Playback.play(YouTubeApi, r, p) }
-            }.onFailure { App.toast("Couldn't open ${item.title}") }
-        }
+        else -> Nav.open(Screen.YtWatch(item))
     }
 }
 
@@ -336,3 +330,6 @@ internal fun YouTubeSignIn(onClose: () -> Unit) {
             }
         })
 }
+
+/** Opens a channel in the YouTube tab (from the watch page). */
+internal fun YtOpenChannel(item: Yt.Item) { YtTab.go(YtPage.Channel(item)) }

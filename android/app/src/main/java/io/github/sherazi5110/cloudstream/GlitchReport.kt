@@ -55,6 +55,7 @@ object GlitchReport {
         Screen.AddFromPhone -> "Add from phone"
         Screen.ProviderTests -> "Test all extensions"
         Screen.Discover -> "Discover"
+        is Screen.YtWatch -> "YouTube: ${screen.item.title} (${screen.item.videoId})"
     }
 
     /** Starts a report about what [activity] shows now: takes the picture first, then opens the form. */
