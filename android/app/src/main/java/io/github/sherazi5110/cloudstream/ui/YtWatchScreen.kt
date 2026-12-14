@@ -106,12 +106,13 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
     var audioOnly by remember { mutableStateOf(false) }
     var captions by remember { mutableStateOf(false) }
     var height by remember { mutableStateOf(0) }
+    var width by remember { mutableStateOf(0) }
 
     DisposableEffect(Unit) {
         io.github.sherazi5110.cloudstream.Music.pauseForVideo()
         val l = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) { playing = isPlaying }
-            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { height = videoSize.height }
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { height = videoSize.height; width = videoSize.width }
             override fun onPlaybackStateChanged(state: Int) {
                 // The end: the next video, like YouTube's autoplay.
                 if (state == Player.STATE_ENDED) (meta?.nextVideo?.let(Yt::item) ?: meta?.suggestions?.firstOrNull()?.mediaItems?.firstOrNull()?.let(Yt::item))
@@ -157,15 +158,17 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
     val phoneSized = config.smallestScreenWidthDp < 600 && !isTv
     // A phone turned sideways: the video fills the screen (and back upright: the page again).
     val landscape = config.orientation == android.content.res.Configuration.ORIENTATION_LANDSCAPE
-    LaunchedEffect(landscape) { if (phoneSized) full = landscape }
+    // A wide video turns the phone sideways; a tall one (Shorts) stays upright.
+    val tallVideo = width in 1 until height
+    LaunchedEffect(landscape) { if (phoneSized) { if (landscape) full = true else if (full && !tallVideo) full = false } }
     // Full screen: the video alone, system bars hidden; phones turn sideways.
-    DisposableEffect(full) {
+    DisposableEffect(full, tallVideo) {
         val w = activity?.window
         val ctl = w?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
         if (full) {
             ctl?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             ctl?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            if (phoneSized) activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            if (phoneSized) activity?.requestedOrientation = if (tallVideo) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         onDispose {
             if (full) {
@@ -202,7 +205,24 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
             onFull = { full = !full })
     }
 
-    if (full) { Box(Modifier.fillMaxSize().background(Color.Black)) { stage(Modifier.fillMaxSize()) }; return }
+    if (full) {
+        YtFullscreen(player, meta?.title ?: item.title, playing, position, duration, speed, height, captions,
+            onCaptions = { on ->
+                captions = on
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on)
+                    .setPreferredTextLanguage(java.util.Locale.getDefault().language).build()
+            },
+            onSpeed = { speed = it; player.setPlaybackSpeed(it) },
+            onQuality = { h ->
+                val b = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                if (h > 0) player.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }?.let { g ->
+                    (0 until g.length).firstOrNull { g.getTrackFormat(it).height == h }?.let { b.setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, it)) }
+                }
+                player.trackSelectionParameters = b.build()
+            },
+            onExit = { full = false })
+        return
+    }
 
     val side: LazyListScope.() -> Unit = {
         item(key = "tabs") { SideTabs(sideComments, meta) { sideComments = it } }
