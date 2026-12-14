@@ -54,6 +54,9 @@ object Yt {
 
     fun init(context: Context) {
         if (ready) return
+        // InnerTube over HTTP/2 (MeeTube): its pings keep a mobile network's connection alive; over HTTP/1.1 a reused
+        // dead connection stalled a request 7–8 s. Has to run before the engine builds its client.
+        runCatching { com.liskovsoft.sharedutils.okhttp.OkHttpManager.setPreferHttp2(true) }
         GlobalPreferences.instance(context.applicationContext)
         configureForPhones()
         // The web sign-in's cookies live in the WebView's cookie store (as in MeeTube); the engine reads them from it.

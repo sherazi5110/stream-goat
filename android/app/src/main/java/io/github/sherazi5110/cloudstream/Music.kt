@@ -167,10 +167,10 @@ object Music {
                         val t = current
                         when {
                             // YouTube refused the engine's link: fresh links from another client first (as MeeTube does).
-                            t != null && freshFor != t.url -> { freshFor = t.url; App.scope.launch {
+                            t != null && freshFor != t.url -> { freshFor = t.url; if (Music.position > 0) resumeAt = Music.position; App.scope.launch {
                                 withContext(Dispatchers.IO) { io.github.sherazi5110.cloudstream.yt.Yt.afterRefusedStream(videoId(t.url)) }
                                 start(t) } }
-                            t != null && retriedFor != t.url -> { retriedFor = t.url; App.scope.launch { start(t, skipEngine = true) } }
+                            t != null && retriedFor != t.url -> { retriedFor = t.url; if (Music.position > 0) resumeAt = Music.position; App.scope.launch { start(t, skipEngine = true) } }
                             else -> { loading = false; playing = false; error = "Couldn't play this song" }
                         }
                     }

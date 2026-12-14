@@ -78,6 +78,8 @@ private sealed interface YtPage {
 private class YtFeed {
     val items = mutableStateListOf<Yt.Item>()
     var last: Yt.Row? = null
+    /** Shelves with more pages, continued in turn. */
+    val pending = ArrayDeque<Yt.Row>()
     var loading by mutableStateOf(false)
     var done by mutableStateOf(false)
     var error by mutableStateOf<String?>(null)
@@ -105,10 +107,14 @@ private object YtTab {
         f.loading = true; f.error = null
         scope.launch {
             runCatching {
-                val last = f.last
-                if (last != null) {
-                    val next = Yt.more(last)
-                    if (next == null) f.done = true else { f.last = next; add(f, next.items) }
+                if (f.last != null || f.pending.isNotEmpty()) {
+                    // Every shelf with more pages continues in turn (only the last one did, so Home ended early),
+                    // and a page that adds nothing new (all Shorts) asks the next one.
+                    repeat(4) {
+                        val row = f.pending.removeFirstOrNull() ?: f.last?.also { f.last = null } ?: run { f.done = true; return@runCatching }
+                        val next = Yt.more(row)
+                        if (next != null) { f.pending.addLast(next); if (add(f, next.items) > 0) return@runCatching }
+                    }
                     return@runCatching
                 }
                 when (p) {
@@ -129,13 +135,20 @@ private object YtTab {
         }
     }
 
-    private fun add(f: YtFeed, list: List<Yt.Item>) {
+    private fun add(f: YtFeed, list: List<Yt.Item>): Int {
         val have = f.items.mapNotNullTo(HashSet()) { it.videoId ?: it.playlistId ?: it.channelId }
-        f.items += list.filter { !it.shorts && (it.videoId ?: it.playlistId ?: it.channelId)?.let(have::add) == true }
+        val fresh = list.filter { !it.shorts && (it.videoId ?: it.playlistId ?: it.channelId)?.let(have::add) == true }
+        f.items += fresh
+        return fresh.size
     }
     private fun one(f: YtFeed, r: Yt.Row) { f.last = r; add(f, r.items); if (r.items.isEmpty()) f.done = true }
     private suspend fun rows(f: YtFeed, flow: kotlinx.coroutines.flow.Flow<List<Yt.Row>>) {
-        flow.collect { rows -> val kept = rows.filter(::keep); kept.forEach { add(f, it.items) }; f.last = kept.lastOrNull() }
+        flow.collect { rows ->
+            val kept = rows.filter(::keep); kept.forEach { add(f, it.items) }
+            // Every shelf that has more pages, not only the last one.
+            f.pending.clear(); f.pending.addAll(kept.filter { it.raw?.nextPageKey != null })
+            f.last = null
+        }
     }
 
     fun go(p: YtPage) { if (stack.lastOrNull() != p) stack += p }

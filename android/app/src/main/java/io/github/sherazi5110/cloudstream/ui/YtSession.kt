@@ -59,6 +59,8 @@ object YtSession {
     private var linkIndex = 0
     private var triedBackup = false
     private var freshTries = 0
+    /** Where the last recovery picked up: a refusal a minute past it is a new wall, with its own tries. */
+    private var recoveredAt = 0L
     private var loadJob: Job? = null
     private var ticker: Job? = null
 
@@ -97,7 +99,7 @@ object YtSession {
         if (item?.videoId == id) { if (!player.isPlaying && error == null) player.play(); return }
         saveHistory()
         item = v; meta = null; error = null; subtitles = emptyList(); subChoice = null; audioOnly = false
-        links.clear(); linkIndex = 0; triedBackup = false; freshTries = 0
+        links.clear(); linkIndex = 0; triedBackup = false; freshTries = 0; recoveredAt = 0
         player.stop(); player.clearMediaItems()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
         loadJob?.cancel()
@@ -169,8 +171,10 @@ object YtSession {
         }
         // YouTube refused the link (403): routine. Fresh links from another client, twice, before anything else.
         val refused = (e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode == 403
+        // YouTube's one-minute wall serves 60 s and refuses the rest: each new wall gets its tries.
+        if (refused && at - recoveredAt > 60_000) freshTries = 0
         if (refused && freshTries < 2) {
-            freshTries++
+            freshTries++; recoveredAt = at
             val v = item ?: return
             App.scope.launch {
                 withContext(Dispatchers.IO) { Yt.afterRefusedStream(id) }

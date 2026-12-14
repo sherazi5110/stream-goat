@@ -71,8 +71,14 @@ object YouTubeApi : MainAPI() {
         val title = fi.title ?: JSONObject(data).optString("title", "YouTube")
         val headers = mapOf("User-Agent" to MEDIA_USER_AGENT)
         var any = false
-        if (fi.isLive && !fi.hlsManifestUrl.isNullOrBlank()) {
-            callback(newExtractorLink(title, "YouTube live", fi.hlsManifestUrl, ExtractorLinkType.M3U8) { this.headers = headers })
+        if (fi.isLive && (!fi.hlsManifestUrl.isNullOrBlank() || !fi.dashManifestUrl.isNullOrBlank())) {
+            // Live: YouTube refuses the HLS segments of most clients at once; the DASH manifest's play (MeeTube).
+            fi.dashManifestUrl?.takeIf { it.isNotBlank() }?.let {
+                callback(newExtractorLink(title, "YouTube live", it, ExtractorLinkType.DASH) { this.headers = headers })
+            }
+            fi.hlsManifestUrl?.takeIf { it.isNotBlank() }?.let {
+                callback(newExtractorLink(title, "YouTube live (HLS)", it, ExtractorLinkType.M3U8) { this.headers = headers })
+            }
             any = true
         } else if (fi.containsDashFormats()) {
             // The engine writes a DASH manifest of every quality; the player reads it from a file.
