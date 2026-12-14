@@ -14,6 +14,18 @@ import java.util.Properties
  * folder's name and the query part of web addresses are blanked first.
  */
 object DevLog {
+    /**
+     * Log lines that look like errors but aren't problems (Sentry issues showed them): requests cancelled on purpose
+     * when a page closes, a stream a server refused (the next source is tried), YouTube's engine while signed out,
+     * Android after an update over the running app, and system dialogs' own messages.
+     */
+    private val harmless = Regex(listOf(
+        "Canceled", "CancellationException", "StandaloneCoroutine was cancelled", "Access token is null",
+        "Unable to resolve path '/data/app/", "superDismiss", "reCalcLayout", "OvfBaseDialog", "libvlc", "/VLC",
+        "ImeTracker", "unspecified game",
+    ).joinToString("|") { Regex.escape(it) })
+    internal fun isHarmless(line: String) = harmless.containsMatchIn(line)
+
     private val config: Properties = Properties().apply {
         runCatching { DevLog::class.java.getResourceAsStream("/stream-goat-devlog.properties")?.use { load(it) } }
     }
@@ -46,7 +58,7 @@ object DevLog {
         if (sentLines > run.size) sentLines = 0
         val fresh = run.drop(sentLines)
         sentLines = run.size
-        val firstError = fresh.firstOrNull { it.startsWith("E/") || it.contains("Exception") } ?: return
+        val firstError = fresh.firstOrNull { (it.startsWith("E/") || it.contains("Exception")) && !isHarmless(it) } ?: return
         val log = fresh.takeLast(1500).joinToString("\n") { redact(it).take(600) }
         send("Errors in a session: ${redact(firstError).take(150)}", "error", listOf("session", firstError.substringBefore(':').take(80)),
             listOf(SentryEnvelope.Attachment("log.txt", "text/plain", log.toByteArray()),

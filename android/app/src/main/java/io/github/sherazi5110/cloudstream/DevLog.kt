@@ -36,6 +36,18 @@ object DevLog {
             listOf(SentryEnvelope.Attachment("crash-report.txt", "text/plain", redact(report).toByteArray())))
     }
 
+    /**
+     * Log lines that look like errors but aren't problems (Sentry issues showed them): requests cancelled on purpose
+     * when a page closes, a stream a server refused (the next source is tried), YouTube's engine while signed out,
+     * Android after an update over the running app, and system dialogs' own messages.
+     */
+    private val harmless = Regex(listOf(
+        "Canceled", "CancellationException", "StandaloneCoroutine was cancelled", "Access token is null",
+        "Unable to resolve path '/data/app/", "superDismiss", "reCalcLayout", "OvfBaseDialog", "libvlc", "/VLC",
+        "ImeTracker", "unspecified game",
+    ).joinToString("|") { Regex.escape(it) })
+    internal fun isHarmless(line: String) = harmless.containsMatchIn(line)
+
     /** The app was put away: this run's warnings and errors since the last time, when there was an error. */
     fun session() {
         if (!enabled) return
@@ -52,7 +64,7 @@ object DevLog {
                 p.inputStream.bufferedReader().useLines { all -> all.forEach { l -> keep.addLast(l.take(600)); if (keep.size > 2000) keep.removeFirst() } }
                 p.waitFor(); keep.toList()
             }.getOrDefault(emptyList()).filter { it.isNotBlank() && !it.startsWith("-----") }
-            val firstError = lines.firstOrNull { Regex(""" [EF]/""").containsMatchIn(it) } ?: return@launch
+            val firstError = lines.firstOrNull { Regex(""" [EF]/""").containsMatchIn(it) && !isHarmless(it) } ?: return@launch
             val tag = Regex(""" [EF]/([^(:]+)""").find(firstError)?.groupValues?.get(1)?.trim().orEmpty()
             val log = lines.takeLast(1500).joinToString("\n") { redact(it).take(600) }
             val steps = GlitchReport.steps().joinToString("\n") { redact(it) }
