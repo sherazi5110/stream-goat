@@ -590,3 +590,28 @@ class LiveListLayoutTest {
         } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
     }
 }
+
+/** Live TV's channel list on a phone (filter chips, the list; a tap opens the channel's panel from the bottom). */
+class LiveListPhoneTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, maxPercentDifference = 0.1)
+
+    @Test fun phone() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        io.github.sherazi5110.cloudstream.ui.tvForTests = false
+        val list = listOf("00s Replay", "48 Hours", "5 Cops", "5 Emergency Rescue", "80s Rewind", "Crime 360").mapIndexed { i, n ->
+            LiveTv.Channel("k$i", "s", n, null, "United States", "http://x/$i.m3u8", number = 160 + i) }
+        try {
+            paparazzi.snapshot("live-list-phone") {
+                CloudStreamTheme {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                        io.github.sherazi5110.cloudstream.ui.LiveChannelList(list, listOf("All", "★ Favourites", "United States"),
+                            mapOf("All" to list.size, "★ Favourites" to 1, "United States" to 6), "All", {}, setOf("k4"),
+                            { it.number }, System.currentTimeMillis(), 0, { androidx.compose.material3.Text("  [search row]") }, {}, {}, phone = true)
+                    }
+                }
+            }
+        } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
+    }
+}

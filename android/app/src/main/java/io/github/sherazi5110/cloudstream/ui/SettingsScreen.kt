@@ -561,7 +561,7 @@ private fun LiveTvSection() {
     var version by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) { val off = LiveTv.onChange { version++ }; onDispose { off() } }
     val sources = remember(version) { LiveTv.sources() }
-    if (isWide) {
+    run {
         Heading("Layout")
         var layout by remember { mutableStateOf(Settings.liveLayout) }
         ChoiceChips(listOf("list", "cards"), { if (it == "cards") "Cards" else "Channel list" }, { it == layout || (it == "list" && layout == "guide") }) { layout = it; Settings.liveLayout = it }

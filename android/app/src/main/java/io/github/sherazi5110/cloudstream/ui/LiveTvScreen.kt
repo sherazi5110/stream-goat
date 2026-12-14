@@ -1,5 +1,7 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.border
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -345,33 +347,49 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
     var selected by remember { mutableStateOf<LiveTv.Channel?>(null) }
     val banner = selected ?: recent.firstOrNull() ?: shown.firstOrNull()
     val edge = if (wide) 40.dp else 16.dp
+    val glass = RoundedCornerShape(50)
+    fun Modifier.glassPill() = this.background(Palette.surface.copy(alpha = 0.72f), glass).border(1.dp, Color.White.copy(alpha = 0.11f), glass)
+    val verified = remember(all, healthVersion) { all.count { LiveTv.health(it)?.ok == true } }
+    fun startCheck() {
+        if (checkJob?.isActive == true) return
+        // The channels showing (one country of a big list checks in minutes).
+        val list = shown
+        checkTotal = list.size
+        checkJob = scope.launch {
+            checking = 0 to 0
+            val ok = runCatching { LiveTv.check(list) { done, working -> checking = done to working } }.getOrNull()
+            checking = null
+            healthVersion++
+            if (ok != null) App.toast("$ok of ${list.size} channels work" + if (ok < list.size) ". \"Hide not working\" leaves the others out." else "")
+        }
+    }
     val toolbar: @Composable () -> Unit = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("$sourceName ▾", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier
-                    .padding(end = 10.dp).widthIn(max = 220.dp).card(RoundedCornerShape(50)) { onSources() }
-                    .background(Palette.surfaceHigh, RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 11.dp))
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search channels") },
-                    leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(50),
-                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface, focusedContainerColor = Palette.surface,
-                        unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
-                    modifier = Modifier.weight(1f).widthIn(max = 420.dp))
-                Spacer(Modifier.weight(0.01f))
-                IconAction(Icons.Filled.NetworkCheck, "Check channels") {
-                    if (checkJob?.isActive == true) return@IconAction
-                    // The channels showing (one country of a big list checks in minutes).
-                    val list = shown
-                    checkTotal = list.size
-                    checkJob = scope.launch {
-                        checking = 0 to 0
-                        val ok = runCatching { LiveTv.check(list) { done, working -> checking = done to working } }.getOrNull()
-                        checking = null
-                        healthVersion++
-                        if (ok != null) App.toast("$ok of ${list.size} channels work" + if (ok < list.size) ". \"Hide not working\" leaves the others out." else "")
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // The playlist, the search and the checker as glass pills (the Live TV design).
+                Row(Modifier.widthIn(max = if (wide) 220.dp else 130.dp).card(glass) { onSources() }.glassPill().padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(Color(0xFF34D399), androidx.compose.foundation.shape.CircleShape))
+                    Text("$sourceName ▾", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp))
                 }
-                IconAction(Icons.Filled.SettingsRemote, "Remote and mouse guide") { RemoteHelp.show = true }
+                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text(if (wide) "Search live channels" else "Search") },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = glass,
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface.copy(alpha = 0.72f), focusedContainerColor = Palette.surface,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.11f), focusedBorderColor = Palette.accent),
+                    modifier = Modifier.weight(1f).widthIn(max = 520.dp))
+                val run = checking
+                Row(Modifier.glassPill().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(if (run != null) Color(0xFFFBBF24) else Color(0xFF34D399), androidx.compose.foundation.shape.CircleShape))
+                    if (wide) Text(if (run != null) "Checking… ${run.first} / $checkTotal" else "$verified of ${all.size} verified",
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+                    Text(if (run != null) "Stop" else "Scan", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(start = 8.dp).card(glass) {
+                            if (run != null) { checkJob?.cancel(); checking = null; healthVersion++ } else startCheck()
+                        }.background(Color.White.copy(alpha = 0.10f), glass).padding(horizontal = 12.dp, vertical = 6.dp))
+                }
+                if (wide) IconAction(Icons.Filled.SettingsRemote, "Remote and mouse guide") { RemoteHelp.show = true }
                 IconAction(Icons.Filled.Refresh, "Refresh") { onRefresh() }
-                IconAction(Icons.Filled.Settings, "Live TV sources") {
+                if (wide) IconAction(Icons.Filled.Settings, "Live TV sources") {
                     ProfileUi.guarded { if (wide) Nav.select(Tab.MORE) else Nav.open(Screen.SettingsPage(Section.LIVETV.name)) }
                 }
             }
@@ -422,7 +440,9 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
 
     // On now, Starting soon and Tonight: programmes from the guide on the channels showing.
     // TVs and tablets: the compact channel list (categories · channels · preview), unless Cards is picked in Settings.
-    if (wide && io.github.sherazi5110.cloudstream.Settings.liveLayout != "cards") {
+    // The channel list (filters · channels · channel panel; on phones the list with a panel from the bottom), unless
+    // Cards is picked in Settings.
+    if (io.github.sherazi5110.cloudstream.Settings.liveLayout != "cards") {
         val numbers = remember(all) { all.withIndex().associate { (i, c) -> c.key to (c.number.takeIf { it > 0 } ?: (i + 1)) } }
         val filters = remember(groups, favourites) { listOf("All") + (if (favourites.isNotEmpty()) listOf("★ Favourites") else emptyList()) + groups }
         val merged = remember(all) { LiveTv.mergeSame(all) }
@@ -430,10 +450,10 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
             merged.flatMap { c -> c.groups.ifEmpty { listOf("Other") } }.groupingBy { it }.eachCount() +
                 mapOf("All" to merged.size, "★ Favourites" to merged.count { it.key in favourites })
         }
-        LiveChannelList(remember(shown) { LiveTv.mergeSame(shown) }, filters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, { Column { toolbar(); chipRowOf(false) } },
+        LiveChannelList(remember(shown) { LiveTv.mergeSame(shown) }, filters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, { toolbar() },
             onPlay = { c -> LivePlayback.play(scope, c, shown) }, onMenu = { c -> holdFavourite(c) },
             onFavourite = { c -> val adding = c.key !in favourites; LiveTv.toggleFavourite(c); favVersion++
-                App.toast(if (adding) "★ ${c.name} added to favourites" else "${c.name} removed from favourites") })
+                App.toast(if (adding) "★ ${c.name} added to favourites" else "${c.name} removed from favourites") }, phone = !wide)
         return
     }
     val listings = remember(shown, now, guideVersion) { LiveListings.of(shown, now) }
