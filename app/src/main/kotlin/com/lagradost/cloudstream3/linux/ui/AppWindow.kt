@@ -219,15 +219,20 @@ class AppWindow(val stage: Stage) : StackPane() {
         val path = Theme.wallpaper
         if (path == null) {
             wallpaper.children.setAll(listOfNotNull(
-                if (Theme.isGlass) Region().apply { style = Theme.glassBackdropStyle(); isMouseTransparent = true } else null,
+                // Drawn once and kept as a picture: its layered gradients were redrawn on every frame (slow on Retina Macs).
+                if (Theme.isGlass) Region().apply { style = Theme.glassBackdropStyle(); isMouseTransparent = true; isCache = true; cacheHint = javafx.scene.CacheHint.QUALITY } else null,
             ))
             return
         }
-        val view = ImageView(Image(File(path).toURI().toString(), 1920.0, 1080.0, true, true, true)).apply {
+        // Blurred: decoded small (a blur hides it) and blurred once, then kept as a picture. Blurring the whole window
+        // again for every change above it (a hover, a scroll, a loading animation) made the app lag, most of all on
+        // Retina Macs, where the window has four times the pixels.
+        val blurred = Theme.wallpaperBlur || Theme.isGlass
+        val view = ImageView(Image(File(path).toURI().toString(), if (blurred) 640.0 else 1920.0, if (blurred) 360.0 else 1080.0, true, true, true)).apply {
             isPreserveRatio = false
             fitWidthProperty().bind(this@AppWindow.widthProperty())
             fitHeightProperty().bind(this@AppWindow.heightProperty())
-            if (Theme.wallpaperBlur || Theme.isGlass) effect = GaussianBlur(if (Theme.isGlass) 40.0 else 28.0)
+            if (blurred) { effect = GaussianBlur(if (Theme.isGlass) 24.0 else 18.0); isCache = true; cacheHint = javafx.scene.CacheHint.QUALITY }
         }
         val dim = Region().apply { styleClass += "wallpaper-dim"; opacity = Theme.wallpaperDim }
         wallpaper.children.setAll(view, dim)

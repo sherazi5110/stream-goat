@@ -79,6 +79,8 @@ class PosterCard(
         Images.load(image, posterUrl, width, height, headers)
         val frame = StackPane(image).apply {
             styleClass += "poster-frame"
+            // The poster with its shadow is kept as a picture: scrolling moves it instead of redrawing the shadow.
+            isCache = true
             setMinSize(width, height)
             setMaxSize(width, height)
             if (posterUrl.isNullOrBlank()) children += label(title.take(40), "muted", "small").apply {
@@ -214,7 +216,7 @@ class WideCard(
             opacity = 0.0
             (children[0] as Region).style += "-fx-background-color: white;"
         }
-        val frame = StackPane(image, shade, text, play).apply { styleClass += "poster-frame"; setMinSize(w, h); setMaxSize(w, h) }
+        val frame = StackPane(image, shade, text, play).apply { styleClass += "poster-frame"; isCache = true; setMinSize(w, h); setMaxSize(w, h) }
         if (progress != null) frame.children += progressBar(progress, w).also { StackPane.setAlignment(it, Pos.BOTTOM_LEFT) }
         frame.children += Region().apply { styleClass += "poster-ring" }
         roundedClip(frame, 12.0)
