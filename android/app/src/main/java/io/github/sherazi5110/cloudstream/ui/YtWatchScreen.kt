@@ -288,7 +288,9 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
 private fun startLink(player: ExoPlayer, link: ExtractorLink, subs: List<SubtitleFile>, at: Long) {
     val mime = when (link.type) { ExtractorLinkType.DASH -> MimeTypes.APPLICATION_MPD; ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8; else -> null }
     val subConfigs = subs.mapIndexed { i, s ->
-        MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url)).setMimeType(MimeTypes.TEXT_VTT).setLabel(s.lang).setId("yt$i").build()
+        // Marked as the one to show: without it the player loaded the captions and showed nothing.
+        MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url)).setMimeType(MimeTypes.TEXT_VTT).setLabel(s.lang).setId("yt$i")
+            .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED).build()
     }
     player.setMediaItem(MediaItem.Builder().setUri(link.url).apply { mime?.let(::setMimeType) }.setSubtitleConfigurations(subConfigs).build(), at)
     player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subs.isEmpty())
@@ -344,12 +346,7 @@ private fun VideoStage(
         }
         if (!full || showControls) Column(if (full) Modifier.background(Color.Black.copy(alpha = 0.7f)).padding(12.dp) else Modifier.padding(top = 10.dp)) {
             // The timeline: tap or drag to move.
-            Box(Modifier.fillMaxWidth().height(18.dp).pointerInput(duration) {
-                detectTapGestures { o: androidx.compose.ui.geometry.Offset -> if (duration > 0) onSeek((o.x / size.width * duration).toLong()) }
-            }, contentAlignment = Alignment.CenterStart) {
-                Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(2.dp)))
-                Box(Modifier.fillMaxWidth(if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f).height(4.dp).background(Palette.accent, RoundedCornerShape(2.dp)))
-            }
+            YtSeekBar(position, duration, Modifier.fillMaxWidth(), height = 4) { onSeek(it) }
             // Phones: the buttons get their own line under Play and the time (they ran off the edge).
             val narrow = !(isWide || isTv)
             val chips: @Composable () -> Unit = {
@@ -370,6 +367,19 @@ private fun VideoStage(
                         val list = listOf(1f, 1.25f, 1.5f, 2f, 0.75f); onSpeed(list[(list.indexOf(speed) + 1) % list.size])
                     } }
                     item { Chip("Audio mode", audioOnly, compact = true) { onAudio() } }
+                    item {
+                        // Videos with several audio languages (original, dubbed): pick one.
+                        val langs = ytAudioLanguages(player)
+                        if (langs.size > 1) {
+                            var menu by remember { mutableStateOf(false) }
+                            Box {
+                                Chip("Audio language", false, compact = true) { menu = true }
+                                DropdownMenu(menu, { menu = false }) {
+                                    langs.forEach { (name, g) -> DropdownMenuItem(text = { Text((if (g.isSelected) "✓ " else "") + name) }, onClick = { menu = false; ytPickAudio(player, g) }) }
+                                }
+                            }
+                        }
+                    }
                     if (hasCaptions) item { Chip("CC", captions, compact = true) { onCaptions() } }
                     if (!isTv) item { Chip("PiP", false, compact = true) { onPip() } }
                     item { Chip(if (full) "Exit full screen" else "⛶ Full screen", false, compact = true) { onFull() } }

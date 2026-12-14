@@ -90,7 +90,7 @@ internal fun YtFullscreen(
     val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
     val captions = subChoice != null
     val ccName = subChoice?.let { subtitleNames.getOrNull(it) }
-    val audioName = audioGroups.firstOrNull { it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { label(g.getTrackFormat(it)) } }
+    val audioName = ytAudioLanguages(player).firstOrNull { it.second.isSelected }?.first?.takeIf { audioGroups.size > 1 }
     val speedText = "${if (speed % 1f == 0f) "${speed.toInt()}.0" else speed.toString()}x"
     val qualityText = if (quality > 0) "${quality}p" else if (height > 0) "Auto (${height}p)" else "Auto"
 
@@ -137,13 +137,7 @@ internal fun YtFullscreen(
                 // Bottom: timeline and the controls
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(clockOf(position), style = MaterialTheme.typography.labelMedium, color = Color(0xFFDDD5E0))
-                    Box(Modifier.weight(1f).height(18.dp).pointerInput(duration) {
-                        detectTapGestures { o: Offset -> if (duration > 0) player.seekTo((o.x / size.width * duration).toLong()) }
-                    }, contentAlignment = Alignment.CenterStart) {
-                        Box(Modifier.fillMaxWidth().height(if (isTv) 8.dp else 6.dp).background(Color.White.copy(alpha = 0.22f), RoundedCornerShape(50)))
-                        Box(Modifier.fillMaxWidth(if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f).height(if (isTv) 8.dp else 6.dp)
-                            .background(Palette.accent, RoundedCornerShape(50)))
-                    }
+                    YtSeekBar(position, duration, Modifier.weight(1f), height = if (isTv) 8 else 6) { player.seekTo(it) }
                     Text(clockOf(duration), style = MaterialTheme.typography.labelMedium, color = Color(0xFFDDD5E0))
                 }
                 LazyRow(Modifier.padding(top = 10.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -152,7 +146,7 @@ internal fun YtFullscreen(
                         item { HudButton("Subtitles / CC") { sheet = "cc" } }
                     }
                     item { HudButton(if (quality > 0) "${quality}p" else if (height > 0) "${height}p" else "Quality") { sheet = "quality" } }
-                    if (audioGroups.size > 1 || audioGroups.any { it.length > 1 }) item { HudButton("Audio") { sheet = "audio" } }
+                    if (audioGroups.size > 1) item { HudButton("Audio language") { sheet = "audio" } }
                     item { HudButton(speedText) { sheet = "speed" } }
                     item { HudButton("All settings") { sheet = "all" } }
                 }
@@ -186,13 +180,8 @@ internal fun YtFullscreen(
                         quality = h; onQuality(h)
                     } }
                 }
-                if ((which == "audio" || which == "all") && audioGroups.isNotEmpty()) Section("AUDIO TRACK") {
-                    audioGroups.forEach { g -> (0 until g.length).forEach { i ->
-                        Option(label(g.getTrackFormat(i)), g.isTrackSelected(i)) {
-                            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                                .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
-                        }
-                    } }
+                if ((which == "audio" || which == "all") && audioGroups.isNotEmpty()) Section("AUDIO LANGUAGE") {
+                    ytAudioLanguages(player).forEach { (name, g) -> Option(name, g.isSelected) { ytPickAudio(player, g) } }
                 }
                 if (which == "speed" || which == "all") Section("PLAYBACK SPEED") {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
