@@ -193,7 +193,7 @@ object WeTrakrSync {
     }
 
     /** The title's ids (TMDB, IMDb), or null when neither is known. */
-    private suspend fun idsOf(r: LoadResponse): Pair<Int?, String?>? {
+    internal suspend fun idsOf(r: LoadResponse): Pair<Int?, String?>? {
         val info = runCatching { Metadata.details(r) }.getOrNull()
         val tmdb = info?.tmdbId
         val imdb = info?.imdbId ?: r.getImdbIdSafe()

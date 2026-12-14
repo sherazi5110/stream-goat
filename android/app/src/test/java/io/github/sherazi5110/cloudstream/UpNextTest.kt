@@ -18,4 +18,21 @@ class UpNextTest {
         assertEquals(null, UpNext.nextAfter(list, "Sub|5") { false })
         assertEquals(null, UpNext.nextAfter(list, "gone") { false })
     }
+
+    @Test fun `moves past the furthest watched episode (a season marked watched)`() {
+        assertEquals("Sub|5", UpNext.nextAfter(list, "Sub|2") { it.data == "Sub|4" }?.data)
+        assertEquals(null, UpNext.nextAfter(list, "Sub|2") { it.data == "Sub|5" })
+    }
+
+    @Test fun `found again by season and episode when the address changed`() {
+        assertEquals("Sub|3", UpNext.nextAfter(list, "old-address", "S1 E2") { false }?.data)
+    }
+
+    @Test fun `nothing when the next episode isn't out yet`() {
+        assertEquals(null, UpNext.nextAfter(list, "Sub|2", unreleased = setOf("Sub|3")) { false })
+    }
+
+    @Test fun `one show across extensions`() {
+        assertEquals(UpNext.showKey("All of Us Are Dead"), UpNext.showKey("All Of Us Are Dead (2022)"))
+    }
 }
