@@ -1,5 +1,6 @@
 // Stream Goat: YouTube's phone site inside the app's YouTube tab.
-//  - YouTube's own top bar (logo, second search, "Open App") and bottom bar are hidden: the app's bar replaces them;
+//  - YouTube's own top bar (logo, second search, "Open App"), its row of topic chips (All, Music…) and its bottom bar
+//    are hidden: the app's bar replaces them;
 //  - its black page background is see-through, so the app's background shows behind the videos;
 //  - a video you pick opens full screen.
 (function () {
@@ -14,7 +15,8 @@
     'ytm-rich-grid-renderer,ytm-section-list-renderer,ytm-item-section-renderer,.watch-below-the-player,ytm-single-column-watch-next-results-renderer' +
     '{background:transparent!important;background-color:transparent!important}' +
     'ytm-app,#app,.page-container,ytm-browse{padding-top:0!important;margin-top:0!important}' +
-    'ytm-feed-filter-chip-bar-renderer,ytm-chip-cloud-renderer,.chip-bar{top:0!important;background:transparent!important}';
+    'ytm-feed-filter-chip-bar-renderer,ytm-chip-cloud-renderer,ytm-chip-cloud-chip-renderer,.chip-bar,' +
+    '.feed-filter-chip-bar,ytm-search-filter-chip-bar-renderer,yt-chip-cloud-view-model{display:none!important}';
   function addStyle() {
     if (document.getElementById('sg-inline')) return;
     var s = document.createElement('style'); s.id = 'sg-inline'; s.textContent = css;
