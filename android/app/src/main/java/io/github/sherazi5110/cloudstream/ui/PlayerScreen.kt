@@ -764,7 +764,8 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
                 val spu = c.spuTracks()
                 val currentSpu = c.spuTrack()
                 add(Option("Off", null, currentSpu == -1 && c.selectedSubtitle == null) { c.pickSpu(-1); onClose() })
-                spu.filter { it.id != -1 }.forEach { t -> add(Option(t.name, "In the video", t.id == currentSpu && c.selectedSubtitle == null) { c.pickSpu(t.id); onClose() }) }
+                spu.filter { it.id != -1 }.forEach { t -> add(Option(t.name, "In the video", t.id == currentSpu && c.selectedSubtitle == null && c.liveTranslation == null) { c.pickSpu(t.id); onClose() }) }
+                c.liveTranslation?.let { add(Option(it, "Translated as it shows", true) { onClose() }) }
                 c.subtitles.forEach { s -> add(Option(s.lang, "From ${c.api.name}", s.url == c.selectedSubtitle) { c.pickSubtitle(s); onClose() }) }
                 c.addedFiles.forEach { (f, name) -> add(Option(name, if ("→" in name) "Translated" else "Online", f.absolutePath == c.selectedSubtitle) { c.selectFile(f); onClose() }) }
                 add(Option("Sync subtitles", if (c.subtitleDelay == 0L) "Earlier or later, to match the voices" else delayText(c.subtitleDelay), false) { onOpen(Sheet.SUB_SYNC) })

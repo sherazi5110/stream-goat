@@ -25,6 +25,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.app
+import kotlinx.coroutines.launch
 
 /**
  * ExoPlayer (Media3), the player of the official CloudStream app: extensions are written and tested against it.
@@ -358,14 +359,54 @@ class ExoEngine(context: Context) : PlaybackEngine {
         player.currentCues.cues.let { v.setCues(styled(it)) }
     }
 
-    /** The chosen side (left, centre, right) for text subtitles (pictures, as on some Blu-rays, stay where they are). */
+    /**
+     * Text subtitles as chosen: the stream's own placement dropped (NetMirror's subtitles come placed high up, so
+     * Subtitle style → Position did nothing; ones placed at the top, like signs, stay there), the chosen side (left,
+     * centre, right), and [liveTranslate]. Pictures, as on some Blu-rays, stay as they are.
+     */
     private fun styled(cues: List<androidx.media3.common.text.Cue>): List<androidx.media3.common.text.Cue> {
         val align = when (look.align) {
             "LEFT" -> android.text.Layout.Alignment.ALIGN_NORMAL
             "RIGHT" -> android.text.Layout.Alignment.ALIGN_OPPOSITE
-            else -> return cues
+            else -> null
         }
-        return cues.map { c -> if (c.bitmap != null) c else c.buildUpon().setTextAlignment(align).build() }
+        val lang = liveTranslate
+        return cues.map { c ->
+            if (c.bitmap != null) return@map c
+            val b = c.buildUpon()
+            val top = c.line != androidx.media3.common.text.Cue.DIMEN_UNSET &&
+                ((c.lineType == androidx.media3.common.text.Cue.LINE_TYPE_FRACTION && c.line < 0.3f) ||
+                    (c.lineType == androidx.media3.common.text.Cue.LINE_TYPE_NUMBER && c.line >= 0f && c.line < 3f))
+            if (!top) b.setLine(androidx.media3.common.text.Cue.DIMEN_UNSET, androidx.media3.common.text.Cue.TYPE_UNSET)
+                .setLineAnchor(androidx.media3.common.text.Cue.TYPE_UNSET)
+                .setPosition(androidx.media3.common.text.Cue.DIMEN_UNSET).setPositionAnchor(androidx.media3.common.text.Cue.TYPE_UNSET)
+                .setSize(androidx.media3.common.text.Cue.DIMEN_UNSET)
+            align?.let { b.setTextAlignment(it) }
+            val text = c.text?.toString()
+            if (lang != null && !text.isNullOrBlank()) {
+                val done = liveCache["$lang|$text"]
+                if (done != null) b.setText(done) else translateCue(text, lang)
+            }
+            b.build()
+        }
+    }
+
+    /** Subtitles in the video translated as they show (Google, a line at a time, kept); null: as they are. */
+    var liveTranslate: String? = null
+        set(v) { field = v; styledSubs?.setCues(styled(player.currentCues.cues)) }
+    private val liveCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val liveAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val liveScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+    private fun translateCue(text: String, lang: String) {
+        val key = "$lang|$text"
+        if (!liveAsked.add(key)) return
+        liveScope.launch {
+            val t = runCatching { io.github.sherazi5110.cloudstream.SubtitleTranslator.translateTexts(listOf(text), lang).first() }.getOrNull()
+            if (t == null) { liveAsked.remove(key); return@launch }
+            liveCache[key] = t
+            main.post { if (liveTranslate == lang) styledSubs?.setCues(styled(player.currentCues.cues)) }
+        }
     }
 
     override fun attach(view: View, hdr: Boolean) {
@@ -380,6 +421,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
 
     override fun release() {
         listener = null
+        liveScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
         main.removeCallbacksAndMessages(null)
         playerView?.player = null
         playerView = null

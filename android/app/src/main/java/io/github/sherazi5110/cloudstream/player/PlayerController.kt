@@ -610,6 +610,7 @@ class PlayerController(
 
     /** Adds a subtitle file to the player: cleaned first (Subtitle style: captions, ads, capitals) when it is SRT/VTT. */
     private fun showSubtitle(source: String, headers: Map<String, String>?) {
+        stopLiveTranslation()
         val direct = if (source.startsWith("/")) Uri.fromFile(java.io.File(source))
             else headers?.takeIf { it.isNotEmpty() }?.let { Uri.parse(StreamProxy.wrap(source, it)) } ?: Uri.parse(source)
         val clean = SubtitleStyle.currentClean()
@@ -785,6 +786,11 @@ class PlayerController(
         showSubtitle(file.absolutePath, null)
     }
 
+    /** "English → Urdu" while the subtitles in the video are translated as they show (ExoPlayer). */
+    var liveTranslation by mutableStateOf<String?>(null)
+        private set
+    private fun stopLiveTranslation() { (engine as? ExoEngine)?.liveTranslate = null; liveTranslation = null }
+
     /** Subtitle files added during this playback (online, translated), with their names. */
     val addedFiles = mutableStateListOf<Pair<java.io.File, String>>()
     var translating by mutableStateOf<String?>(null)
@@ -793,6 +799,8 @@ class PlayerController(
     /** What "Translate subtitles" starts from: the subtitles showing, else the first ones on offer. */
     fun translateSourceName(): String? {
         val sel = selectedSubtitle
+        // Subtitles in the video (ExoPlayer): translated as they show.
+        if (sel == null && engine is ExoEngine) spuTracks().firstOrNull { it.id != -1 && it.id == spuTrack() }?.let { return it.name }
         addedFiles.firstOrNull { it.first.absolutePath == sel }?.let { return it.second }
         subtitles.firstOrNull { it.url == sel }?.let { return it.lang }
         return subtitles.firstOrNull()?.lang ?: addedFiles.firstOrNull()?.second
@@ -820,6 +828,13 @@ class PlayerController(
     fun translateSubtitles(lang: String) {
         val name = io.github.sherazi5110.cloudstream.SubtitleTranslator.languageName(lang)
         val from = translateSourceName() ?: return
+        val exo = engine as? ExoEngine
+        if (selectedSubtitle == null && exo != null && spuTrack() != -1) {
+            exo.liveTranslate = lang
+            liveTranslation = "$from → $name"
+            App.toast("Subtitles: $name (translated as they show)")
+            return
+        }
         translating = name
         App.toast("Translating subtitles to $name…")
         scope.launch {
@@ -942,7 +957,7 @@ class PlayerController(
     /** Embedded subtitle tracks (id -1 = off) plus the extension's subtitle files. */
     fun spuTracks(): List<TrackInfo> = engine.subtitleTracks()
     fun spuTrack(): Int = engine.subtitleTrack()
-    fun setSpu(id: Int) { selectedSubtitle = null; engine.setSubtitle(id) }
+    fun setSpu(id: Int) { stopLiveTranslation(); selectedSubtitle = null; engine.setSubtitle(id) }
 
     // ---------- your choice for this show: the next episodes use it too ----------
 
