@@ -510,7 +510,7 @@ internal fun MusicSettings() {
     MusicChoices()
     Heading("Playing")
     var bg by remember { mutableStateOf(Settings.musicBackground) }
-    SwitchRow("Play in the background", "Music keeps playing after you leave Music (it always does with the screen off). Its notification controls it.", bg) {
+    SwitchRow("Play in the background", "Music keeps playing after you leave the Music tab (it always does with the screen off). Its notification controls it. Off: leaving Music pauses it.", bg) {
         bg = it; Settings.musicBackground = it
     }
     var hq by remember { mutableStateOf(Settings.musicHighQuality) }
@@ -553,6 +553,23 @@ internal fun YouTubeSettings() {
         yt = it; Settings.showYouTube = it
         if (!it && Nav.tab == Tab.YOUTUBE) Nav.select(Tab.HOME)
     }
+    val qualities = listOf(0, 2160, 1440, 1080, 720, 480, 360, 240)
+    val qName: (Int) -> String = { if (it == 0) "Auto" else "${it}p" }
+    Heading("Quality on Wi-Fi")
+    var wifi by remember { mutableStateOf(Settings.ytQualityWifi) }
+    ChoiceChips(qualities, qName, { it == wifi }) { wifi = it; Settings.ytQualityWifi = it }
+    Heading("Quality on mobile data")
+    var data by remember { mutableStateOf(Settings.ytQualityData) }
+    ChoiceChips(qualities, qName, { it == data }) { data = it; Settings.ytQualityData = it }
+    Hint("The highest quality videos start at. Auto picks what your connection handles. You can still change it in the player.")
+    Heading("Playing")
+    var cc by remember { mutableStateOf(Settings.ytCaptions) }
+    SwitchRow("Captions", "Turn captions on when a video has them.", cc) { cc = it; Settings.ytCaptions = it }
+    var auto by remember { mutableStateOf(Settings.ytAutoplay) }
+    SwitchRow("Autoplay", "Play the next video when one ends.", auto) { auto = it; Settings.ytAutoplay = it }
+    Heading("Speed")
+    var speed by remember { mutableStateOf(Settings.ytSpeed) }
+    ChoiceChips(listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f), { if (it == 1f) "Normal" else "${it}x" }, { it == speed }) { speed = it; Settings.ytSpeed = it }
 }
 
 @Composable

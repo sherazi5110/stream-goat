@@ -337,6 +337,25 @@ object Settings {
         get() = string("live_source", "").ifBlank { null }
         set(v) = put("live_source", v ?: "")
 
+    /** Settings → YouTube: the highest quality to start at on Wi-Fi and on mobile data (0 = automatic). */
+    var ytQualityWifi: Int
+        get() = string("yt_q_wifi", "0").toIntOrNull() ?: 0
+        set(v) = put("yt_q_wifi", v.toString())
+    var ytQualityData: Int
+        get() = string("yt_q_data", "480").toIntOrNull() ?: 480
+        set(v) = put("yt_q_data", v.toString())
+    /** Captions on when a video has them. */
+    var ytCaptions: Boolean
+        get() = string("yt_captions", "false").toBoolean()
+        set(v) = put("yt_captions", v.toString())
+    /** The next video plays when one ends. */
+    var ytAutoplay: Boolean
+        get() = string("yt_autoplay", "true").toBoolean()
+        set(v) = put("yt_autoplay", v.toString())
+    var ytSpeed: Float
+        get() = string("yt_speed", "1").toFloatOrNull() ?: 1f
+        set(v) = put("yt_speed", v.toString())
+
     /** Whether the YouTube tab is shown (Settings → Appearance → Tabs). */
     var showYouTube: Boolean
         get() = string("show_youtube", "true").toBoolean()

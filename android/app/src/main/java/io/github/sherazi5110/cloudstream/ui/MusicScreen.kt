@@ -879,9 +879,8 @@ private fun UpNext(modifier: Modifier) {
 @Composable
 fun MiniPlayer(modifier: Modifier = Modifier) {
     val t = Music.current ?: return
-    // On every tab (music keeps playing when you leave Music). In Music on tablets and TVs the docked player shows instead.
-    // TVs: no mini player (the music carries on; the Music tab has its controls).
-    if (isTv || MusicUi.playerOpen || (isWide && Nav.tab == Tab.MUSIC) || Nav.top is Screen.Player) return
+    // Only in the Music tab on phones (tablets and TVs have the docked player there; TVs never get a mini player).
+    if (isTv || Nav.tab != Tab.MUSIC || MusicUi.playerOpen || isWide || Nav.top is Screen.Player) return
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Palette.surface)) {
         // The buttons sit beside the song (→ from it), not inside the bar's selectable area.
         ActionRow(onClick = { Nav.tab = Tab.MUSIC; MusicUi.playerOpen = true }, modifier = Modifier.fillMaxWidth().padding(4.dp),

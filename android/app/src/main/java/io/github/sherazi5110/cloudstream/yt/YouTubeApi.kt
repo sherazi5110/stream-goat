@@ -97,7 +97,8 @@ object YouTubeApi : MainAPI() {
             callback(newExtractorLink(title, "YouTube (single file)", it, ExtractorLinkType.VIDEO) { this.headers = headers })
             any = true
         }
-        fi.subtitles.orEmpty().forEach { s ->
+        // The video's own caption tracks only: YouTube's machine translations (tlang=) are refused, so they're not offered.
+        fi.subtitles.orEmpty().filter { it.baseUrl?.contains("tlang=") == false }.distinctBy { it.baseUrl }.forEach { s ->
             val base = s.baseUrl ?: return@forEach
             val url = if ("fmt=" in base) base.replace(Regex("fmt=[a-z0-9]+"), "fmt=vtt") else "$base&fmt=vtt"
             subtitleCallback(newSubtitleFile(s.name ?: s.languageCode ?: "Subtitles", url))

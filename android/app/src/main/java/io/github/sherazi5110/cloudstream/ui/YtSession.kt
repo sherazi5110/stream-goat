@@ -80,7 +80,7 @@ object YtSession {
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { height = videoSize.height; width = videoSize.width }
                 override fun onPlaybackStateChanged(state: Int) {
                     // The end: the next video, like YouTube's autoplay (the watch page follows it).
-                    if (state == Player.STATE_ENDED) next()?.let { n ->
+                    if (state == Player.STATE_ENDED && io.github.sherazi5110.cloudstream.Settings.ytAutoplay) next()?.let { n ->
                         open(n)
                         if (Nav.top is Screen.YtWatch) Nav.replace(Screen.YtWatch(n))
                     }
@@ -101,7 +101,11 @@ object YtSession {
         item = v; meta = null; error = null; subtitles = emptyList(); subChoice = null; audioOnly = false
         links.clear(); linkIndex = 0; triedBackup = false; freshTries = 0; recoveredAt = 0
         player.stop(); player.clearMediaItems()
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
+        // Settings → YouTube: the quality for this connection (Wi-Fi or mobile data) and the speed.
+        val cap = if (metered()) io.github.sherazi5110.cloudstream.Settings.ytQualityData else io.github.sherazi5110.cloudstream.Settings.ytQualityWifi
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false)
+            .setMaxVideoSize(Int.MAX_VALUE, if (cap > 0) cap else Int.MAX_VALUE).build()
+        speed = io.github.sherazi5110.cloudstream.Settings.ytSpeed; player.setPlaybackSpeed(speed)
         loadJob?.cancel()
         loadJob = App.scope.launch {
             launch {
@@ -112,7 +116,8 @@ object YtSession {
                         if (item?.videoId != id) return@withContext
                         subtitles = subs
                         links.clear(); links += found; linkIndex = 0
-                        start(found.first(), emptyList(), 0)
+                        subChoice = if (io.github.sherazi5110.cloudstream.Settings.ytCaptions) defaultSubtitle() else null
+                        start(found.first(), subChoice?.let { listOfNotNull(subs.getOrNull(it)) }.orEmpty(), 0)
                     }
                 }.onFailure { if (item?.videoId == id) error = it.message ?: "Couldn't play this video" }
             }
@@ -125,6 +130,11 @@ object YtSession {
             while (true) { created?.let { position = it.currentPosition; duration = it.duration.coerceAtLeast(0) }; delay(500) }
         }
     }
+
+    /** On mobile data (or another connection that's charged by use). */
+    private fun metered(): Boolean = runCatching {
+        (App.context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered
+    }.getOrDefault(false)
 
     /** Stops the video and closes the mini player. */
     fun close() {
@@ -162,6 +172,10 @@ object YtSession {
     private fun recover(e: androidx.media3.common.PlaybackException) {
         val at = player.currentPosition
         val id = item?.videoId ?: return
+        // Live fell too far behind: back to the live point.
+        if (e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW) {
+            player.seekToDefaultPosition(); player.prepare(); return
+        }
         if (subChoice != null) {
             // The captions failed, not the video: carry on without them.
             subChoice = null
@@ -216,7 +230,12 @@ object YtSession {
             MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url)).setMimeType(MimeTypes.TEXT_VTT).setLabel(s.lang).setId("yt$i")
                 .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED).build()
         }
-        player.setMediaItem(MediaItem.Builder().setUri(link.url).apply { mime?.let(::setMimeType) }.setSubtitleConfigurations(subConfigs).build(), at)
+        // Live: play 20 s behind the live edge at normal speed. Right at the edge each 2-second piece arrived just in time,
+        // so the video stopped to load every couple of seconds.
+        val live = MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(20_000).setMinOffsetMs(10_000)
+            .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()
+        player.setMediaItem(MediaItem.Builder().setUri(link.url).apply { mime?.let(::setMimeType) }.setSubtitleConfigurations(subConfigs)
+            .setLiveConfiguration(live).build(), if (item?.live == true || link.name.startsWith("YouTube live") || "NewPipe HLS" in link.name) C.TIME_UNSET else at)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subs.isEmpty())
             .setPreferredTextLanguage(null).build()
         player.prepare()

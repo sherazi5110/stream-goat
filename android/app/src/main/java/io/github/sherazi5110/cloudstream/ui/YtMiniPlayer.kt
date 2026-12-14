@@ -39,8 +39,8 @@ fun YtMiniPlayer(modifier: Modifier = Modifier) {
     if (isTv) return
     val item = YtSession.item ?: return
     if (Nav.top is Screen.YtWatch || Nav.top is Screen.Player || Nav.top is Screen.WebPlayer) return
-    // Not in Music: that tab is for songs (its own player shows there).
-    if (Nav.top == null && Nav.tab == Tab.MUSIC) return
+    // Only in the YouTube tab (leaving it pauses the video).
+    if (Nav.tab != Tab.YOUTUBE) return
     val open = { Nav.open(Screen.YtWatch(item)) }
     val title = YtSession.meta?.title ?: item.title
     val by = YtSession.meta?.author ?: item.subtitle.substringBefore('•').trim()

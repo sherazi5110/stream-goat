@@ -95,7 +95,12 @@ fun AppRoot() {
     // above the player, so playing a video and coming back doesn't reset it (it used to: Downloads → My list).
     val saved = rememberSaveableStateHolder()
     BackHandler(enabled = Nav.stack.isNotEmpty() || Nav.tab != Tab.HOME) { Nav.back() }
-    // Music and YouTube keep playing when you leave their tabs: their mini players carry on (only one plays at once).
+    // Leaving a tab pauses what it plays: YouTube always, Music unless "Play in the background" is on.
+    androidx.compose.runtime.LaunchedEffect(Nav.tab) {
+        if (Nav.tab != Tab.YOUTUBE) YtSession.pause()
+        if (Nav.tab != Tab.MUSIC && io.github.sherazi5110.cloudstream.Music.playing && !io.github.sherazi5110.cloudstream.Settings.musicBackground)
+            io.github.sherazi5110.cloudstream.Music.pauseForLeaving()
+    }
     FocusKeeperRoot { keeper ->
     // The page and the glass background are what glass bars, sheets and menus blur (the bars are drawn beside
     // them, not inside, as the blur needs).
