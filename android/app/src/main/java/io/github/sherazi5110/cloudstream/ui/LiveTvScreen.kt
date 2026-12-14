@@ -376,7 +376,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                     leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = glass,
                     colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface.copy(alpha = 0.72f), focusedContainerColor = Palette.surface,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.11f), focusedBorderColor = Palette.accent),
-                    modifier = Modifier.weight(1f).widthIn(max = 520.dp))
+                    modifier = Modifier.weight(1f).widthIn(max = 520.dp).dpadLeaves())
                 val run = checking
                 Row(Modifier.glassPill().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).background(if (run != null) Color(0xFFFBBF24) else Color(0xFF34D399), androidx.compose.foundation.shape.CircleShape))

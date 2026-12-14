@@ -8,6 +8,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.platform.InterceptPlatformTextInput
 import androidx.compose.ui.platform.PlatformTextInputInterceptor
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.composed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import kotlinx.coroutines.flow.first
 
 /**
@@ -57,5 +61,21 @@ object TvKeyboard {
         val fm = androidx.compose.ui.platform.LocalFocusManager.current
         androidx.compose.runtime.SideEffect { focusManager = fm }
         InterceptPlatformTextInput(interceptor) { content() }
+    }
+}
+
+/**
+ * A search box the remote (or a keyboard's arrows) can always leave: ▲ and ▼ move the selection out of it, even
+ * while the on-screen keyboard is closed and the box still has the selection (Music and YouTube search kept it).
+ */
+fun androidx.compose.ui.Modifier.dpadLeaves(): androidx.compose.ui.Modifier = this.composed {
+    val fm = androidx.compose.ui.platform.LocalFocusManager.current
+    androidx.compose.ui.Modifier.onPreviewKeyEvent { e ->
+        if (e.type != androidx.compose.ui.input.key.KeyEventType.KeyDown) return@onPreviewKeyEvent false
+        when (e.key) {
+            androidx.compose.ui.input.key.Key.DirectionDown -> fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
+            androidx.compose.ui.input.key.Key.DirectionUp -> fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Up)
+            else -> false
+        }
     }
 }

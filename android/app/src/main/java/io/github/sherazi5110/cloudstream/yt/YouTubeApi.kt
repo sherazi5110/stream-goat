@@ -43,42 +43,61 @@ object YouTubeApi : MainAPI() {
         }
     }
 
+    /** NewPipe's streams for a video (the app already includes NewPipe): live HLS, or the best file with sound. */
+    suspend fun fallbackLinks(id: String): List<ExtractorLink> = withContext(Dispatchers.IO) {
+        val info = org.schabi.newpipe.extractor.stream.StreamInfo.getInfo(org.schabi.newpipe.extractor.ServiceList.YouTube, "https://www.youtube.com/watch?v=$id")
+        val out = mutableListOf<ExtractorLink>()
+        info.hlsUrl?.takeIf { it.isNotBlank() }?.let { out += newExtractorLink(info.name, "YouTube (NewPipe HLS)", it, ExtractorLinkType.M3U8) }
+        info.videoStreams.filter { !it.content.isNullOrBlank() }.maxByOrNull { it.height }?.let {
+            out += newExtractorLink(info.name, "YouTube (NewPipe ${it.height}p)", it.content, ExtractorLinkType.VIDEO)
+        }
+        out
+    }
+
     override suspend fun loadLinks(
         data: String, isCasting: Boolean, subtitleCallback: (SubtitleFile) -> Unit, callback: (ExtractorLink) -> Unit,
     ): Boolean = withContext(Dispatchers.IO) {
         val id = JSONObject(data).getString("id")
         Yt.init(App.context)
-        val info = Yt.service.mediaItemService.getFormatInfo(id) ?: error("YouTube sent nothing for this video")
-        if (info.isUnplayable) error(info.playabilityReason?.takeIf { it.isNotBlank() } ?: "YouTube won't play this video here")
-        val title = info.title ?: JSONObject(data).optString("title", "YouTube")
+        val info = runCatching { Yt.service.mediaItemService.getFormatInfo(id) }.getOrNull()
+        // The engine had nothing (or refused): NewPipe's streams for the same video.
+        if (info == null || info.isUnplayable) {
+            val backup = runCatching { fallbackLinks(id) }.getOrDefault(emptyList())
+            if (backup.isNotEmpty()) { backup.forEach(callback); return@withContext true }
+            if (info == null) error("YouTube sent nothing for this video")
+        }
+        val fi = info ?: error("YouTube sent nothing for this video")
+        if (fi.isUnplayable) error(fi.playabilityReason?.takeIf { it.isNotBlank() } ?: "YouTube won't play this video here")
+        val title = fi.title ?: JSONObject(data).optString("title", "YouTube")
         val headers = mapOf("User-Agent" to MEDIA_USER_AGENT)
         var any = false
-        if (info.isLive && !info.hlsManifestUrl.isNullOrBlank()) {
-            callback(newExtractorLink(title, "YouTube live", info.hlsManifestUrl, ExtractorLinkType.M3U8) { this.headers = headers })
+        if (fi.isLive && !fi.hlsManifestUrl.isNullOrBlank()) {
+            callback(newExtractorLink(title, "YouTube live", fi.hlsManifestUrl, ExtractorLinkType.M3U8) { this.headers = headers })
             any = true
-        } else if (info.containsDashFormats()) {
+        } else if (fi.containsDashFormats()) {
             // The engine writes a DASH manifest of every quality; the player reads it from a file.
             val dir = File(App.context.cacheDir, "youtube").apply { mkdirs() }
             dir.listFiles()?.filter { System.currentTimeMillis() - it.lastModified() > 6 * 3600_000 }?.forEach { it.delete() }
             val mpd = File(dir, "$id.mpd")
-            info.createMpdStream().use { input -> mpd.outputStream().use { input.copyTo(it) } }
+            fi.createMpdStream().use { input -> mpd.outputStream().use { input.copyTo(it) } }
             callback(newExtractorLink(title, "YouTube", "file://" + mpd.path, ExtractorLinkType.DASH) { this.headers = headers })
             any = true
         }
-        if (!info.hlsManifestUrl.isNullOrBlank() && !info.isLive) {
-            callback(newExtractorLink(title, "YouTube (HLS)", info.hlsManifestUrl, ExtractorLinkType.M3U8) { this.headers = headers })
+        if (!fi.hlsManifestUrl.isNullOrBlank() && !fi.isLive) {
+            callback(newExtractorLink(title, "YouTube (HLS)", fi.hlsManifestUrl, ExtractorLinkType.M3U8) { this.headers = headers })
             any = true
         }
-        if (info.containsUrlFormats()) info.createUrlList()?.firstOrNull()?.let {
+        if (fi.containsUrlFormats()) fi.createUrlList()?.firstOrNull()?.let {
             callback(newExtractorLink(title, "YouTube (single file)", it, ExtractorLinkType.VIDEO) { this.headers = headers })
             any = true
         }
-        info.subtitles.orEmpty().forEach { s ->
+        fi.subtitles.orEmpty().forEach { s ->
             val base = s.baseUrl ?: return@forEach
             val url = if ("fmt=" in base) base.replace(Regex("fmt=[a-z0-9]+"), "fmt=vtt") else "$base&fmt=vtt"
             subtitleCallback(newSubtitleFile(s.name ?: s.languageCode ?: "Subtitles", url))
         }
-        if (!any) error(if (info.isBotCheckRequired) "YouTube asks to confirm you're not a bot: sign in to YouTube in the YouTube tab" else "No playable stream for this video")
+        if (!any) runCatching { fallbackLinks(id) }.getOrNull()?.takeIf { it.isNotEmpty() }?.let { it.forEach(callback); return@withContext true }
+        if (!any) error(if (fi.isBotCheckRequired) "YouTube asks to confirm you're not a bot: sign in to YouTube in the YouTube tab" else "No playable stream for this video")
         true
     }
 }

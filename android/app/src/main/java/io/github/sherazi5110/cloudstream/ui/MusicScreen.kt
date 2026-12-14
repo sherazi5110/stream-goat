@@ -438,7 +438,7 @@ private fun SearchPage(search: (String) -> Unit) {
                 placeholder = { Text("Search songs, artists, albums") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
                 trailingIcon = { if (MusicUi.query.isNotEmpty()) IconAction(Icons.Filled.Close, "Clear") { MusicUi.query = "" } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search(MusicUi.query.trim()) }),
-                modifier = Modifier.weight(1f).padding(start = 8.dp).focusRequester(box))
+                modifier = Modifier.weight(1f).padding(start = 8.dp).focusRequester(box).dpadLeaves())
         }
         if (MusicUi.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         MusicUi.error?.let { Text(it, color = Palette.muted, modifier = Modifier.padding(horizontal = side, vertical = 8.dp)) }

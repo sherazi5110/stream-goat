@@ -207,7 +207,7 @@ private fun TopRow(onSignIn: () -> Unit) {
             }),
             colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface.copy(alpha = 0.72f), focusedContainerColor = Palette.surface,
                 unfocusedBorderColor = Color.White.copy(alpha = 0.12f), focusedBorderColor = Palette.accent),
-            modifier = Modifier.weight(1f).widthIn(max = 720.dp))
+            modifier = Modifier.weight(1f).widthIn(max = 720.dp).dpadLeaves())
         Box {
             if (Yt.signedIn) Chip(Yt.accountName ?: "You", false, icon = Icons.Filled.AccountCircle) { menu = true }
             else Chip("Sign in", false, icon = Icons.Filled.AccountCircle) { onSignIn() }

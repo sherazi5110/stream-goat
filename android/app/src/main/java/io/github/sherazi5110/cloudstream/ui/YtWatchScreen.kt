@@ -93,6 +93,10 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
     val comments = remember(id) { mutableStateListOf<CommentItem>() }
     var nextComments by remember(id) { mutableStateOf<String?>(null) }
     var subtitles by remember(id) { mutableStateOf<List<SubtitleFile>>(emptyList()) }
+    // Every stream for the video, tried in turn when one doesn't play (then NewPipe's).
+    val links = remember(id) { mutableStateListOf<ExtractorLink>() }
+    var linkIndex by remember(id) { mutableStateOf(0) }
+    var triedBackup by remember(id) { mutableStateOf(false) }
 
     val player = remember {
         val http = DefaultHttpDataSource.Factory().setUserAgent(YouTubeApi.MEDIA_USER_AGENT).setAllowCrossProtocolRedirects(true)
@@ -118,7 +122,20 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
                 if (state == Player.STATE_ENDED) (meta?.nextVideo?.let(Yt::item) ?: meta?.suggestions?.firstOrNull()?.mediaItems?.firstOrNull()?.let(Yt::item))
                     ?.takeIf { it.isVideo }?.let { Nav.replace(Screen.YtWatch(it)) }
             }
-            override fun onPlayerError(e: androidx.media3.common.PlaybackException) { error = "Couldn't play: ${e.errorCodeName}" }
+            override fun onPlayerError(e: androidx.media3.common.PlaybackException) {
+                val at = player.currentPosition
+                if (linkIndex + 1 < links.size) { linkIndex++; startLink(player, links[linkIndex], subtitles, at); return }
+                if (!triedBackup) {
+                    triedBackup = true
+                    scope.launch {
+                        val more = runCatching { YouTubeApi.fallbackLinks(id) }.getOrDefault(emptyList())
+                        if (more.isEmpty()) { error = "Couldn't play: ${e.errorCodeName}"; return@launch }
+                        links += more; linkIndex++; startLink(player, links[linkIndex], subtitles, at)
+                    }
+                    return
+                }
+                error = "Couldn't play: ${e.errorCodeName}"
+            }
         }
         player.addListener(l)
         onDispose {
@@ -133,17 +150,11 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
         error = null
         launch {
             runCatching {
-                val links = mutableListOf<ExtractorLink>(); val subs = mutableListOf<SubtitleFile>()
-                YouTubeApi.loadLinks(YouTubeApi.data(item), false, { subs += it }, { links += it })
-                val link = links.first()
+                val found = mutableListOf<ExtractorLink>(); val subs = mutableListOf<SubtitleFile>()
+                YouTubeApi.loadLinks(YouTubeApi.data(item), false, { subs += it }, { found += it })
                 subtitles = subs
-                val mime = when (link.type) { ExtractorLinkType.DASH -> MimeTypes.APPLICATION_MPD; ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8; else -> null }
-                val subConfigs = subs.mapIndexed { i, s ->
-                    MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url)).setMimeType(MimeTypes.TEXT_VTT).setLabel(s.lang).setId("yt$i").build()
-                }
-                player.setMediaItem(MediaItem.Builder().setUri(link.url).apply { mime?.let(::setMimeType) }.setSubtitleConfigurations(subConfigs).build())
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
-                player.prepare()
+                links.clear(); links += found; linkIndex = 0
+                startLink(player, links.first(), subs, 0)
             }.onFailure { error = it.message ?: "Couldn't play this video" }
         }
         launch {
@@ -258,6 +269,17 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
         item { Details(item, meta, scope) }
         side()
     }
+}
+
+/** Plays [link] in [player] (DASH, HLS or a file), with the video's captions off until asked for. */
+private fun startLink(player: ExoPlayer, link: ExtractorLink, subs: List<SubtitleFile>, at: Long) {
+    val mime = when (link.type) { ExtractorLinkType.DASH -> MimeTypes.APPLICATION_MPD; ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8; else -> null }
+    val subConfigs = subs.mapIndexed { i, s ->
+        MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url)).setMimeType(MimeTypes.TEXT_VTT).setLabel(s.lang).setId("yt$i").build()
+    }
+    player.setMediaItem(MediaItem.Builder().setUri(link.url).apply { mime?.let(::setMimeType) }.setSubtitleConfigurations(subConfigs).build(), at)
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+    player.prepare()
 }
 
 private suspend fun loadComments(key: String, into: MutableList<CommentItem>, next: (String?) -> Unit) {

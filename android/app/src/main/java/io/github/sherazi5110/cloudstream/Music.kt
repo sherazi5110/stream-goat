@@ -119,7 +119,12 @@ object Music {
                     MediaPlayer.Event.TimeChanged -> Music.position = e.timeChanged
                     MediaPlayer.Event.LengthChanged -> Music.length = e.lengthChanged
                     MediaPlayer.Event.EndReached -> App.scope.launch(Dispatchers.Main) { next() }
-                    MediaPlayer.Event.EncounteredError -> { loading = false; playing = false; error = "Couldn't play this song" }
+                    MediaPlayer.Event.EncounteredError -> {
+                        // The engine's address didn't play: once more through NewPipe / Piped before giving up.
+                        val t = current
+                        if (t != null && retriedFor != t.url) { retriedFor = t.url; App.scope.launch { start(t, skipEngine = true) } }
+                        else { loading = false; playing = false; error = "Couldn't play this song" }
+                    }
                 }
             }
         }
@@ -149,12 +154,12 @@ object Music {
      * The address of a song's audio: from YouTube directly (NewPipe), or, when YouTube refuses this connection, from
      * a Piped server. [m4a] prefers AAC (for downloads, which play everywhere). Also loads the song's suggestions.
      */
-    suspend fun audioUrl(link: String, m4a: Boolean = false): String = withContext(Dispatchers.IO) {
+    suspend fun audioUrl(link: String, m4a: Boolean = false, skipEngine: Boolean = false): String = withContext(Dispatchers.IO) {
         // A chart song ("ytsearch:name artist"): the first YouTube Music result for it.
         val url = if (link.startsWith("ytsearch:")) found[link] ?: search(link.removePrefix("ytsearch:")).firstOrNull()?.url?.also { found[link] = it }
             ?: error("Couldn't find this song on YouTube") else link
         // The YouTube engine first (signed in or not), then NewPipe, then public Piped servers.
-        runCatching { engineAudio(url, m4a) }.getOrNull()?.let { audio ->
+        if (!skipEngine) runCatching { engineAudio(url, m4a) }.getOrNull()?.let { audio ->
             App.scope.launch { runCatching { engineSuggestions(url) } }
             return@withContext audio
         }
@@ -199,19 +204,31 @@ object Music {
             App.scope.launch { runCatching { loadSuggestions(track) } }
             return
         }
-        App.scope.launch {
-            val result = runCatching { audioUrl(track.url) }
-            if (current != track) return@launch
+        retriedFor = null
+        App.scope.launch { start(track) }
+    }
+
+    /** The song the player retried without the YouTube engine (once per song). */
+    private var retriedFor: String? = null
+
+    private suspend fun start(track: Track, skipEngine: Boolean = false) {
+        run {
+            val result = runCatching { audioUrl(track.url, skipEngine = skipEngine) }
+            if (current != track) return
             val audio = result.getOrNull()
             if (audio == null) {
                 loading = false
                 error = "Couldn't play \"${track.title}\": " + (result.exceptionOrNull()?.message?.substringBefore('\n')?.take(120) ?: "no audio")
-                return@launch
+                return
             }
             withContext(Dispatchers.Main) {
                 runCatching {
                     player.stop()
-                    val m = Media(Vlc.lib, Uri.parse(audio)).apply { addOption(":no-video") }
+                    val m = Media(Vlc.lib, Uri.parse(audio)).apply {
+                        addOption(":no-video")
+                        // YouTube's servers expect the same browser the engine asked as.
+                        addOption(":http-user-agent=" + io.github.sherazi5110.cloudstream.yt.YouTubeApi.MEDIA_USER_AGENT)
+                    }
                     player.media = m
                     m.release()      // the player keeps its own reference
                     player.play()
