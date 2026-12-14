@@ -58,6 +58,7 @@ object YtSession {
     private val links = mutableStateListOf<ExtractorLink>()
     private var linkIndex = 0
     private var triedBackup = false
+    private var freshTries = 0
     private var loadJob: Job? = null
     private var ticker: Job? = null
 
@@ -96,7 +97,7 @@ object YtSession {
         if (item?.videoId == id) { if (!player.isPlaying && error == null) player.play(); return }
         saveHistory()
         item = v; meta = null; error = null; subtitles = emptyList(); subChoice = null; audioOnly = false
-        links.clear(); linkIndex = 0; triedBackup = false
+        links.clear(); linkIndex = 0; triedBackup = false; freshTries = 0
         player.stop(); player.clearMediaItems()
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, false).build()
         loadJob?.cancel()
@@ -166,6 +167,28 @@ object YtSession {
             App.toast("Captions aren't available for this video")
             return
         }
+        // YouTube refused the link (403): routine. Fresh links from another client, twice, before anything else.
+        val refused = (e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode == 403
+        if (refused && freshTries < 2) {
+            freshTries++
+            val v = item ?: return
+            App.scope.launch {
+                withContext(Dispatchers.IO) { Yt.afterRefusedStream(id) }
+                val found = mutableListOf<ExtractorLink>()
+                runCatching { YouTubeApi.loadLinks(YouTubeApi.data(v), false, {}, { found += it }) }
+                withContext(Dispatchers.Main) {
+                    if (item?.videoId != id) return@withContext
+                    if (found.isEmpty()) { recoverNext(e, at, id); return@withContext }
+                    links.clear(); links += found; linkIndex = 0
+                    start(found.first(), emptyList(), at)
+                }
+            }
+            return
+        }
+        recoverNext(e, at, id)
+    }
+
+    private fun recoverNext(e: androidx.media3.common.PlaybackException, at: Long, id: String) {
         if (linkIndex + 1 < links.size) { linkIndex++; start(links[linkIndex], emptyList(), at); return }
         if (!triedBackup) {
             triedBackup = true

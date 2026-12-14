@@ -55,6 +55,7 @@ object Yt {
     fun init(context: Context) {
         if (ready) return
         GlobalPreferences.instance(context.applicationContext)
+        configureForPhones()
         // The web sign-in's cookies live in the WebView's cookie store (as in MeeTube); the engine reads them from it.
         com.liskovsoft.youtubeapi.web.WebSession.cookieStore = object : com.liskovsoft.youtubeapi.web.CookieStore {
             override fun get(url: String): String? = android.webkit.CookieManager.getInstance().getCookie(url)
@@ -64,6 +65,37 @@ object Yt {
         }
         ready = true
         refreshAccount()
+    }
+
+    /**
+     * The engine's phone setup, as MeeTube sets it at start: streams come first from YouTube clients whose links play
+     * without a PO token (VisionOS, Android VR…), in MeeTube's measured order, with its answers to YouTube's walls.
+     * Without it the engine used its old TV order, and YouTube refused those links (403) for videos and songs.
+     */
+    private fun configureForPhones() {
+        val v = com.liskovsoft.youtubeapi.videoinfo.V2.VideoInfoService::class.java
+        fun on(name: String, value: Boolean = true) =
+            runCatching { v.getMethod(name, Boolean::class.javaPrimitiveType).invoke(null, value) }
+                .onFailure { android.util.Log.w("yt", "engine setting $name: $it") }
+        on("setPreferNoPotClient")
+        runCatching { com.liskovsoft.youtubeapi.videoinfo.models.VodDelivery.setHlsEnabled(true) }
+        on("setKidsChannelHintEnabled"); on("setLiveCardHintEnabled"); on("setEmbedRerollEnabled")
+        on("setFoldHlsChallenge"); on("setKeepSigRuntimeAlive")
+        on("setPreferDashManifestForLive"); on("setSkipLiveDashInfoWithManifest")
+        on("setWallMemoryEnabled"); on("setVodVrLateEnabled"); on("setPlaybackRerollEnabled"); on("setPlaybackKeepEnabled")
+    }
+
+    /**
+     * YouTube refused a stream (403): routine, as MeeTube treats it. The route that served it is benched and the
+     * engine asks for fresh links from another client (never the same link again).
+     */
+    fun afterRefusedStream(videoId: String?) {
+        runCatching {
+            val vis = com.liskovsoft.youtubeapi.videoinfo.V2.VideoInfoService.instance()
+            runCatching { vis.javaClass.getMethod("anchorRouteToVideo", String::class.java).invoke(vis, videoId) }
+            vis.markCurrentPlaybackRouteForbidden()
+        }
+        runCatching { service.applyNoPlaybackFix() }
     }
 
     /** Checks the web sign-in (off the main thread: the cookie store may load the WebView). */

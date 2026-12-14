@@ -165,8 +165,14 @@ object Music {
                     MediaPlayer.Event.EncounteredError -> {
                         // The engine's address didn't play: once more through NewPipe / Piped before giving up.
                         val t = current
-                        if (t != null && retriedFor != t.url) { retriedFor = t.url; App.scope.launch { start(t, skipEngine = true) } }
-                        else { loading = false; playing = false; error = "Couldn't play this song" }
+                        when {
+                            // YouTube refused the engine's link: fresh links from another client first (as MeeTube does).
+                            t != null && freshFor != t.url -> { freshFor = t.url; App.scope.launch {
+                                withContext(Dispatchers.IO) { io.github.sherazi5110.cloudstream.yt.Yt.afterRefusedStream(videoId(t.url)) }
+                                start(t) } }
+                            t != null && retriedFor != t.url -> { retriedFor = t.url; App.scope.launch { start(t, skipEngine = true) } }
+                            else -> { loading = false; playing = false; error = "Couldn't play this song" }
+                        }
                     }
                 }
             }
@@ -249,12 +255,13 @@ object Music {
             App.scope.launch { runCatching { loadSuggestions(track) } }
             return
         }
-        retriedFor = null
+        retriedFor = null; freshFor = null
         App.scope.launch { start(track) }
     }
 
     /** The song the player retried without the YouTube engine (once per song). */
     private var retriedFor: String? = null
+    private var freshFor: String? = null
 
     private suspend fun start(track: Track, skipEngine: Boolean = false) {
         run {

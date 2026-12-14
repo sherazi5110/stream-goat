@@ -38,6 +38,8 @@ import androidx.media3.ui.PlayerView
 fun YtMiniPlayer(modifier: Modifier = Modifier) {
     val item = YtSession.item ?: return
     if (Nav.top is Screen.YtWatch || Nav.top is Screen.Player || Nav.top is Screen.WebPlayer) return
+    // Not in Music: that tab is for songs (its own player shows there).
+    if (Nav.top == null && Nav.tab == Tab.MUSIC) return
     val open = { Nav.open(Screen.YtWatch(item)) }
     val title = YtSession.meta?.title ?: item.title
     val by = YtSession.meta?.author ?: item.subtitle.substringBefore('•').trim()
