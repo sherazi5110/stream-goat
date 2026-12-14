@@ -89,6 +89,8 @@ private object YtTab {
     val stack = mutableStateListOf<YtPage>(YtPage.Section("Home"))
     val feeds = HashMap<YtPage, YtFeed>()
     var query by mutableStateOf("")
+    /** The account version the pages were loaded for. */
+    var loadedFor = -1
     /** "Can't find anything to watch?" and other rows that aren't videos. */
     private fun keep(r: Yt.Row) = r.items.any { it.isVideo || it.isChannel || it.isPlaylist } && !r.title.startsWith("Can't find")
 
@@ -224,8 +226,11 @@ private fun TopRow(onSignIn: () -> Unit) {
 
 @Composable
 private fun Feed(page: YtPage, scope: CoroutineScope, wide: Boolean) {
-    val feed = remember(page) { YtTab.feeds.getOrPut(page) { YtFeed() } }
-    LaunchedEffect(page, Yt.signedIn) { if (feed.items.isEmpty()) YtTab.load(App.scope, page, feed) }
+    // Signing in (or out) starts every page again, with the account's own feed.
+    val account = Yt.accountVersion
+    if (YtTab.loadedFor != account) { YtTab.loadedFor = account; YtTab.reloadAll() }
+    val feed = remember(page, account) { YtTab.feeds.getOrPut(page) { YtFeed() } }
+    LaunchedEffect(page, account) { if (feed.items.isEmpty()) YtTab.load(App.scope, page, feed) }
     val state = rememberLazyGridState()
     val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 } }
     LaunchedEffect(nearEnd, feed.items.size) { if (nearEnd && feed.items.isNotEmpty()) YtTab.load(App.scope, page, feed) }

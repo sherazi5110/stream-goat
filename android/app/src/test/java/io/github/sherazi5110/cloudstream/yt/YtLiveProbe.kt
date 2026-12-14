@@ -29,5 +29,7 @@ class YtLiveProbe {
         println("ROWS " + rows.size + " " + rows.firstOrNull()?.items?.take(3)?.map { it.title + " | " + it.videoId })
         val home = await { Yt.home().first() }
         println("HOME " + home.map { it.title + ":" + it.items.size })
+        val music = await { kotlinx.coroutines.withTimeoutOrNull(15_000) { var last = emptyList<Yt.Row>(); Yt.music().collect { last = it }; last } ?: emptyList() }
+        println("MUSIC " + music.map { it.title + ":" + it.items.count { i -> i.isVideo } })
     }
 }

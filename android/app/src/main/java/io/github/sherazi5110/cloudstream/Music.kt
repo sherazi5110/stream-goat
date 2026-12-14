@@ -7,6 +7,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.sherazi5110.cloudstream.player.Vlc
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,12 +59,37 @@ object Music {
     private fun io.github.sherazi5110.cloudstream.yt.Yt.Item.track() = Track("https://www.youtube.com/watch?v=$videoId", title,
         subtitle.substringBefore('•').trim().removeSuffix(" - Topic"), thumbnail, durationMs / 1000)
 
-    /** Trending music: YouTube's Music feed from the YouTube engine (your own when signed in); NewPipe's chart as a fallback. */
+    /** YouTube's own music shelves (your mixes and picks when signed in): title and songs. */
+    var shelves by mutableStateOf<List<Pair<String, List<Track>>>>(emptyList())
+        private set
+
+    /** Music from the YouTube engine (your own when signed in): its shelves, and all their songs as Trending; NewPipe's chart as a fallback. */
     suspend fun loadPopular(): List<Track> = withContext(Dispatchers.IO) {
         runCatching {
             io.github.sherazi5110.cloudstream.yt.Yt.init(App.context)
-            kotlinx.coroutines.withTimeout(20_000) { io.github.sherazi5110.cloudstream.yt.Yt.music().first { rows -> rows.any { r -> r.items.any { it.isVideo } } } }
-                .flatMap { it.items }.filter { it.isVideo && !it.live }.distinctBy { it.videoId }.map { it.track() }
+            val rows = kotlinx.coroutines.withTimeout(25_000) {
+                var last = emptyList<io.github.sherazi5110.cloudstream.yt.Yt.Row>()
+                // The shelves arrive a few at a time: take what's there after the first ones (or when it ends).
+                kotlinx.coroutines.withTimeoutOrNull(8_000) {
+                    io.github.sherazi5110.cloudstream.yt.Yt.music().transformWhile { emit(it); it.size < 6 }.collect { last = it }
+                }
+                last
+            }
+            val yt = io.github.sherazi5110.cloudstream.yt.Yt
+            fun songs(items: List<io.github.sherazi5110.cloudstream.yt.Yt.Item>) =
+                items.filter { it.isVideo && !it.live && it.durationMs in 60_000..720_000 }.distinctBy { it.videoId }.map { it.track() }
+            val found = rows.map { r -> r.title to songs(r.items) }.filter { it.first.isNotBlank() && it.second.size >= 3 }.toMutableList()
+            if (yt.signedIn) {
+                // Signed in: your recommendations and what you played on YouTube (song-length videos).
+                if (found.isEmpty()) runCatching {
+                    kotlinx.coroutines.withTimeoutOrNull(10_000) { var h = emptyList<io.github.sherazi5110.cloudstream.yt.Yt.Row>(); yt.home().collect { h = it }; h }.orEmpty()
+                        .map { r -> r.title to songs(r.items) }.filter { it.first.isNotBlank() && it.second.size >= 3 }.take(4).forEach { found += it }
+                }
+                runCatching { songs(yt.history().items).takeIf { it.size >= 3 }?.let { found.add(0, "From your YouTube history" to it) } }
+            }
+            shelves = found
+            (rows.flatMap { it.items }.filter { it.isVideo && !it.live }.distinctBy { it.videoId }.map { it.track() })
+                .ifEmpty { found.flatMap { it.second }.distinctBy { it.url } }
         }.getOrNull()?.takeIf { it.size >= 5 }?.let { popular = it; return@withContext it }
         val yt = ServiceList.YouTube
         val kiosks = yt.kioskList
@@ -74,6 +100,9 @@ object Music {
     }
 
     /** Suggestions from [track] (the last played song when the tab opens). */
+    /** Signing in or out: suggestions and shelves come again from the new account. */
+    fun forgetAccountPicks() { suggestions = emptyList(); suggestionsFor = null; shelves = emptyList(); popular = emptyList() }
+
     suspend fun loadSuggestions(track: Track) = withContext(Dispatchers.IO) {
         if (suggestionsFor == track.url && suggestions.isNotEmpty()) return@withContext
         if (engineSuggestions(track.url)) return@withContext

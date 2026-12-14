@@ -121,6 +121,8 @@ object MusicUi {
     /** Your playlists on YouTube (signed in), and the songs of the ones opened. */
     var ytLists by mutableStateOf<List<io.github.sherazi5110.cloudstream.yt.Yt.Item>>(emptyList())
     val ytTracks = androidx.compose.runtime.mutableStateMapOf<String, List<Music.Track>>()
+    /** The account version Music's shelves were loaded for. */
+    var loadedFor = -1
     /** The player panel shows Up next or the lyrics. */
     var dockLyrics by mutableStateOf(false)
     var newPlaylist by mutableStateOf(false)
@@ -160,7 +162,10 @@ fun MusicScreen() {
     if (setup) SimpleDialog("Set up Music", { setup = false; io.github.sherazi5110.cloudstream.Settings.musicSetupDone = true }, confirm = "Done",
         onConfirm = { setup = false; io.github.sherazi5110.cloudstream.Settings.musicSetupDone = true }) { MusicChoices() }
     // Home's shelves load once when the tab opens (suggestions follow the last song played).
-    LaunchedEffect(Unit) {
+    // Also again after signing in or out: your own shelves and suggestions.
+    val account = io.github.sherazi5110.cloudstream.yt.Yt.accountVersion
+    LaunchedEffect(account) {
+        if (MusicUi.loadedFor != account) { if (MusicUi.loadedFor >= 0) { Music.forgetAccountPicks(); MusicUi.quickPicks = emptyList(); MusicUi.ytLists = emptyList(); MusicUi.ytTracks.clear() }; MusicUi.loadedFor = account }
         // Nothing playing: the last song is ready to continue where it stopped.
         Music.restoreLast()
         runCatching { if (Music.popular.isEmpty()) Music.loadPopular() }
@@ -318,6 +323,8 @@ private fun HomePage(openMood: (String) -> Unit) {
                 }
             }
         }
+        // YouTube's own shelves for you (your mixes, Listen again… when signed in).
+        Music.shelves.forEachIndexed { i, (title, tracks) -> item(key = "yt|$i|$title") { Shelf(title, tracks) } }
         charts.forEach { c -> item(key = "chart|" + c.key) { Shelf(c.title, c.tracks) } }
         if (recent.isNotEmpty()) item { Shelf("Listen again", recent) }
         if (liked.isNotEmpty()) item { Shelf("Your liked songs", liked) }

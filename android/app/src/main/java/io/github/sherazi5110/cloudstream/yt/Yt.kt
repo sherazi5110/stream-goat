@@ -44,6 +44,9 @@ object Yt {
         private set
     var accountAvatar by mutableStateOf<String?>(null)
         private set
+    /** Goes up when the account changes (signed in, out or switched): pages load again with it. */
+    var accountVersion by mutableStateOf(0)
+        private set
 
     fun init(context: Context) {
         if (ready) return
@@ -58,8 +61,14 @@ object Yt {
         val s = runCatching { service.signInService }.getOrNull() ?: return
         signedIn = runCatching { s.isSigned }.getOrDefault(false)
         val a = runCatching { s.selectedAccount }.getOrNull()
+        val before = accountName to signedIn
         accountName = a?.name?.takeIf { signedIn }
         accountAvatar = a?.avatarImageUrl?.takeIf { signedIn }
+        if (before != (accountName to signedIn)) {
+            // The engine's cached pages were for the old account.
+            runCatching { service.invalidateCache() }
+            accountVersion++
+        }
     }
 
     /** Sign-in: emits the code to enter at youtube.com/activate; completes once you've entered it. */
