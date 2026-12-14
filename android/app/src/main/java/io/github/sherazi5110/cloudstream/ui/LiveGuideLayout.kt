@@ -44,9 +44,9 @@ private sealed class Slot(val from: Long, val to: Long) {
 private data class Pick(val channel: LiveTv.Channel, val programme: LiveTv.Programme?)
 
 /**
- * The TV guide: the preview and the selected programme on top, under them a time grid of the channels (3 hours at a
+ * The TV guide: the selected programme on top (no mini player: OK plays full screen), under them a time grid of the channels (3 hours at a
  * time, a line at the current time). Remote: ↑/↓ channels, ←/→ programmes (past the edge: an hour earlier or later),
- * OK previews the channel, OK again full screen, hold OK for the channel menu. Mouse and touch: click or tap the same
+ * OK plays the channel full screen, hold OK for the channel menu. Mouse and touch: click or tap the same
  * way, ‹ › move the time, the wheel or a swipe scrolls the channels.
  */
 @Composable
@@ -77,12 +77,7 @@ internal fun LiveGuide(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         // Preview and the selected programme
         val shownPick = pick ?: shown.firstOrNull()?.let { c -> Pick(c, remember(c.key, guideVersion, now / 60_000) { LiveTv.nowNext(c, now).first }) }
-        Row(Modifier.fillMaxWidth().height(200.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.fillMaxHeight().aspectRatio(16f / 9f).clip(RoundedCornerShape(16.dp)).background(Palette.surfaceHigh), contentAlignment = Alignment.Center) {
-                if (preview != null) LivePreviewPlayer(preview)
-                else Text(if (tv) "Press OK to preview a channel" else "Tap a programme to preview its channel",
-                    style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.padding(12.dp))
-            }
+        Row(Modifier.fillMaxWidth().height(170.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Column(Modifier.weight(1f).fillMaxHeight().background(Palette.surface, RoundedCornerShape(16.dp)).padding(14.dp)) {
                 shownPick?.let { (c, p) ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -108,7 +103,7 @@ internal fun LiveGuide(
                     Spacer(Modifier.weight(1f))
                     // Buttons for a mouse or touch (the remote has OK and hold OK for the same).
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PillButton(if (preview?.key == c.key) "Full screen" else "Watch", Icons.Filled.Fullscreen, compact = true) { onPlay(c) }
+                        PillButton("Watch", Icons.Filled.Fullscreen, compact = true) { onPlay(c) }
                         PillButton(if (c.key in favourites) "Favourite" else "Add to favourites",
                             if (c.key in favourites) Icons.Filled.Star else Icons.Filled.StarBorder, primary = false, compact = true) { onFavourite(c) }
                     }

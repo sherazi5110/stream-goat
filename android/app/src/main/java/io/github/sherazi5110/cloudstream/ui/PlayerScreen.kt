@@ -403,21 +403,14 @@ fun PlayerScreen(screen: Screen.Player) {
 
         if (liveChannel != null) {
             bannerTick.let { }
-            if (!controls && sheet == null && !liveList && !liveMenu && (liveBar || System.currentTimeMillis() < bannerUntil))
+            if (!controls && sheet == null && !liveList && !liveMenu && liveBar)
+                LiveOverlay(c, liveChannel, liveChannels,
+                    onGuide = { io.github.sherazi5110.cloudstream.Settings.liveLayout = "guide"; Nav.back() },
+                    onSheet = { liveBar = false; sheet = it })
+            else if (!controls && sheet == null && !liveList && !liveMenu && System.currentTimeMillis() < bannerUntil)
                 Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
                     ChannelBanner(liveChannel, liveChannels, c.measured, Modifier)
-                    if (liveBar) {
-                        var fav by remember(liveChannel) { mutableStateOf(liveChannel.key in io.github.sherazi5110.cloudstream.LiveTv.favourites()) }
-                        LiveBar(c.playing, fav, hasList = liveChannels != null,
-                            onZap = { RemoteHelp.barAfterZap = true; zap(it); poke++ },
-                            onChannels = { liveBar = false; liveList = true },
-                            onGuide = { io.github.sherazi5110.cloudstream.Settings.liveLayout = "guide"; Nav.back() },
-                            onFavourite = { fav = io.github.sherazi5110.cloudstream.LiveTv.toggleFavourite(liveChannel); poke++ },
-                            onPause = { c.togglePause(); poke++ },
-                            onSheet = { liveBar = false; sheet = it },
-                            onMore = { liveBar = false; controls = true },
-                            onHelp = { RemoteHelp.show = true })
-                    } else if (isTv) Text("OK  buttons     ◀  channels     ▲ ▼  change channel", style = MaterialTheme.typography.labelMedium,
+                    if (isTv) Text("OK  menu     ◀  channels     ▲ ▼  change channel", style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 10.dp))
                 }
             if (liveList && liveChannels != null) LiveChannelList(liveChannels, liveChannel, Modifier.align(Alignment.CenterStart),
@@ -685,8 +678,8 @@ private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (
 }
 
 @Composable
-private fun BarButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(Modifier.card(RoundedCornerShape(8.dp), onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun BarButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(modifier.card(RoundedCornerShape(8.dp), onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
@@ -901,27 +894,43 @@ private fun ChannelBanner(ch: io.github.sherazi5110.cloudstream.LiveTv.Channel, 
     }
 }
 
-/** The live bar's buttons: what the remote's keys do, for a mouse or a finger too (no hidden "hold" gestures). */
+/** Live TV's controls (OK or a tap): the channel and "Up next" at the top, and the same plain bottom row as films:
+ *  TV guide, Sources, Quality, Subtitles, Audio. ▲/▼ change channel and ◀ opens the channel list when it's hidden. */
 @Composable
-private fun LiveBar(playing: Boolean, favourite: Boolean, hasList: Boolean, onZap: (Int) -> Unit, onChannels: () -> Unit, onGuide: () -> Unit,
-                    onFavourite: () -> Unit, onPause: () -> Unit, onSheet: (Sheet) -> Unit, onMore: () -> Unit, onHelp: () -> Unit) {
+private fun LiveOverlay(c: PlayerController, ch: io.github.sherazi5110.cloudstream.LiveTv.Channel, list: List<io.github.sherazi5110.cloudstream.LiveTv.Channel>?,
+                        onGuide: () -> Unit, onSheet: (Sheet) -> Unit) {
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
-    androidx.compose.foundation.lazy.LazyRow(Modifier.padding(start = 24.dp, end = 24.dp, bottom = 18.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(4.dp)) {
-        if (hasList) {
-            item { PillButton("Channels", Icons.Filled.List, Modifier.focusRequester(first), compact = true) { onChannels() } }
-            item { PillButton("Previous", Icons.Filled.KeyboardArrowUp, primary = false, compact = true) { onZap(-1) } }
-            item { PillButton("Next", Icons.Filled.KeyboardArrowDown, primary = false, compact = true) { onZap(1) } }
+    val now = System.currentTimeMillis()
+    val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
+    val (cur, next) = remember(ch) { io.github.sherazi5110.cloudstream.LiveTv.nowNext(ch, now) }
+    val number = list?.indexOfFirst { it.key == ch.key }?.takeIf { it >= 0 }?.plus(1)
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.75f), 0.3f to Color.Transparent, 0.7f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f)))) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back") { Nav.back() }
+            Spacer(Modifier.width(12.dp))
+            ChannelLogo(ch, 44.dp)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(listOfNotNull(number?.toString(), ch.name).joinToString("  "), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOfNotNull("Live", cur?.let { "${it.title}  ${time.format(Date(it.start))} – ${time.format(Date(it.stop))}" }, c.measured).joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                cur?.let { ProgressLine(((now - it.start).toFloat() / (it.stop - it.start).coerceAtLeast(1)).coerceIn(0f, 1f), Modifier.widthIn(max = 260.dp).padding(top = 6.dp)) }
+            }
+            // Up next, top right.
+            next?.let {
+                Column(Modifier.widthIn(max = 320.dp).padding(start = 16.dp), horizontalAlignment = Alignment.End) {
+                    Text("Up next  ${time.format(Date(it.start))}", style = MaterialTheme.typography.labelMedium, color = Palette.accent)
+                    Text(it.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
         }
-        item { PillButton("TV guide", Icons.Filled.CalendarViewWeek, if (hasList) Modifier else Modifier.focusRequester(first), primary = !hasList, compact = true) { onGuide() } }
-        item { PillButton(if (favourite) "Favourite" else "Add to favourites", if (favourite) Icons.Filled.Star else Icons.Filled.StarBorder, primary = false, compact = true) { onFavourite() } }
-        item { PillButton(if (playing) "Pause" else "Play", if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, primary = false, compact = true) { onPause() } }
-        item { PillButton("Subtitles", Icons.Filled.ClosedCaption, primary = false, compact = true) { onSheet(Sheet.SUBTITLES) } }
-        item { PillButton("Audio", Icons.Filled.Audiotrack, primary = false, compact = true) { onSheet(Sheet.AUDIO) } }
-        item { PillButton("Another link", Icons.Filled.SwapHoriz, primary = false, compact = true) { onSheet(Sheet.SOURCES) } }
-        item { PillButton("More controls", Icons.Filled.Tune, primary = false, compact = true) { onMore() } }
-        item { PillButton("Remote help", Icons.Filled.SettingsRemote, primary = false, compact = true) { onHelp() } }
+        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+            BarButton(Icons.Filled.CalendarViewWeek, "TV guide", Modifier.focusRequester(first)) { onGuide() }
+            BarButton(Icons.AutoMirrored.Filled.List, "Sources") { onSheet(Sheet.SOURCES) }
+            if (c.variants.isNotEmpty()) BarButton(Icons.Filled.HighQuality, c.variant?.label ?: "Auto") { onSheet(Sheet.QUALITY) }
+            BarButton(Icons.Filled.ClosedCaption, "Subtitles") { onSheet(Sheet.SUBTITLES) }
+            BarButton(Icons.Filled.Translate, "Audio") { onSheet(Sheet.AUDIO) }
+        }
     }
 }
 

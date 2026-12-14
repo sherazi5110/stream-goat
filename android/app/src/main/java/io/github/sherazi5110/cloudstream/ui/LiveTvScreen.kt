@@ -381,7 +381,8 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                         .background(Palette.surfaceHigh, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp))
                 }
             }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+            // The channel list and guide: no filter row (countries are down the side; the hide settings stay as set).
+            if (withGroups) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
                 if (countries.size >= 2) item {
                     Box {
                         Chip("🌍 " + (country?.let { LiveTv.countryName(it) } ?: "All countries") + " ▾", country != null, compact = true) { countryMenu = true }

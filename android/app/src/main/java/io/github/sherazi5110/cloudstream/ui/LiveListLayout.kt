@@ -99,7 +99,7 @@ internal fun LiveChannelList(
                 }
             }
             if (mode == "guide") {
-                LiveGuide(shown, favourites, numberOf, now, guideVersion, preview, onPreview = { preview = it; selected = it },
+                LiveGuide(shown, favourites, numberOf, now, guideVersion, preview = null, onPreview = onPlay,
                     onPlay = onPlay, onMenu = onMenu, onFavourite = onFavourite, modifier = Modifier.weight(1f).fillMaxHeight())
                 return@Row
             }
@@ -112,7 +112,8 @@ internal fun LiveChannelList(
                     val onNow = remember(c.key, guideVersion, now / 60_000) { LiveTv.nowNext(c, now).first }
                     val previewing = preview?.key == c.key
                     Row(Modifier.fillMaxWidth().card(RoundedCornerShape(12.dp), focusScale = 1.01f, onFocus = { selected = c }, onLongClick = { onMenu(c) }) {
-                            if (previewing) onPlay(c) else { preview = c; selected = c }
+                            // No mini player: OK plays full screen; a tap shows what's on first, a second tap plays.
+                            if (tv || previewing) onPlay(c) else { preview = c; selected = c }
                         }.background(if (previewing) Palette.accent.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(12.dp))
                         .padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically) {
@@ -131,16 +132,11 @@ internal fun LiveChannelList(
                     }
                 }
             }
-            // Preview and what's on: as wide as the list, like IPTV players
+            // What's on now and next (no mini player)
             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(18.dp)).background(Palette.surfaceHigh), contentAlignment = Alignment.Center) {
-                    val p = preview
-                    if (p != null) LivePreviewPlayer(p)
-                    else Text(if (tv) "Press OK to preview a channel" else "Tap a channel to preview it", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
-                }
                 val info = selected ?: preview ?: shown.firstOrNull()
                 if (info != null) {
-                    if (!tv && preview?.key == info.key) PillButton("Watch full screen", Icons.Filled.Fullscreen, compact = true) { onPlay(info) }
+                    if (!tv) PillButton("Watch full screen", Icons.Filled.Fullscreen, compact = true) { onPlay(info) }
                     ChannelInfo(info, numberOf(info), now, guideVersion, playing = preview?.key == info.key, tv = tv)
                 }
             }
@@ -157,7 +153,7 @@ private fun ChannelInfo(c: LiveTv.Channel, number: Int, now: Long, guideVersion:
             ChannelLogo(c, 40.dp)
             Column(Modifier.padding(start = 10.dp)) {
                 Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("● LIVE  ·  CH $number" + (c.groupLabel?.let { "  ·  $it" } ?: "") + if (playing && tv) "  ·  OK again: full screen" else if (playing) "  ·  tap again: full screen" else "",
+                Text("● LIVE  ·  CH $number" + (c.groupLabel?.let { "  ·  $it" } ?: "") + if (tv) "  ·  OK: full screen" else if (playing) "  ·  tap again: full screen" else "",
                     style = MaterialTheme.typography.labelSmall, color = Palette.muted)
             }
         }
