@@ -166,6 +166,8 @@ dependencies {
     // Media3 version): Dolby (AC-3, E-AC-3 "DDP"), DTS, TrueHD… on phones without their own decoder, which played
     // such films without sound (issue #78). The device's decoders still come first.
     implementation("io.github.anilbeesetti:nextlib-media3ext:$media3-0.19.0")
+    // libass for anime-style (ASS/SSA) subtitles in ExoPlayer (Settings → Player → Anime subtitles).
+    implementation("io.github.peerless2012:ass-media:0.6.0-rc01")
     // Torrent streaming (opt-in, Settings → Player): libtorrent through libtorrent4j, native code for each ABI.
     val libtorrent = "2.1.0-39"
     implementation("org.libtorrent4j:libtorrent4j:$libtorrent")

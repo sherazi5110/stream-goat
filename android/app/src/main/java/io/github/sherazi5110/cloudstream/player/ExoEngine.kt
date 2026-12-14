@@ -51,6 +51,22 @@ class ExoEngine(context: Context) : PlaybackEngine {
     private var loudnessSession = C.AUDIO_SESSION_ID_UNSET
     private var volumePercent = 100
 
+    /** libass for styled (ASS/SSA) subtitles, per Settings → Player → Anime subtitles; null: Off or unavailable. */
+    private val ass: io.github.peerless2012.ass.media.AssHandler? = run {
+        val mode = io.github.sherazi5110.cloudstream.Settings.assSubtitles
+        if (mode == "OFF") return@run null
+        val auto = mode == "AUTO"
+        val lowMemory = (appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true ||
+            Runtime.getRuntime().maxMemory() < 256L * 1024 * 1024
+        runCatching {
+            io.github.peerless2012.ass.media.AssHandler(io.github.peerless2012.ass.media.type.AssRenderType.OVERLAY_OPEN_GL,
+                io.github.peerless2012.ass.media.AssHandlerConfig(
+                    maxRenderPixels = if (auto) 1920 * 1080 else 0,
+                    dropAllAnimations = auto && lowMemory))
+        }.onFailure { android.util.Log.w("StreamGoat", "libass unavailable", it) }.getOrNull()
+    }
+    private val assParsers = ass?.let { io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory(it) }
+
     private val player: ExoPlayer = run {
         val s = io.github.sherazi5110.cloudstream.Settings
         // The buffer is kept in the app's own memory (512 MB on many phones): at most a third of it, whatever the
@@ -65,7 +81,8 @@ class ExoEngine(context: Context) : PlaybackEngine {
             .setTargetBufferBytes(memMb * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
-        val renderers = WithFfmpegAudio(appContext).setEnableDecoderFallback(true)
+        val ffmpeg = WithFfmpegAudio(appContext, io.github.sherazi5110.cloudstream.Settings.ffmpegVideo).setEnableDecoderFallback(true)
+        val renderers: androidx.media3.exoplayer.RenderersFactory = ass?.let { io.github.peerless2012.ass.media.factory.AssRenderersFactory(it, ffmpeg) } ?: ffmpeg
         ExoPlayer.Builder(appContext, renderers).setLoadControl(load).build().apply {
             addListener(object : Player.Listener {
                 // The subtitles go to this app's own subtitle view, in the chosen style (see createView).
@@ -103,7 +120,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
                 }
                 override fun onAudioSessionIdChanged(audioSessionId: Int) { applyVolume() }
             })
-        }
+        }.also { p -> ass?.let { a -> runCatching { a.init(p) }.onFailure { android.util.Log.w("StreamGoat", "libass init failed", it) } } }
     }
 
     /** ExoPlayer has no time events: the position is read twice a second while playing. */
@@ -168,7 +185,17 @@ class ExoEngine(context: Context) : PlaybackEngine {
             else clearVideoSizeConstraints()
         }.build()
         val data = dataSourceFactory(r.headers)
-        val factory = DefaultMediaSourceFactory(data)
+        // libass: ASS/SSA in MKV files and subtitle files go to its parser (other subtitles as before).
+        val factory = if (ass != null && assParsers != null) {
+            val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
+            val withAss = androidx.media3.extractor.ExtractorsFactory {
+                extractors.createExtractors().also { list ->
+                    list.forEachIndexed { i, e -> if (e is androidx.media3.extractor.mkv.MatroskaExtractor)
+                        list[i] = io.github.peerless2012.ass.media.extractor.AssMatroskaExtractor(assParsers, ass) }
+                }
+            }
+            DefaultMediaSourceFactory(data, withAss).setSubtitleParserFactory(assParsers)
+        } else DefaultMediaSourceFactory(data)
         r.drm?.let { d ->
             val clearKey = d.uuid == C.CLEARKEY_UUID
             val callback = if (clearKey)
@@ -324,6 +351,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
         overlayFrameLayout?.addView(own, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
         styledSubs = own
+        ass?.let { a -> runCatching { own.addView(io.github.peerless2012.ass.media.widget.AssSubtitleView(context, a)) } }
         restyle()
     }
 
@@ -422,6 +450,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
     override fun release() {
         listener = null
         liveScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        runCatching { ass?.release() }
         main.removeCallbacksAndMessages(null)
         playerView?.player = null
         playerView = null
@@ -437,7 +466,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
  * device's decoders come first, so passthrough to a receiver and hardware decoding are unchanged.
  */
 @OptIn(UnstableApi::class)
-private class WithFfmpegAudio(context: Context) : DefaultRenderersFactory(context) {
+private class WithFfmpegAudio(context: Context, private val videoMode: String = "AUTO") : DefaultRenderersFactory(context) {
     override fun buildAudioRenderers(
         context: Context, extensionRendererMode: Int, mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
         enableDecoderFallback: Boolean, audioSink: androidx.media3.exoplayer.audio.AudioSink, eventHandler: Handler,
@@ -448,5 +477,23 @@ private class WithFfmpegAudio(context: Context) : DefaultRenderersFactory(contex
             if (io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary.isAvailable())
                 out += io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegAudioRenderer(eventHandler, eventListener, audioSink)
         }.onFailure { android.util.Log.w("StreamGoat", "FFmpeg audio decoders unavailable", it) }
+    }
+
+    /**
+     * FFmpeg video (Settings → Player → FFmpeg video decoding): Auto puts it after the device's own decoders, so it
+     * plays only what they can't; On puts it first; Off leaves it out. ExoPlayer takes the first that can play.
+     */
+    override fun buildVideoRenderers(
+        context: Context, extensionRendererMode: Int, mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+        enableDecoderFallback: Boolean, eventHandler: Handler, eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+    ) {
+        super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
+        if (videoMode == "OFF") return
+        runCatching {
+            if (!io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary.isAvailable()) return@runCatching
+            val ff = io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegVideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
+            if (videoMode == "ON") out.add(0, ff) else out += ff
+        }.onFailure { android.util.Log.w("StreamGoat", "FFmpeg video decoder unavailable", it) }
     }
 }

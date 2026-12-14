@@ -367,6 +367,16 @@ object Settings {
         set(v) = put("volume_boost", v.coerceIn(100, 200).toString())
 
     /** Send Dolby/DTS 5.1 and 7.1 sound as is to an AV receiver or soundbar (HDMI/optical passthrough). */
+    /** ExoPlayer's FFmpeg video decoder: AUTO (when the device can't decode a video itself), ON (always), OFF. */
+    var ffmpegVideo: String
+        get() = string("ffmpeg_video", "AUTO")
+        set(v) = put("ffmpeg_video", v)
+
+    /** Anime-style subtitles (ASS/SSA) drawn by libass in ExoPlayer: AUTO (lighter on 4K and low-memory devices), ON, OFF. */
+    var assSubtitles: String
+        get() = string("ass_subtitles", "AUTO")
+        set(v) = put("ass_subtitles", v)
+
     var passthrough: Boolean
         get() = string("audio_passthrough", "false").toBoolean()
         set(v) = put("audio_passthrough", v.toString())

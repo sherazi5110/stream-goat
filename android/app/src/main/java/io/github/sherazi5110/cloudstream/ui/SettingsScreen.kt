@@ -393,6 +393,25 @@ private fun PlayerSection() {
             pick = it; Settings.setEngineFor(src.key, it)
         }
     }
+    Heading("ExoPlayer add-ons")
+    val modes = listOf("AUTO", "ON", "OFF")
+    fun modeName(m: String) = when (m) { "AUTO" -> "Auto"; "ON" -> "On"; else -> "Off" }
+    var ffv by remember { mutableStateOf(Settings.ffmpegVideo) }
+    Text("FFmpeg video decoding", style = MaterialTheme.typography.bodyMedium)
+    ChoiceChips(modes, ::modeName, { it == ffv }) { ffv = it; Settings.ffmpegVideo = it }
+    Hint(when (ffv) {
+        "AUTO" -> "Videos the device can't play itself (MPEG-2, VC-1, DivX/Xvid, HEVC or AV1 on older devices) play through FFmpeg."
+        "ON" -> "FFmpeg plays every video (decoded by the processor): for a device whose own decoder glitches. Uses more battery."
+        else -> "Only the device's own decoders: videos it can't decode don't play in ExoPlayer (VLC still can)."
+    })
+    var ass by remember { mutableStateOf(Settings.assSubtitles) }
+    Text("Anime subtitles (ASS/SSA, drawn by libass)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+    ChoiceChips(modes, ::modeName, { it == ass }) { ass = it; Settings.assSubtitles = it }
+    Hint(when (ass) {
+        "AUTO" -> "Styled subtitles keep their fonts, colours, positions and effects, as in mpv and VLC; drawn at up to 1080p, and without animations on low-memory devices."
+        "ON" -> "Styled subtitles keep their fonts, colours, positions and effects, at full resolution with all animations."
+        else -> "Styled subtitles show as plain text in your Subtitle style."
+    } + " Takes effect from the next video.")
     Heading("Buffering")
     var start by remember { mutableStateOf(Settings.startBufferMs) }
     Text("Load before playing (and after a jump)", style = MaterialTheme.typography.bodyMedium)
