@@ -153,6 +153,21 @@ object DownloadsUi {
         State.FAILED -> "Download failed"
     }
 
+    /** Rebuilds downloads as plain MP4s that VLC, MX Player, a TV or a computer can play (see [Downloads.convert]). */
+    fun convert(list: List<Downloads.Item>) {
+        if (list.isEmpty()) return
+        io.github.sherazi5110.cloudstream.App.toast(if (list.size == 1) "Converting…" else "Converting ${list.size} downloads…")
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            var ok = 0
+            list.forEach { if (runCatching { Downloads.convert(it.id) }.getOrDefault(false)) ok++ }
+            io.github.sherazi5110.cloudstream.App.toast(when {
+                ok == list.size -> if (ok == 1) "Converted: it plays in any player now" else "All $ok converted: they play in any player now"
+                ok == 0 -> "Couldn't convert" + if (list.size == 1) " this video" else " these videos"
+                else -> "$ok of ${list.size} converted"
+            })
+        }
+    }
+
     /** Asks first: a tap by mistake shouldn't lose a download. */
     fun askDelete(item: Downloads.Item) {
         val what = item.title + (listOfNotNull(item.season?.let { "S$it" }, item.episode?.let { "E$it" }).joinToString("").takeIf { it.isNotEmpty() }?.let { " $it" } ?: "")
@@ -174,6 +189,14 @@ object DownloadsUi {
                 State.RUNNING, State.QUEUED -> DropdownMenuItem(text = { Text("Pause") }, leadingIcon = { Icon(Icons.Filled.Pause, null) }, onClick = { onDismiss(); Downloads.pause(item.id) })
                 State.PAUSED, State.FAILED -> DropdownMenuItem(text = { Text(if (item.state == State.FAILED) "Try again" else "Resume") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) },
                     onClick = { onDismiss(); Downloads.resume(item.id) })
+            }
+            if (item.state == State.DONE) {
+                DropdownMenuItem(text = { Text("Convert for any player") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) }, onClick = {
+                    onDismiss(); convert(listOf(item))
+                })
+                DropdownMenuItem(text = { Text("Convert all downloads") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) }, onClick = {
+                    onDismiss(); convert(Downloads.all().filter { it.state == State.DONE })
+                })
             }
             DropdownMenuItem(text = { Text(if (item.state == State.DONE) "Delete download" else "Cancel and delete") }, leadingIcon = { Icon(Icons.Filled.Delete, null) },
                 onClick = { onDismiss(); askDelete(item) })

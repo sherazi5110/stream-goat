@@ -18,6 +18,7 @@ import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.ensureActive
@@ -327,6 +328,27 @@ object Downloads {
             if (!tmp.renameTo(audio)) throw IOException("Can't save the audio")
         }
         finish(item, video, audio)
+    }
+
+    /**
+     * The converter: rebuilds a finished download as one ordinary MP4 (picture and sound together, with an index so it
+     * seeks) that plays in any player: old downloads saved as joined HLS pieces (.ts), or with the sound as its own
+     * file. Nothing is re-encoded, so it takes seconds and keeps the quality. False if Android couldn't read it.
+     */
+    suspend fun convert(id: String): Boolean = withContext(Dispatchers.IO) {
+        val item = items[id]?.takeIf { it.state == State.DONE } ?: return@withContext false
+        val video = File(item.file ?: return@withContext false).takeIf { it.isFile } ?: return@withContext false
+        val audio = item.audioFile?.let(::File)?.takeIf { it.isFile }
+        val out = File(video.parentFile, video.nameWithoutExtension + ".converting.mp4")
+        out.delete()
+        if (!Remux.mux(video, audio, out)) { out.delete(); return@withContext false }
+        val target = File(video.parentFile, video.nameWithoutExtension + ".mp4")
+        if (!video.delete() || (target.path != video.path && target.exists() && !target.delete()) || !out.renameTo(target)) {
+            out.delete(); throw IOException("Can't save the converted file in ${video.parent}")
+        }
+        audio?.delete()
+        update(id) { it.copy(file = target.path, audioFile = null, total = target.length(), bytes = target.length()) }
+        true
     }
 
     /** Puts [audio] into [video] (and gives it an index so it seeks); otherwise keeps the audio beside it. */
