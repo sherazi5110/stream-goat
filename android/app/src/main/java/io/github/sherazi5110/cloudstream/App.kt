@@ -46,6 +46,7 @@ object App {
     fun init(context: Context) {
         this.context = context
         CrashReport.install()
+        DevLog.start()
         CrashReport.guardMainThread()
         CrashReport.watchOpenFiles()
         Network.init()

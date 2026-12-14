@@ -352,6 +352,19 @@ class AppWindow(val stage: Stage) : StackPane() {
                 setOnFinished { GlitchWindow.showCrash(stage, report) }
             }.play()
         }
+        // Test builds: once, what the developer log is and why it can't be turned off.
+        if (com.lagradost.cloudstream3.linux.DevLog.enabled && System.getenv("CS_SCREENSHOT") == null && !com.lagradost.cloudstream3.linux.DevLog.noticeShown())
+            javafx.animation.PauseTransition(javafx.util.Duration.seconds(3.0)).apply {
+                setOnFinished {
+                    javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.INFORMATION).apply {
+                        initOwner(stage); title = "Test build: developer logs"; headerText = "Test build: developer logs"
+                        contentText = "This test build sends error logs, crash reports and glitch reports to the developer, so problems on " +
+                            "every computer can be found and fixed. They include your system, the app's steps and its error lines; " +
+                            "passwords, tokens, email addresses and your user folder's name are removed. This is part of testing and " +
+                            "can't be turned off; release versions don't send anything."
+                    }.show()
+                }
+            }.play()
         ui.launch {
             PluginManager.progress.collectLatest { p ->
                 (splash as? SplashScreen)?.status(if (p.total == 0) "Starting…" else "Loading extensions ${p.done}/${p.total}")

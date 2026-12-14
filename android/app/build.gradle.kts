@@ -37,6 +37,10 @@ android {
         buildConfigField("String", "ANILIST_CLIENT_ID", quoted("ANILIST_CLIENT_ID"))
         buildConfigField("String", "MAL_CLIENT_ID", quoted("MAL_CLIENT_ID"))
         buildConfigField("String", "SIMKL_CLIENT_ID", quoted("SIMKL_CLIENT_ID"))
+        // Test builds send developer logs to Sentry (DevLog): the project's DSN (public, GitHub variable SENTRY_DSN),
+        // and whether this is a test build (the picture-keys branch, STREAMGOAT_TEST_BUILD=true).
+        buildConfigField("String", "SENTRY_DSN", quoted("SENTRY_DSN"))
+        buildConfigField("boolean", "TEST_BUILD", (System.getenv("STREAMGOAT_TEST_BUILD") == "true").toString())
     }
 
     // The release key comes from the environment (GitHub Actions secrets, see android/README.md) and is never

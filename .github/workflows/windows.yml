@@ -18,6 +18,9 @@ jobs:
         shell: bash
     env:
       VLC_VERSION: "3.0.21"
+      # Test builds (the picture-keys branch) send developer logs to Sentry; the DSN is the repository variable SENTRY_DSN.
+      STREAMGOAT_TEST_BUILD: ${{ github.ref == 'refs/heads/picture-keys' || github.head_ref == 'picture-keys' }}
+      SENTRY_DSN: ${{ vars.SENTRY_DSN }}
     steps:
       - uses: actions/checkout@v4
 

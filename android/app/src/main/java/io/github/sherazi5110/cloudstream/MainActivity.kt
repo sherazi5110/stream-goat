@@ -37,6 +37,15 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         // settings up and down (it shook) while it opened.
         if (App.isTv) window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         handle(intent)
+        // Test builds: once, what the developer log is and why it can't be turned off.
+        if (DevLog.enabled && !DevLog.noticeShown()) runCatching {
+            android.app.AlertDialog.Builder(this).setTitle("Test build: developer logs")
+                .setMessage("This test build sends error logs, crash reports and glitch reports to the developer, so problems on " +
+                    "every device can be found and fixed. They include your device model, the app's steps and its error lines; " +
+                    "passwords, tokens and email addresses are removed. This is part of testing and can't be turned off; " +
+                    "release versions don't send anything.")
+                .setPositiveButton("OK", null).show()
+        }
         // The intro plays once per launch (not after rotation or returning to the app). It must never hold the
         // app up: besides its own clocks, this timer ends it and redraws the window, whatever the animation does.
         intro.value = savedInstanceState == null && Settings.startupAnimation
@@ -100,6 +109,8 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         endIntro()
         // Google Drive backup: save what changed before the app is put away.
         CloudBackup.soon(always = true)
+        // Test builds: this run's errors go to the developer.
+        DevLog.session()
         super.onStop()
     }
 
