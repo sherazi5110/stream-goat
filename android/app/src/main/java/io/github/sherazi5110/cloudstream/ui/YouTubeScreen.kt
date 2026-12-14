@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -91,6 +92,9 @@ private object YtTab {
     var query by mutableStateOf("")
     /** The account version the pages were loaded for. */
     var loadedFor = -1
+    /** Goes up with Refresh: the page showing loads again. */
+    var refreshes by mutableStateOf(0)
+    fun refresh() { stack.lastOrNull()?.let { feeds.remove(it) }; refreshes++ }
     /** "Can't find anything to watch?" and other rows that aren't videos. */
     private fun keep(r: Yt.Row) = r.items.any { it.isVideo || it.isChannel || it.isPlaylist } && !r.title.startsWith("Can't find")
 
@@ -135,7 +139,10 @@ private object YtTab {
     }
 
     fun go(p: YtPage) { if (stack.lastOrNull() != p) stack += p }
-    fun section(name: String) { stack.clear(); stack += YtPage.Section(name) }
+    fun section(name: String) {
+        if (stack.size == 1 && stack[0] == YtPage.Section(name)) { refresh(); return }
+        stack.clear(); stack += YtPage.Section(name)
+    }
     fun reloadAll() { feeds.clear() }
 }
 
@@ -210,6 +217,8 @@ private fun TopRow(onSignIn: () -> Unit) {
             colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface.copy(alpha = 0.72f), focusedContainerColor = Palette.surface,
                 unfocusedBorderColor = Color.White.copy(alpha = 0.12f), focusedBorderColor = Palette.accent),
             modifier = Modifier.weight(1f).widthIn(max = 720.dp).dpadLeaves())
+        // Refresh: the page showing (Home: new recommendations) loads again. Tapping the section you're on does it too.
+        IconAction(Icons.Filled.Refresh, "Refresh") { YtTab.refresh() }
         Box {
             if (Yt.signedIn) Chip(Yt.accountName ?: "You", false, icon = Icons.Filled.AccountCircle) { menu = true }
             else Chip("Sign in", false, icon = Icons.Filled.AccountCircle) { onSignIn() }
@@ -229,8 +238,8 @@ private fun Feed(page: YtPage, scope: CoroutineScope, wide: Boolean) {
     // Signing in (or out) starts every page again, with the account's own feed.
     val account = Yt.accountVersion
     if (YtTab.loadedFor != account) { YtTab.loadedFor = account; YtTab.reloadAll() }
-    val feed = remember(page, account) { YtTab.feeds.getOrPut(page) { YtFeed() } }
-    LaunchedEffect(page, account) { if (feed.items.isEmpty()) YtTab.load(App.scope, page, feed) }
+    val feed = remember(page, account, YtTab.refreshes) { YtTab.feeds.getOrPut(page) { YtFeed() } }
+    LaunchedEffect(page, account, YtTab.refreshes) { if (feed.items.isEmpty()) YtTab.load(App.scope, page, feed) }
     val state = rememberLazyGridState()
     val nearEnd by remember { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 6 } }
     LaunchedEffect(nearEnd, feed.items.size) { if (nearEnd && feed.items.isNotEmpty()) YtTab.load(App.scope, page, feed) }

@@ -100,8 +100,22 @@ object Music {
     }
 
     /** Suggestions from [track] (the last played song when the tab opens). */
+    /** YouTube Music's own Quick picks and Home shelves (yours when signed in to YouTube Music). */
+    var ytmQuick by mutableStateOf<List<Track>>(emptyList())
+        private set
+    var ytmShelves by mutableStateOf<List<io.github.sherazi5110.cloudstream.yt.YtMusic.Shelf>>(emptyList())
+        private set
+
+    suspend fun loadYtMusic() {
+        val home = runCatching { io.github.sherazi5110.cloudstream.yt.YtMusic.home() }
+            .onFailure { android.util.Log.w("music", "YouTube Music home: $it") }.getOrNull() ?: return
+        val quick = home.firstOrNull { it.title.contains("quick picks", true) && it.songs.isNotEmpty() } ?: home.firstOrNull { it.songs.size >= 4 }
+        if (quick != null) ytmQuick = quick.songs
+        ytmShelves = home.filter { it !== quick }
+    }
+
     /** Signing in or out: suggestions and shelves come again from the new account. */
-    fun forgetAccountPicks() { suggestions = emptyList(); suggestionsFor = null; shelves = emptyList(); popular = emptyList() }
+    fun forgetAccountPicks() { suggestions = emptyList(); suggestionsFor = null; shelves = emptyList(); popular = emptyList(); ytmQuick = emptyList(); ytmShelves = emptyList() }
 
     suspend fun loadSuggestions(track: Track) = withContext(Dispatchers.IO) {
         if (suggestionsFor == track.url && suggestions.isNotEmpty()) return@withContext

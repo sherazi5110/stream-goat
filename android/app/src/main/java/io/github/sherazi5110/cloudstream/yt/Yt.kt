@@ -48,11 +48,34 @@ object Yt {
     var accountVersion by mutableStateOf(0)
         private set
 
+    /** Signed in on the web (Google's own page, its youtube.com cookies): YouTube Music's Home and library are yours. */
+    var webSignedIn by mutableStateOf(false)
+        private set
+
     fun init(context: Context) {
         if (ready) return
         GlobalPreferences.instance(context.applicationContext)
+        // The web sign-in's cookies live in the WebView's cookie store (as in MeeTube); the engine reads them from it.
+        com.liskovsoft.youtubeapi.web.WebSession.cookieStore = object : com.liskovsoft.youtubeapi.web.CookieStore {
+            override fun get(url: String): String? = android.webkit.CookieManager.getInstance().getCookie(url)
+            override fun put(url: String, setCookie: String) {
+                android.webkit.CookieManager.getInstance().apply { setCookie(url, setCookie); flush() }
+            }
+        }
         ready = true
         refreshAccount()
+    }
+
+    /** Checks the web sign-in (off the main thread: the cookie store may load the WebView). */
+    fun refreshWebAccount() {
+        val now = runCatching { com.liskovsoft.youtubeapi.web.WebSession.isSignedIn() }.getOrDefault(false)
+        if (now != webSignedIn) { webSignedIn = now; accountVersion++ }
+    }
+
+    fun webSignOut() {
+        android.webkit.CookieManager.getInstance().apply {
+            removeAllCookies { flush(); refreshWebAccount() }
+        }
     }
 
     val service: ServiceManager get() = YouTubeServiceManager.instance()
