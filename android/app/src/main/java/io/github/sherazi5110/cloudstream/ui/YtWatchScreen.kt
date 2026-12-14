@@ -88,6 +88,8 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
     val wide = (isWide && androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600) || isTv
     // The video plays in the app-wide YouTube player: leaving this page, it carries on in the mini player.
     LaunchedEffect(id) { YtSession.open(item) }
+    // TVs have no mini player: leaving the watch page (not for the next video) stops the video.
+    DisposableEffect(Unit) { onDispose { if (isTv && Nav.top !is Screen.YtWatch) YtSession.close() } }
     val player = YtSession.player
     val meta = YtSession.meta
     val error = YtSession.error

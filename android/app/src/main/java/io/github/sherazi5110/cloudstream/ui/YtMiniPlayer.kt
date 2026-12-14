@@ -31,11 +31,12 @@ import androidx.media3.ui.PlayerView
 
 /**
  * The YouTube video carrying on away from its watch page: on phones a bar above the tabs (the video, its title,
- * play/pause, close); on tablets and TVs a floating video in the corner with the same buttons (the remote reaches it;
- * OK opens the watch page). Hidden on the watch page itself and in the main player.
+ * play/pause, close); on tablets a floating video in the corner with the same buttons. None on TVs. Hidden on the watch page itself and in the main player.
  */
 @Composable
 fun YtMiniPlayer(modifier: Modifier = Modifier) {
+    // TVs: no mini player (leaving the watch page stops the video there).
+    if (isTv) return
     val item = YtSession.item ?: return
     if (Nav.top is Screen.YtWatch || Nav.top is Screen.Player || Nav.top is Screen.WebPlayer) return
     // Not in Music: that tab is for songs (its own player shows there).
