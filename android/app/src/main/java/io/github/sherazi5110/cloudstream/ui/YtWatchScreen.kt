@@ -108,7 +108,9 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
     var playing by remember { mutableStateOf(false) }
     var speed by remember { mutableFloatStateOf(1f) }
     var audioOnly by remember { mutableStateOf(false) }
-    var captions by remember { mutableStateOf(false) }
+    // Captions load only when turned on, one track at a time: a refused caption file used to stop the whole video.
+    var subChoice by remember(id) { mutableStateOf<Int?>(null) }
+    val captions = subChoice != null
     var height by remember { mutableStateOf(0) }
     var width by remember { mutableStateOf(0) }
 
@@ -120,17 +122,24 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
             override fun onPlaybackStateChanged(state: Int) {
                 // The end: the next video, like YouTube's autoplay.
                 if (state == Player.STATE_ENDED) (meta?.nextVideo?.let(Yt::item) ?: meta?.suggestions?.firstOrNull()?.mediaItems?.firstOrNull()?.let(Yt::item))
-                    ?.takeIf { it.isVideo }?.let { Nav.replace(Screen.YtWatch(it)) }
+                    ?.takeIf { it.isVideo && !it.shorts }?.let { Nav.replace(Screen.YtWatch(it)) }
             }
             override fun onPlayerError(e: androidx.media3.common.PlaybackException) {
                 val at = player.currentPosition
-                if (linkIndex + 1 < links.size) { linkIndex++; startLink(player, links[linkIndex], subtitles, at); return }
+                if (subChoice != null) {
+                    // The captions failed, not the video: carry on without them.
+                    subChoice = null
+                    startLink(player, links[linkIndex], emptyList(), at)
+                    App.toast("Captions aren't available for this video")
+                    return
+                }
+                if (linkIndex + 1 < links.size) { linkIndex++; startLink(player, links[linkIndex], emptyList(), at); return }
                 if (!triedBackup) {
                     triedBackup = true
                     scope.launch {
                         val more = runCatching { YouTubeApi.fallbackLinks(id) }.getOrDefault(emptyList())
                         if (more.isEmpty()) { error = "Couldn't play: ${e.errorCodeName}"; return@launch }
-                        links += more; linkIndex++; startLink(player, links[linkIndex], subtitles, at)
+                        links += more; linkIndex++; startLink(player, links[linkIndex], emptyList(), at)
                     }
                     return
                 }
@@ -154,7 +163,7 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
                 YouTubeApi.loadLinks(YouTubeApi.data(item), false, { subs += it }, { found += it })
                 subtitles = subs
                 links.clear(); links += found; linkIndex = 0
-                startLink(player, links.first(), subs, 0)
+                startLink(player, links.first(), emptyList(), 0)
             }.onFailure { error = it.message ?: "Couldn't play this video" }
         }
         launch {
@@ -189,6 +198,18 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
         }
     }
 
+    fun defaultSubtitle(): Int? {
+        if (subtitles.isEmpty()) return null
+        val lang = java.util.Locale.getDefault().displayLanguage
+        return subtitles.indexOfFirst { it.lang.contains(lang, true) }.takeIf { it >= 0 }
+            ?: subtitles.indexOfFirst { it.lang.contains("English", true) }.takeIf { it >= 0 } ?: 0
+    }
+    fun pickSubtitle(choice: Int?) {
+        if (links.isEmpty()) return
+        subChoice = choice
+        startLink(player, links[linkIndex], choice?.let { listOfNotNull(subtitles.getOrNull(it)) }.orEmpty(), player.currentPosition)
+    }
+
     val stage: @Composable (Modifier) -> Unit = { m ->
         VideoStage(m, player, item, meta, full, playing, position, duration, speed, audioOnly, captions, subtitles.isNotEmpty(), height, error,
             onPlay = { if (player.isPlaying) player.pause() else player.play() },
@@ -198,11 +219,7 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
                 audioOnly = !audioOnly
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, audioOnly).build()
             },
-            onCaptions = {
-                captions = !captions
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !captions)
-                    .setPreferredTextLanguage(java.util.Locale.getDefault().language).build()
-            },
+            onCaptions = { pickSubtitle(if (captions) null else defaultSubtitle()) },
             onQuality = { h ->
                 val b = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                 if (h > 0) player.currentTracks.groups.firstOrNull { it.type == C.TRACK_TYPE_VIDEO }?.let { g ->
@@ -217,12 +234,8 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
     }
 
     if (full) {
-        YtFullscreen(player, meta?.title ?: item.title, playing, position, duration, speed, height, captions,
-            onCaptions = { on ->
-                captions = on
-                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !on)
-                    .setPreferredTextLanguage(java.util.Locale.getDefault().language).build()
-            },
+        YtFullscreen(player, meta?.title ?: item.title, playing, position, duration, speed, height,
+            subtitleNames = subtitles.map { it.lang }, subChoice = subChoice, defaultSubtitle = defaultSubtitle(), onPickSubtitle = ::pickSubtitle,
             onSpeed = { speed = it; player.setPlaybackSpeed(it) },
             onQuality = { h ->
                 val b = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
@@ -238,7 +251,7 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
     val side: LazyListScope.() -> Unit = {
         item(key = "tabs") { SideTabs(sideComments, meta) { sideComments = it } }
         if (!sideComments) {
-            val next = meta?.suggestions.orEmpty().flatMap { it.mediaItems.orEmpty() }.map(Yt::item).filter { it.isVideo }.distinctBy { it.videoId }
+            val next = meta?.suggestions.orEmpty().flatMap { it.mediaItems.orEmpty() }.map(Yt::item).filter { it.isVideo && !it.shorts }.distinctBy { it.videoId }
             if (meta == null) item(key = "wait") { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Spinner() } }
             next.forEach { v -> item(key = "n" + v.videoId) { NextRow(v) { Nav.replace(Screen.YtWatch(v)) } } }
         } else {
@@ -278,7 +291,8 @@ private fun startLink(player: ExoPlayer, link: ExtractorLink, subs: List<Subtitl
         MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url)).setMimeType(MimeTypes.TEXT_VTT).setLabel(s.lang).setId("yt$i").build()
     }
     player.setMediaItem(MediaItem.Builder().setUri(link.url).apply { mime?.let(::setMimeType) }.setSubtitleConfigurations(subConfigs).build(), at)
-    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true).build()
+    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subs.isEmpty())
+        .setPreferredTextLanguage(null).build()
     player.prepare()
 }
 

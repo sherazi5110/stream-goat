@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.PlaylistPlay
@@ -84,7 +83,8 @@ private class YtFeed {
 }
 
 private object YtTab {
-    val sections = listOf("Home" to Icons.Filled.Home, "Shorts" to Icons.Filled.Bolt, "Subscriptions" to Icons.Filled.Subscriptions,
+    // No Shorts (not wanted): no section for them, and they're left out of every page.
+    val sections = listOf("Home" to Icons.Filled.Home, "Subscriptions" to Icons.Filled.Subscriptions,
         "History" to Icons.Filled.History, "Playlists" to Icons.Filled.PlaylistPlay)
     val stack = mutableStateListOf<YtPage>(YtPage.Section("Home"))
     val feeds = HashMap<YtPage, YtFeed>()
@@ -127,7 +127,7 @@ private object YtTab {
 
     private fun add(f: YtFeed, list: List<Yt.Item>) {
         val have = f.items.mapNotNullTo(HashSet()) { it.videoId ?: it.playlistId ?: it.channelId }
-        f.items += list.filter { (it.videoId ?: it.playlistId ?: it.channelId)?.let(have::add) == true }
+        f.items += list.filter { !it.shorts && (it.videoId ?: it.playlistId ?: it.channelId)?.let(have::add) == true }
     }
     private fun one(f: YtFeed, r: Yt.Row) { f.last = r; add(f, r.items); if (r.items.isEmpty()) f.done = true }
     private suspend fun rows(f: YtFeed, flow: kotlinx.coroutines.flow.Flow<List<Yt.Row>>) {

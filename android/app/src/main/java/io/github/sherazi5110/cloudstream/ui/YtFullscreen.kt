@@ -68,7 +68,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun YtFullscreen(
     player: ExoPlayer, title: String, playing: Boolean, position: Long, duration: Long, speed: Float, height: Int,
-    captions: Boolean, onCaptions: (Boolean) -> Unit, onSpeed: (Float) -> Unit, onQuality: (Int) -> Unit, onExit: () -> Unit,
+    subtitleNames: List<String>, subChoice: Int?, defaultSubtitle: Int?, onPickSubtitle: (Int?) -> Unit, onSpeed: (Float) -> Unit, onQuality: (Int) -> Unit, onExit: () -> Unit,
 ) {
     var hud by remember { mutableStateOf(true) }
     var poke by remember { mutableIntStateOf(0) }
@@ -88,7 +88,8 @@ internal fun YtFullscreen(
     val tracks = remember(tracksVersion) { player.currentTracks }
     val textGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
     val audioGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-    val ccName = textGroups.firstOrNull { it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { label(g.getTrackFormat(it)) } }
+    val captions = subChoice != null
+    val ccName = subChoice?.let { subtitleNames.getOrNull(it) }
     val audioName = audioGroups.firstOrNull { it.isSelected }?.let { g -> (0 until g.length).firstOrNull { g.isTrackSelected(it) }?.let { label(g.getTrackFormat(it)) } }
     val speedText = "${if (speed % 1f == 0f) "${speed.toInt()}.0" else speed.toString()}x"
     val qualityText = if (quality > 0) "${quality}p" else if (height > 0) "Auto (${height}p)" else "Auto"
@@ -146,8 +147,8 @@ internal fun YtFullscreen(
                     Text(clockOf(duration), style = MaterialTheme.typography.labelMedium, color = Color(0xFFDDD5E0))
                 }
                 LazyRow(Modifier.padding(top = 10.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (textGroups.isNotEmpty()) {
-                        item { HudButton("CC", on = captions) { onCaptions(!captions) } }
+                    if (subtitleNames.isNotEmpty()) {
+                        item { HudButton("CC", on = captions) { onPickSubtitle(if (captions) null else defaultSubtitle) } }
                         item { HudButton("Subtitles / CC") { sheet = "cc" } }
                     }
                     item { HudButton(if (quality > 0) "${quality}p" else if (height > 0) "${height}p" else "Quality") { sheet = "quality" } }
@@ -173,15 +174,9 @@ internal fun YtFullscreen(
                         style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     HudButton("Done") { sheet = null }
                 }
-                if ((which == "cc" || which == "all") && textGroups.isNotEmpty()) Section("SUBTITLES / CC") {
-                    Option("Off", !captions) { onCaptions(false) }
-                    textGroups.forEach { g -> (0 until g.length).forEach { i ->
-                        Option(label(g.getTrackFormat(i)), captions && g.isTrackSelected(i)) {
-                            onCaptions(true)
-                            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                                .setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, i)).build()
-                        }
-                    } }
+                if ((which == "cc" || which == "all") && subtitleNames.isNotEmpty()) Section("SUBTITLES / CC") {
+                    Option("Off", !captions) { onPickSubtitle(null) }
+                    subtitleNames.forEachIndexed { i, n -> Option(n.ifBlank { "Track ${i + 1}" }, subChoice == i) { onPickSubtitle(i) } }
                 }
                 if (which == "quality" || which == "all") Section("VIDEO QUALITY") {
                     val heights = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.flatMap { g -> (0 until g.length).map { g.getTrackFormat(it).height } }
