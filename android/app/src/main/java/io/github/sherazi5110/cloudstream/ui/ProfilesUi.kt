@@ -1,5 +1,13 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.semantics.stateDescription
+
+import androidx.compose.ui.semantics.toggleableState
+
+import androidx.compose.ui.semantics.role
+
+import androidx.compose.ui.semantics.semantics
+
 import io.github.sherazi5110.cloudstream.AvatarMaker
 
 import androidx.compose.ui.input.key.onPreviewKeyEvent
@@ -261,7 +269,14 @@ fun Color.compositeOverBackground(): Color = if (alpha >= 1f) this else androidx
 
 @Composable
 fun SwitchRow(title: String, text: String?, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth().card(RoundedCornerShape(10.dp), focusScale = 1.02f) { onChange(!checked) }.padding(horizontal = 4.dp, vertical = 10.dp),
+    Row(Modifier.fillMaxWidth().card(RoundedCornerShape(10.dp), focusScale = 1.02f) { onChange(!checked) }
+        // Screen readers: a switch, on or off (#120).
+        .semantics(mergeDescendants = true) {
+            role = androidx.compose.ui.semantics.Role.Switch
+            toggleableState = androidx.compose.ui.state.ToggleableState(checked)
+            stateDescription = if (checked) "On" else "Off"
+        }
+        .padding(horizontal = 4.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).padding(end = 12.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)

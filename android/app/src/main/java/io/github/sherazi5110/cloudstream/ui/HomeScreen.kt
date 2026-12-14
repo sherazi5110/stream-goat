@@ -631,7 +631,7 @@ private fun HomeSearchButton(compact: Boolean = false) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.Search, null, tint = Palette.text, modifier = Modifier.size(18.dp))
+        Icon(Icons.Filled.Search, "Search here", tint = Palette.text, modifier = Modifier.size(18.dp))
         if (!compact) Text("Search here", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
     }
 }

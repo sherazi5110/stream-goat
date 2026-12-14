@@ -1,5 +1,7 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -441,7 +443,9 @@ fun PosterCard(
             item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
             color = if (selected) Palette.text else Palette.text.copy(alpha = 0.72f),
             fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null,
-            modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
+            // Screen readers: the poster above already says the title and opens it; this second, unclickable copy
+            // made TalkBack stop on text that couldn't be opened (#120).
+            modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp).clearAndSetSemantics { },
         )
     }
 }
