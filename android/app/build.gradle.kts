@@ -77,7 +77,7 @@ android {
     }
 
     // Robolectric (the remote-control tests) reads the app's resources and manifest.
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions { unitTests.isIncludeAndroidResources = true; unitTests.all { it.systemProperty("yt.live", System.getProperty("yt.live") ?: "") } }
 
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/**", "META-INF/DEPENDENCIES",
@@ -186,6 +186,9 @@ dependencies {
     testImplementation("org.libtorrent4j:libtorrent4j-linux:$libtorrent")
     // NewPipe Extractor, which the official app ships: extensions such as YoutubeProvider (official repository) use it.
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
+    // The YouTube and Music tabs: MeeTube's YouTube engine (sign-in with a code, feeds, playback), see ytengine/.
+    implementation(project(":yt-youtubeapi"))
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-rx3:1.10.2")
     // QR codes for "Add from phone" (scan with the phone's camera).
     implementation("com.google.zxing:core:3.5.3")
 

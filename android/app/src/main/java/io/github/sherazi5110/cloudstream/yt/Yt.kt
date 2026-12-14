@@ -1,0 +1,127 @@
+package io.github.sherazi5110.cloudstream.yt
+
+import android.content.Context
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.liskovsoft.mediaserviceinterfaces.ServiceManager
+import com.liskovsoft.mediaserviceinterfaces.data.MediaGroup
+import com.liskovsoft.mediaserviceinterfaces.data.MediaItem
+import com.liskovsoft.sharedutils.prefs.GlobalPreferences
+import com.liskovsoft.youtubeapi.service.YouTubeServiceManager
+import io.reactivex.rxjava3.core.Observable
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.rx3.awaitFirstOrNull
+import kotlinx.coroutines.rx3.asFlow
+import kotlinx.coroutines.withContext
+
+/**
+ * The YouTube engine of the YouTube and Music tabs: MeeTube's fork of SmartTube's MediaServiceCore (MIT). It talks to
+ * YouTube the way YouTube's TV app does: sign in with a code at youtube.com/activate, your Home feed, subscriptions,
+ * history and playlists, and playable streams without ads. One Google account for both tabs.
+ */
+object Yt {
+    /** A video, channel or playlist as the tabs show it. */
+    data class Item(
+        val videoId: String?, val title: String, val subtitle: String, val thumbnail: String?, val durationMs: Long,
+        val live: Boolean, val shorts: Boolean, val channelId: String?, val playlistId: String?, val type: Int,
+        val badge: String?, val watched: Int, val raw: MediaItem,
+    ) {
+        val isVideo get() = videoId != null && type != MediaItem.TYPE_CHANNEL && type != MediaItem.TYPE_PLAYLIST
+        val isChannel get() = type == MediaItem.TYPE_CHANNEL || (videoId == null && channelId != null && playlistId == null)
+        val isPlaylist get() = type == MediaItem.TYPE_PLAYLIST || (videoId == null && playlistId != null)
+    }
+
+    /** A row (or a whole page) of items; [more] loads its next page. */
+    data class Row(val title: String, val items: List<Item>, val raw: MediaGroup?)
+
+    @Volatile private var ready = false
+    var signedIn by mutableStateOf(false)
+        private set
+    var accountName by mutableStateOf<String?>(null)
+        private set
+    var accountAvatar by mutableStateOf<String?>(null)
+        private set
+
+    fun init(context: Context) {
+        if (ready) return
+        GlobalPreferences.instance(context.applicationContext)
+        ready = true
+        refreshAccount()
+    }
+
+    val service: ServiceManager get() = YouTubeServiceManager.instance()
+
+    fun refreshAccount() {
+        val s = runCatching { service.signInService }.getOrNull() ?: return
+        signedIn = runCatching { s.isSigned }.getOrDefault(false)
+        val a = runCatching { s.selectedAccount }.getOrNull()
+        accountName = a?.name?.takeIf { signedIn }
+        accountAvatar = a?.avatarImageUrl?.takeIf { signedIn }
+    }
+
+    /** Sign-in: emits the code to enter at youtube.com/activate; completes once you've entered it. */
+    fun signIn(): Flow<String> = service.signInService.signInObserve().asFlow().flowOn(Dispatchers.IO)
+
+    suspend fun signOut() = withContext(Dispatchers.IO) {
+        runCatching { service.signInService.selectedAccount?.let { service.signInService.removeAccount(it) } }
+        runCatching { service.invalidateCache() }
+        refreshAccount()
+    }
+
+    // ---------- feeds ----------
+
+    private val content get() = service.contentService
+
+    fun item(m: MediaItem) = Item(
+        videoId = m.videoId, title = m.title.orEmpty(), subtitle = m.secondTitle?.toString().orEmpty(),
+        thumbnail = m.cardImageUrl, durationMs = m.durationMs, live = m.isLive, shorts = m.isShorts,
+        channelId = m.channelId, playlistId = m.playlistId, type = m.type, badge = m.badgeText, watched = m.percentWatched, raw = m,
+    )
+
+    fun row(g: MediaGroup?) = Row(g?.title.orEmpty(), g?.mediaItems.orEmpty().map(::item), g)
+
+    /** Rows that arrive bit by bit (Home, search, a channel): each value is the whole list so far. */
+    private fun rows(o: Observable<List<MediaGroup>>): Flow<List<Row>> {
+        val seen = mutableListOf<MediaGroup>()
+        return o.asFlow().flowOn(Dispatchers.IO).let { f ->
+            kotlinx.coroutines.flow.flow { f.collect { batch -> seen += batch; emit(seen.map(::row).filter { it.items.isNotEmpty() }) } }
+        }
+    }
+
+    fun home() = rows(content.homeObserve)
+    fun search(q: String) = rows(content.getSearchObserve(q))
+    fun channel(item: Item) = rows(content.getChannelObserve(item.raw))
+    fun music() = rows(content.musicObserve)
+    fun trending() = rows(content.trendingObserve)
+
+    private suspend fun one(o: Observable<MediaGroup>): Row = withContext(Dispatchers.IO) { row(o.awaitFirstOrNull()) }
+    suspend fun shorts() = one(content.shortsObserve)
+    suspend fun subscriptions() = one(content.subscriptionsObserve)
+    suspend fun history() = one(content.historyObserve)
+    suspend fun playlists() = one(content.playlistsObserve)
+    suspend fun open(item: Item) = one(content.getGroupObserve(item.raw))
+    suspend fun suggestions(q: String): List<String> = withContext(Dispatchers.IO) { content.getSearchTagsObserve(q).awaitFirstOrNull().orEmpty() }
+
+    /** The next page of [row] (null when there's no more). */
+    suspend fun more(row: Row): Row? = withContext(Dispatchers.IO) {
+        val g = row.raw ?: return@withContext null
+        content.continueGroupObserve(g).awaitFirstOrNull()?.let(::row)?.takeIf { it.items.isNotEmpty() }
+    }
+
+    // ---------- playing ----------
+
+    /** Videos like [videoId] (the player's "Up next"). */
+    suspend fun related(videoId: String): List<Item> = withContext(Dispatchers.IO) {
+        runCatching { service.mediaItemService.getMetadata(videoId)?.suggestions.orEmpty().flatMap { it.mediaItems.orEmpty() }.map(::item).filter { it.isVideo } }
+            .getOrDefault(emptyList())
+    }
+
+    /** Saves how far you watched to your YouTube history (signed in). */
+    fun savePosition(videoId: String, seconds: Float) {
+        if (!signedIn) return
+        Thread { runCatching { service.mediaItemService.updateHistoryPosition(videoId, seconds) } }.start()
+    }
+}

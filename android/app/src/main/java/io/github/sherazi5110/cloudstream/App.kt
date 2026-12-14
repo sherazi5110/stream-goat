@@ -52,6 +52,8 @@ object App {
         Network.init()
         // NewPipe Extractor, as the official app sets it up (YouTube extensions call it directly).
         runCatching { org.schabi.newpipe.extractor.NewPipe.init(com.lagradost.cloudstream3.DownloaderTestImpl.getInstance()) }
+        // The YouTube engine of the YouTube and Music tabs (sign-in state for the top bar).
+        runCatching { io.github.sherazi5110.cloudstream.yt.Yt.init(context) }
         io.github.sherazi5110.cloudstream.ui.ThemeState.load()
         I18n.load()
         Images.install()

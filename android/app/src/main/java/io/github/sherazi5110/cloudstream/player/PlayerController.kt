@@ -1155,6 +1155,10 @@ class PlayerController(
         released = true
         io.github.sherazi5110.cloudstream.CrashReport.playing(null)
         save()
+        // A YouTube video: how far you got goes to your YouTube history (signed in).
+        if (api === io.github.sherazi5110.cloudstream.yt.YouTubeApi && started) runCatching {
+            io.github.sherazi5110.cloudstream.yt.Yt.savePosition(org.json.JSONObject(playable.data).getString("id"), time / 1000f)
+        }
         closeTorrent()
         scope.cancel()
         main.removeCallbacksAndMessages(null)

@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.sherazi5110.cloudstream.player.Vlc
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,8 +53,18 @@ object Music {
     private fun StreamInfoItem.track() = Track(url, name, uploaderName.orEmpty().removeSuffix(" - Topic"),
         thumbnails.maxByOrNull { it.width }?.url, duration)
 
-    /** Trending music on YouTube (its "Music" chart; the general trending list when there isn't one). */
+    private fun videoId(url: String) = Regex("(?:v=|youtu\\.be/|/shorts/)([\\w-]{11})").find(url)?.groupValues?.get(1)
+
+    private fun io.github.sherazi5110.cloudstream.yt.Yt.Item.track() = Track("https://www.youtube.com/watch?v=$videoId", title,
+        subtitle.substringBefore('•').trim().removeSuffix(" - Topic"), thumbnail, durationMs / 1000)
+
+    /** Trending music: YouTube's Music feed from the YouTube engine (your own when signed in); NewPipe's chart as a fallback. */
     suspend fun loadPopular(): List<Track> = withContext(Dispatchers.IO) {
+        runCatching {
+            io.github.sherazi5110.cloudstream.yt.Yt.init(App.context)
+            kotlinx.coroutines.withTimeout(20_000) { io.github.sherazi5110.cloudstream.yt.Yt.music().first { rows -> rows.any { r -> r.items.any { it.isVideo } } } }
+                .flatMap { it.items }.filter { it.isVideo && !it.live }.distinctBy { it.videoId }.map { it.track() }
+        }.getOrNull()?.takeIf { it.size >= 5 }?.let { popular = it; return@withContext it }
         val yt = ServiceList.YouTube
         val kiosks = yt.kioskList
         val id = kiosks.availableKiosks.firstOrNull { it.contains("music", true) } ?: kiosks.defaultKioskId
@@ -65,8 +76,30 @@ object Music {
     /** Suggestions from [track] (the last played song when the tab opens). */
     suspend fun loadSuggestions(track: Track) = withContext(Dispatchers.IO) {
         if (suggestionsFor == track.url && suggestions.isNotEmpty()) return@withContext
+        if (engineSuggestions(track.url)) return@withContext
         val info = StreamInfo.getInfo(ServiceList.YouTube, track.url)
         setSuggestions(track.url, info)
+    }
+
+    /** Songs like [url] from the YouTube engine ("Up next" of the video, your own when signed in). */
+    private suspend fun engineSuggestions(url: String): Boolean {
+        val id = videoId(url) ?: return false
+        val related = runCatching { io.github.sherazi5110.cloudstream.yt.Yt.related(id) }.getOrDefault(emptyList())
+            .filter { it.videoId != id && it.durationMs / 1000 in 60..900 }.map { it.track() }
+        if (related.isEmpty()) return false
+        suggestions = related; suggestionsFor = url
+        return true
+    }
+
+    /** A song's audio from the YouTube engine (deciphered, no ads). [m4a] prefers AAC. */
+    private fun engineAudio(url: String, m4a: Boolean): String? {
+        val id = videoId(url) ?: return null
+        io.github.sherazi5110.cloudstream.yt.Yt.init(App.context)
+        val info = io.github.sherazi5110.cloudstream.yt.Yt.service.mediaItemService.getFormatInfo(id) ?: return null
+        val audio = info.adaptiveFormats.orEmpty().filter { it.mimeType.orEmpty().startsWith("audio/") && !it.url.isNullOrBlank() }
+        fun kbps(f: com.liskovsoft.mediaserviceinterfaces.data.MediaFormat) = (f.bitrate?.toIntOrNull() ?: 0) / 1000
+        val fit = if (Settings.musicHighQuality) audio else audio.filter { kbps(it) in 1..170 }.ifEmpty { audio }
+        return ((if (m4a) fit.filter { "mp4" in it.mimeType.orEmpty() }.maxByOrNull(::kbps) else null) ?: fit.maxByOrNull(::kbps))?.url
     }
 
     private fun setSuggestions(from: String, info: StreamInfo) {
@@ -120,6 +153,11 @@ object Music {
         // A chart song ("ytsearch:name artist"): the first YouTube Music result for it.
         val url = if (link.startsWith("ytsearch:")) found[link] ?: search(link.removePrefix("ytsearch:")).firstOrNull()?.url?.also { found[link] = it }
             ?: error("Couldn't find this song on YouTube") else link
+        // The YouTube engine first (signed in or not), then NewPipe, then public Piped servers.
+        runCatching { engineAudio(url, m4a) }.getOrNull()?.let { audio ->
+            App.scope.launch { runCatching { engineSuggestions(url) } }
+            return@withContext audio
+        }
         val direct = runCatching {
             val info = StreamInfo.getInfo(ServiceList.YouTube, url)
             runCatching { setSuggestions(url, info) }
@@ -158,7 +196,7 @@ object Music {
                 val m = Media(Vlc.lib, Uri.fromFile(f)).apply { addOption(":no-video") }
                 player.media = m; m.release(); player.play()
             }.onFailure { loading = false; error = "Couldn't play \"${track.title}\"" }
-            App.scope.launch { runCatching { withContext(Dispatchers.IO) { StreamInfo.getInfo(ServiceList.YouTube, track.url) }.let { setSuggestions(track.url, it) } } }
+            App.scope.launch { runCatching { loadSuggestions(track) } }
             return
         }
         App.scope.launch {

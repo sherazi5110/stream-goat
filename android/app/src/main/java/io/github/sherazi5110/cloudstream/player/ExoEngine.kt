@@ -145,7 +145,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
     private fun subtitleMime(uri: Uri): String {
         val path = (uri.lastPathSegment ?: uri.toString()).lowercase().substringBefore('?')
         return when {
-            path.endsWith(".vtt") || path.endsWith(".webvtt") -> MimeTypes.TEXT_VTT
+            path.endsWith(".vtt") || path.endsWith(".webvtt") || runCatching { uri.getQueryParameter("fmt") }.getOrNull() == "vtt" -> MimeTypes.TEXT_VTT
             path.endsWith(".ass") || path.endsWith(".ssa") -> MimeTypes.TEXT_SSA
             path.endsWith(".ttml") || path.endsWith(".xml") || path.endsWith(".dfxp") -> MimeTypes.APPLICATION_TTML
             else -> MimeTypes.APPLICATION_SUBRIP
