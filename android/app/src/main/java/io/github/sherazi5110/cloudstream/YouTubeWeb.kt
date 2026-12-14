@@ -27,6 +27,9 @@ import androidx.webkit.WebViewFeature
  */
 object YouTubeWeb {
     const val HOME = "https://m.youtube.com/"
+    private val blockedHosts = setOf("googleads.g.doubleclick.net", "pagead2.googlesyndication.com", "static.doubleclick.net",
+        "www.googleadservices.com", "ad.doubleclick.net", "securepubads.g.doubleclick.net", "imasdk.googleapis.com")
+    private var orientationBefore = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
     private var web: WebView? = null
     private var owner: Activity? = null
     private var customView: View? = null
@@ -76,7 +79,8 @@ object YouTubeWeb {
 
     @SuppressLint("SetJavaScriptEnabled")
     private fun build(activity: Activity): WebView = WebView(activity).apply {
-        setBackgroundColor(Color.BLACK)
+        // See-through: the app's background shows behind YouTube (inline.js clears YouTube's own).
+        setBackgroundColor(Color.TRANSPARENT)
         settings.javaScriptEnabled = true
         settings.domStorageEnabled = true
         settings.mediaPlaybackRequiresUserGesture = false
@@ -84,13 +88,14 @@ object YouTubeWeb {
         settings.userAgentString = settings.userAgentString.replace("; wv", "").replace(Regex("Version/[\\d.]+ "), "")
         CookieManager.getInstance().setAcceptCookie(true)
         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-        val script = runCatching { activity.assets.open("youtube/adblock.js").bufferedReader().readText() }.getOrDefault("")
+        val script = listOf("youtube/adblock.js", "youtube/inline.js")
+            .joinToString("\n") { runCatching { activity.assets.open(it).bufferedReader().readText() }.getOrDefault("") }.trim()
         if (script.isNotEmpty() && WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT))
             WebViewCompat.addDocumentStartJavaScript(this, script, setOf("https://www.youtube.com", "https://youtube.com", "https://m.youtube.com"))
         webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val host = request.url.host.orEmpty(); val path = request.url.path.orEmpty()
-                if (host in YouTubeActivity.blockedHosts || path.startsWith("/pagead/") || path.startsWith("/api/stats/ads") || path.startsWith("/ptracking"))
+                if (host in blockedHosts || path.startsWith("/pagead/") || path.startsWith("/api/stats/ads") || path.startsWith("/ptracking"))
                     return WebResourceResponse("text/plain", "utf-8", java.io.ByteArrayInputStream(ByteArray(0)))
                 return null
             }
@@ -113,7 +118,12 @@ object YouTubeWeb {
             override fun onShowCustomView(view: View, callback: CustomViewCallback) {
                 val decor = activity.window.decorView as? FrameLayout ?: return callback.onCustomViewHidden()
                 customView = view; customCallback = callback
+                view.setBackgroundColor(Color.BLACK)
                 decor.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                // Phones turn sideways for a video; tablets and TVs keep how they're held.
+                orientationBefore = activity.requestedOrientation
+                if (!App.isTv && activity.resources.configuration.smallestScreenWidthDp < 600)
+                    activity.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 WindowCompat.getInsetsController(activity.window, decor).hide(WindowInsetsCompat.Type.systemBars())
                 fullScreen = true
             }
@@ -122,9 +132,26 @@ object YouTubeWeb {
                 customView?.let { decor?.removeView(it) }
                 customView = null; customCallback = null
                 decor?.let { WindowCompat.getInsetsController(activity.window, it).show(WindowInsetsCompat.Type.systemBars()) }
+                activity.requestedOrientation = orientationBefore
                 fullScreen = false
             }
         }
+        // Turning the screen: YouTube redraws for the new width. If its page stays on grey placeholders, load it again.
+        addOnLayoutChangeListener { v, l, t, r, b, ol, ot, or, ob ->
+            if (r - l == or - ol && b - t == ob - ot) return@addOnLayoutChangeListener
+            val w = v as WebView
+            w.evaluateJavascript("window.dispatchEvent(new Event('resize'))", null)
+            w.removeCallbacks(stuckCheck); w.postDelayed(stuckCheck, 3000)
+        }
         checkSignedIn()
+    }
+
+    private val stuckCheck = Runnable {
+        val w = web ?: return@Runnable
+        w.evaluateJavascript(
+            "(function(){var p=location.pathname;if(p.indexOf('/watch')==0||p.indexOf('/shorts')==0)return 'ok';" +
+                "var real=document.querySelectorAll('ytm-rich-item-renderer,ytm-video-with-context-renderer,ytm-compact-video-renderer,ytm-media-item,ytm-shorts-lockup-view-model,ytm-reel-item-renderer').length;" +
+                "var grey=document.querySelector('[class*=skeleton],[class*=Skeleton]');return real==0&&grey?'stuck':'ok'})()",
+        ) { if (it?.contains("stuck") == true) w.reload() }
     }
 }

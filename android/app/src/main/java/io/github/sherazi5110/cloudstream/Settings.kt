@@ -87,10 +87,6 @@ object Settings {
         get() = string("app_language", "")
         set(v) = put("app_language", v)
 
-    /** YouTube's look: "auto" (phone site on phones and tablets, TV app on TVs), "phone" or "tv". */
-    var youtubeLook: String
-        get() = string("youtube_look", "auto")
-        set(v) = put("youtube_look", v)
 
     /** Music: your country for its charts (two letters; empty = the device's). */
     var musicCountry: String

@@ -316,7 +316,7 @@ private fun AppearanceSection() {
     SwitchRow("Anti-spoiler", "Hide pictures and descriptions of episodes you haven't watched.", spoiler) { spoiler = it; Settings.antiSpoiler = it }
     Heading("Tabs")
     var yt by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.showYouTube) }
-    SwitchRow("YouTube tab", "YouTube's TV app: made for Android TV and a remote, not for touch screens. Off hides the tab.", yt) {
+    SwitchRow("YouTube tab", "YouTube without ads, inside the app. Off hides the tab.", yt) {
         yt = it; io.github.sherazi5110.cloudstream.Settings.showYouTube = it
         if (!it && Nav.tab == Tab.YOUTUBE) Nav.select(Tab.HOME)
     }
@@ -545,15 +545,9 @@ internal fun MusicChoices() {
     Hint("Music's Home shows the top songs in your country, in each language and worldwide, from free public charts (Apple Music, Deezer). They play from YouTube.")
 }
 
-/** Settings → YouTube: its look on phones and tablets. */
+/** Settings → YouTube. */
 @Composable
 internal fun YouTubeSettings() {
-    var look by remember { mutableStateOf(Settings.youtubeLook) }
-    Heading("Look")
-    ChoiceChips(listOf("auto", "phone", "tv"), { when (it) { "phone" -> "Phone"; "tv" -> "TV"; else -> "Automatic" } }, { it == look }) {
-        look = it; Settings.youtubeLook = it
-    }
-    Hint("Automatic: YouTube's phone site on phones and tablets (touch), its TV app on TVs (remote). Both without ads.")
     var yt by remember { mutableStateOf(Settings.showYouTube) }
     SwitchRow("YouTube tab", "Off hides the tab.", yt) {
         yt = it; Settings.showYouTube = it
