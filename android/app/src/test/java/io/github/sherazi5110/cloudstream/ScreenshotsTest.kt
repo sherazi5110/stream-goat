@@ -615,3 +615,41 @@ class LiveListPhoneTest {
         } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
     }
 }
+
+/** The donation pop-up shown at every start, on a TV and on a phone. */
+class DonateBannerTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 1920, screenHeight = 1080,
+        density = com.android.resources.Density.XHIGH, orientation = com.android.resources.ScreenOrientation.LANDSCAPE), maxPercentDifference = 0.1)
+
+    @Test fun tv() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        paparazzi.snapshot("donate-tv") {
+            CloudStreamTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xCC000000)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    io.github.sherazi5110.cloudstream.ui.DonateCard(true, {}, {})
+                }
+            }
+        }
+    }
+}
+
+class DonateBannerPhoneTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, maxPercentDifference = 0.1)
+
+    @Test fun phone() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        paparazzi.snapshot("donate-phone") {
+            CloudStreamTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xCC000000)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    io.github.sherazi5110.cloudstream.ui.DonateCard(false, {}, {})
+                }
+            }
+        }
+    }
+}

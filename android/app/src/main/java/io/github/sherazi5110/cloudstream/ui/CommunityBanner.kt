@@ -54,7 +54,8 @@ fun CommunityBanner() {
     // A moment after the app opens, and not over "Who's watching?" or a video.
     LaunchedEffect(Unit) {
         kotlinx.coroutines.delay(1500)
-        snapshotFlow { !ProfileUi.picker && Nav.top !is Screen.Player && Nav.top !is Screen.WebPlayer }
+        // After the donation pop-up of this start has closed: never two pop-ups at once.
+        snapshotFlow { Donate.done && !ProfileUi.picker && Nav.top !is Screen.Player && Nav.top !is Screen.WebPlayer }
             .collect { if (it && Community.due()) show = true }
     }
     if (!show && !Community.forced) return
@@ -136,7 +137,7 @@ fun CommunityCard(tv: Boolean, onOpen: () -> Unit, onNever: () -> Unit, onClose:
 
 /** A remote key drawn as a small key cap, with what it does. */
 @Composable
-private fun KeyHint(key: String, label: String) {
+internal fun KeyHint(key: String, label: String) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(key, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold,
             modifier = Modifier.border(1.dp, Color.White.copy(alpha = 0.5f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
