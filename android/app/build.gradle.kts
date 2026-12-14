@@ -86,6 +86,8 @@ android {
         jniLibs.useLegacyPackaging = true
         // Native libraries that bring their own C++ runtime: keep one copy.
         jniLibs.pickFirsts += setOf("**/libc++_shared.so")
+        // libass comes with both libass-android (anime subtitles) and nextlib (FFmpeg): one copy, the first found.
+        jniLibs.pickFirsts += setOf("**/libass.so")
     }
 
     // One APK per CPU type (smaller downloads), plus a universal one that runs everywhere.
@@ -169,9 +171,10 @@ dependencies {
     // FFmpeg's audio decoders for ExoPlayer (NextLib, GPL-3.0 like this app; the one Next Player uses, built for this
     // Media3 version): Dolby (AC-3, E-AC-3 "DDP"), DTS, TrueHD… on phones without their own decoder, which played
     // such films without sound (issue #78). The device's decoders still come first.
-    implementation("io.github.anilbeesetti:nextlib-media3ext:$media3-0.19.0")
-    // libass for anime-style (ASS/SSA) subtitles in ExoPlayer (Settings → Player → Anime subtitles).
+    // libass for anime-style (ASS/SSA) subtitles in ExoPlayer (Settings → Player → Anime subtitles). Before nextlib:
+    // both carry a libass.so and only one goes in the app (see packaging): this one, whose JNI reads libass's structures.
     implementation("io.github.peerless2012:ass-media:0.6.0-rc01")
+    implementation("io.github.anilbeesetti:nextlib-media3ext:$media3-0.19.0")
     // Torrent streaming (opt-in, Settings → Player): libtorrent through libtorrent4j, native code for each ABI.
     val libtorrent = "2.1.0-39"
     implementation("org.libtorrent4j:libtorrent4j:$libtorrent")
