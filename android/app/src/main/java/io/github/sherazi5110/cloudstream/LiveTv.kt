@@ -809,7 +809,11 @@ object LiveTv {
                 Kind.XTREAM -> s.epgUrl ?: "${s.url}/xmltv.php?username=${enc(s.user.orEmpty())}&password=${enc(s.pass.orEmpty())}"
                 Kind.STREMIO -> null
             } ?: continue
-            for (url in urls.split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
+            val list = urls.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            // A playlist naming many guides often adds an "all sources" file holding all of them again (very large):
+            // skipped when the separate ones are there.
+            val all = list.filter { Regex("all[_-]?sources", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+            for (url in if (list.size > all.size) list - all.toSet() else list) {
             if (!force && url in guideLoaded) continue
             val file = File(cacheDir, "guide-" + MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).take(6).joinToString("") { "%02x".format(it) } + ".xml")
             runCatching {

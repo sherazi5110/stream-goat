@@ -69,6 +69,7 @@ internal fun LiveChannelList(
     onMenu: (LiveTv.Channel) -> Unit,
     onFavourite: (LiveTv.Channel) -> Unit = {},
     phone: Boolean = false,
+    countryPicker: (@Composable () -> Unit)? = null,
 ) {
     androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(800); RemoteHelp.firstTime() }
     var selected by remember { mutableStateOf<LiveTv.Channel?>(null) }
@@ -78,11 +79,13 @@ internal fun LiveChannelList(
     Column(Modifier.fillMaxSize().padding(start = if (phone) 12.dp else 20.dp, end = if (phone) 12.dp else 20.dp, top = 4.dp, bottom = if (phone) 0.dp else 12.dp)) {
         toolbar()
         if (phone) LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            countryPicker?.let { p -> item(key = "country") { p() } }
             items(filters, key = { "pf|$it" }) { f -> Chip(listOfNotNull(f, counts[f]?.toString()).joinToString(" "), f == filter, compact = true) { onFilter(f) } }
         }
         Row(Modifier.fillMaxSize().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             if (!phone) GlassPane(Modifier.width(210.dp).fillMaxHeight()) {
                 PaneHead("FILTERS", "Regions")
+                countryPicker?.let { Box(Modifier.padding(bottom = 8.dp)) { it() } }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     items(filters, key = { "f|$it" }) { f ->
                         val on = f == filter

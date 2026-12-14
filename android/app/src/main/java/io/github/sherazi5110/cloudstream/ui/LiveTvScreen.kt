@@ -347,6 +347,21 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
     var selected by remember { mutableStateOf<LiveTv.Channel?>(null) }
     val banner = selected ?: recent.firstOrNull() ?: shown.firstOrNull()
     val edge = if (wide) 40.dp else 16.dp
+    // The country the list shows (your own at first): in the channel list too, where it was missing and the
+    // list looked like it held only your country's channels.
+    val countryPicker: @Composable () -> Unit = {
+        Box {
+                        Chip("🌍 " + (country?.let { LiveTv.countryName(it) } ?: "All countries") + " ▾", country != null, compact = true) { countryMenu = true }
+                        androidx.compose.material3.DropdownMenu(countryMenu, { countryMenu = false }, Modifier.heightIn(max = 420.dp)) {
+                            androidx.compose.material3.DropdownMenuItem(text = { Text("All countries (${all.size})") }, onClick = { pickCountry(null); countryMenu = false })
+                            countries.forEach { (code, n) ->
+                                androidx.compose.material3.DropdownMenuItem(
+                                    text = { Text(LiveTv.countryName(code) + " ($n)" + if (code == home) " · your country" else "") },
+                                    onClick = { pickCountry(code); countryMenu = false })
+                            }
+                        }
+                    }
+    }
     val glass = RoundedCornerShape(50)
     fun Modifier.glassPill() = this.background(Palette.surface.copy(alpha = 0.72f), glass).border(1.dp, Color.White.copy(alpha = 0.11f), glass)
     val verified = remember(all, healthVersion) { all.count { LiveTv.health(it)?.ok == true } }
@@ -411,19 +426,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
             }
             // The channel list and guide: no filter row (countries are down the side; the hide settings stay as set).
             if (withGroups) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-                if (countries.size >= 2) item {
-                    Box {
-                        Chip("🌍 " + (country?.let { LiveTv.countryName(it) } ?: "All countries") + " ▾", country != null, compact = true) { countryMenu = true }
-                        androidx.compose.material3.DropdownMenu(countryMenu, { countryMenu = false }, Modifier.heightIn(max = 420.dp)) {
-                            androidx.compose.material3.DropdownMenuItem(text = { Text("All countries (${all.size})") }, onClick = { pickCountry(null); countryMenu = false })
-                            countries.forEach { (code, n) ->
-                                androidx.compose.material3.DropdownMenuItem(
-                                    text = { Text(LiveTv.countryName(code) + " ($n)" + if (code == home) " · your country" else "") },
-                                    onClick = { pickCountry(code); countryMenu = false })
-                            }
-                        }
-                    }
-                }
+                if (countries.size >= 2) item { countryPicker() }
                 if (lockedCount > 0) item {
                     Chip(if (hideLocked) "✓ Hiding $lockedCount region-locked" else "Show $lockedCount region-locked", hideLocked, compact = true) {
                         hideLocked = !hideLocked; LiveTv.hideRegionLocked = hideLocked
@@ -456,7 +459,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
             merged.flatMap { c -> c.groups.ifEmpty { listOf("Other") } }.groupingBy { it }.eachCount() +
                 mapOf("All" to merged.size, "★ Favourites" to merged.count { it.key in favourites })
         }
-        LiveChannelList(remember(shown) { LiveTv.mergeSame(shown) }, filters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, { toolbar() },
+        LiveChannelList(remember(shown) { LiveTv.mergeSame(shown) }, filters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, { toolbar() }, countryPicker = if (countries.size >= 2) countryPicker else null,
             onPlay = { c -> LivePlayback.play(scope, c, shown) }, onMenu = { c -> holdFavourite(c) },
             onFavourite = { c -> val adding = c.key !in favourites; LiveTv.toggleFavourite(c); favVersion++
                 App.toast(if (adding) "★ ${c.name} added to favourites" else "${c.name} removed from favourites") }, phone = !wide)
