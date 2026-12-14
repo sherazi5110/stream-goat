@@ -20,33 +20,37 @@ object YtMusic {
 
     private const val ORIGIN = "https://music.youtube.com"
     private const val VERSION = "1.20251201.01.00"
-    private const val API = "$ORIGIN/youtubei/v1/browse?prettyPrint=false"
     private const val UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
 
-    private fun browse(browseId: String, signedIn: Boolean = true): JSONObject {
+    private fun browse(browseId: String, signedIn: Boolean = true): JSONObject = post("browse", JSONObject().put("browseId", browseId), signedIn)
+
+    /** A YouTube Music request ([endpoint]: browse, next…) with [fields] added to the client context. */
+    private fun post(endpoint: String, fields: JSONObject, signedIn: Boolean = true): JSONObject {
         val locale = java.util.Locale.getDefault()
-        val body = JSONObject()
+        val body = fields
             .put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", VERSION)
-                .put("hl", locale.language).put("gl", locale.country.ifBlank { "US" })))
-            .put("browseId", browseId).toString()
+                .put("hl", locale.language).put("gl", locale.country.ifBlank { "US" }))).toString()
         // Signed in on the web: the youtube.com cookies and their SAPISIDHASH for music.youtube.com, as MeeTube sends them.
         fun call(web: Boolean): JSONObject? {
-            val req = okhttp3.Request.Builder().url(API).post(body.toRequestBody("application/json".toMediaType()))
+            val req = okhttp3.Request.Builder().url("$ORIGIN/youtubei/v1/$endpoint?prettyPrint=false").post(body.toRequestBody("application/json".toMediaType()))
                 .header("User-Agent", UA).header("Origin", ORIGIN).header("Referer", "$ORIGIN/").header("X-Origin", ORIGIN)
                 .header("X-Youtube-Client-Name", "67").header("X-Youtube-Client-Version", VERSION)
                 .apply {
                     if (web) {
                         val cookies = android.webkit.CookieManager.getInstance().getCookie("$ORIGIN/").orEmpty()
                         val auth = com.liskovsoft.youtubeapi.web.WebSession.authorization(cookies, System.currentTimeMillis() / 1000, ORIGIN)
-                        if (auth != null) header("Cookie", cookies).header("Authorization", auth).header("X-Goog-AuthUser", "0")
+                        if (auth == null) { android.util.Log.w("music", "YouTube Music: no web sign-in cookie"); return null }
+                        header("Cookie", cookies).header("Authorization", auth).header("X-Goog-AuthUser", "0")
                     }
                 }.build()
             return com.lagradost.cloudstream3.app.baseClient.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) null else JSONObject(r.body.string())
+                if (!r.isSuccessful) { android.util.Log.w("music", "YouTube Music $endpoint (signed in: $web): HTTP ${r.code}"); null }
+                else JSONObject(r.body.string())
             }
         }
         val web = signedIn && Yt.webSignedIn
-        return (if (web) runCatching { call(true) }.getOrNull() else null) ?: call(false) ?: error("YouTube Music didn't answer")
+        return (if (web) runCatching { call(true) }.onFailure { android.util.Log.w("music", "YouTube Music $endpoint: $it") }.getOrNull() else null)
+            ?: call(false) ?: error("YouTube Music didn't answer")
     }
 
     // ---------- reading YouTube Music's answers ----------
@@ -123,6 +127,21 @@ object YtMusic {
         if (!Yt.webSignedIn) return@withContext emptyList()
         val page = browse("FEmusic_liked_playlists")
         findAll(page, "musicTwoRowItemRenderer").mapNotNull(::card).filter { it.browseId != null }.distinctBy { it.browseId }
+    }
+
+    /**
+     * Songs like [videoId]: YouTube Music's radio for it (what its "Up next" plays), songs only — never ordinary
+     * YouTube videos. Yours when signed in.
+     */
+    suspend fun radio(videoId: String): List<Music.Track> = withContext(Dispatchers.IO) {
+        val page = post("next", JSONObject().put("videoId", videoId).put("playlistId", "RDAMVM$videoId").put("isAudioOnly", true)
+            .put("enablePersistentPlaylistPanel", true).put("tunerSettingValue", "AUTOMIX_SETTING_NORMAL"))
+        findAll(page, "playlistPanelVideoRenderer").mapNotNull { r ->
+            val id = r.optString("videoId").takeIf { it.isNotBlank() && it != videoId } ?: return@mapNotNull null
+            val title = text(r.optJSONObject("title")).ifBlank { return@mapNotNull null }
+            val by = text(r.optJSONObject("shortBylineText")).ifBlank { text(r.optJSONObject("longBylineText")).substringBefore(" • ") }
+            Music.Track("https://www.youtube.com/watch?v=$id", title, by, thumb(r), seconds(text(r.optJSONObject("lengthText"))))
+        }.distinctBy { it.url }
     }
 
     /** The songs of a playlist, album or mix card. */

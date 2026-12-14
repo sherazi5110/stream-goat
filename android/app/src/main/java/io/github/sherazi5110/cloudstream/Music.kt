@@ -119,6 +119,12 @@ object Music {
 
     suspend fun loadSuggestions(track: Track) = withContext(Dispatchers.IO) {
         if (suggestionsFor == track.url && suggestions.isNotEmpty()) return@withContext
+        // YouTube Music's radio first: songs only. The video's ordinary "Up next" (the engine's) mixes in any video.
+        videoId(track.url)?.let { id ->
+            val radio = runCatching { io.github.sherazi5110.cloudstream.yt.YtMusic.radio(id) }
+                .onFailure { android.util.Log.w("music", "YouTube Music radio: $it") }.getOrDefault(emptyList())
+            if (radio.isNotEmpty()) { suggestions = radio; suggestionsFor = track.url; return@withContext }
+        }
         if (engineSuggestions(track.url)) return@withContext
         val info = StreamInfo.getInfo(ServiceList.YouTube, track.url)
         setSuggestions(track.url, info)
