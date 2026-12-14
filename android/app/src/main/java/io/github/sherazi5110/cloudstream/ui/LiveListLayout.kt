@@ -44,7 +44,7 @@ import io.github.sherazi5110.cloudstream.StreamProxy
 
 /**
  * Live TV as a compact channel list (TVs and tablets; Settings → Live TV → Layout), like IPTV players: categories on
- * the left, channels in the middle (logo, name, what's on, number, ★), and on the right a preview with what's on now
+ * the left, channels in the middle (logo, name, what's on, number, ★), and on the right the selected channel's guide
  * and next. The first OK on a channel previews it in the panel; OK again plays it full screen.
  */
 @Composable
@@ -63,8 +63,7 @@ internal fun LiveChannelList(
     onMenu: (LiveTv.Channel) -> Unit,
     onFavourite: (LiveTv.Channel) -> Unit = {},
 ) {
-    // List (channels and a preview) or Guide (the time grid); kept in Settings → Live TV → Layout.
-    var mode by remember { mutableStateOf(if (io.github.sherazi5110.cloudstream.Settings.liveLayout == "guide") "guide" else "list") }
+    // Filter · Channels · the selected channel's guide (no guide grid, no mini player).
     androidx.compose.runtime.LaunchedEffect(Unit) { kotlinx.coroutines.delay(800); RemoteHelp.firstTime() }
     var selected by remember { mutableStateOf<LiveTv.Channel?>(null) }
     var preview by remember { mutableStateOf<LiveTv.Channel?>(null) }
@@ -75,16 +74,7 @@ internal fun LiveChannelList(
         Row(Modifier.fillMaxSize().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             // Categories, with how many channels each has
             Column(Modifier.width(220.dp).fillMaxHeight().background(Palette.surface, RoundedCornerShape(22.dp)).padding(10.dp)) {
-                Row(Modifier.fillMaxWidth().padding(bottom = 8.dp).background(Palette.surfaceHigh, RoundedCornerShape(50)).padding(3.dp)) {
-                    listOf("list" to "Channels", "guide" to "Guide").forEach { (m, label) ->
-                        val on = mode == m
-                        Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1,
-                            color = if (on) Palette.onAccent else Palette.text,
-                            modifier = Modifier.weight(1f).card(RoundedCornerShape(50), focusScale = 1.02f) {
-                                mode = m; io.github.sherazi5110.cloudstream.Settings.liveLayout = m
-                            }.background(if (on) Palette.accent else Color.Transparent, RoundedCornerShape(50)).padding(vertical = 7.dp))
-                    }
-                }
+                Text("FILTER", style = MaterialTheme.typography.labelMedium, color = Palette.muted, modifier = Modifier.padding(start = 8.dp, top = 4.dp, bottom = 8.dp))
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(filters, key = { "f|$it" }) { f ->
                         val on = f == filter
@@ -98,13 +88,9 @@ internal fun LiveChannelList(
                     }
                 }
             }
-            if (mode == "guide") {
-                LiveGuide(shown, favourites, numberOf, now, guideVersion, preview = null, onPreview = onPlay,
-                    onPlay = onPlay, onMenu = onMenu, onFavourite = onFavourite, modifier = Modifier.weight(1f).fillMaxHeight())
-                return@Row
-            }
             // Channels: logo, name, what's on, ★ and number, close together like IPTV players
             LazyColumn(Modifier.weight(1f).fillMaxHeight(), contentPadding = PaddingValues(vertical = 2.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                item(key = "head") { Text("CHANNELS", style = MaterialTheme.typography.labelMedium, color = Palette.muted, modifier = Modifier.padding(start = 10.dp, top = 4.dp, bottom = 6.dp)) }
                 if (shown.isEmpty()) item(key = "none") {
                     Text("No channels here.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.padding(16.dp))
                 }
@@ -136,7 +122,6 @@ internal fun LiveChannelList(
             Column(Modifier.weight(1f).fillMaxHeight().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 val info = selected ?: preview ?: shown.firstOrNull()
                 if (info != null) {
-                    if (!tv) PillButton("Watch full screen", Icons.Filled.Fullscreen, compact = true) { onPlay(info) }
                     ChannelInfo(info, numberOf(info), now, guideVersion, playing = preview?.key == info.key, tv = tv)
                 }
             }
@@ -147,7 +132,8 @@ internal fun LiveChannelList(
 @Composable
 private fun ChannelInfo(c: LiveTv.Channel, number: Int, now: Long, guideVersion: Int, playing: Boolean, tv: Boolean) {
     val (onNow, _) = remember(c.key, guideVersion, now / 60_000) { LiveTv.nowNext(c, now) }
-    val later = remember(c.key, guideVersion, now / 60_000) { LiveTv.programmes(c, now, now + 6 * 3_600_000L).filter { it.start > now }.take(3) }
+    // The channel's guide for the next 24 hours: shown, not clicked (OK or a second tap on the channel plays it).
+    val later = remember(c.key, guideVersion, now / 60_000) { LiveTv.programmes(c, now, now + 24 * 3_600_000L).filter { it.start > now } }
     Column(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(18.dp)).padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             ChannelLogo(c, 40.dp)
@@ -172,10 +158,10 @@ private fun ChannelInfo(c: LiveTv.Channel, number: Int, now: Long, guideVersion:
             }
         } else Text("No guide for this channel.", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
         if (later.isNotEmpty()) {
-            Text("UP NEXT", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.padding(top = 4.dp))
+            Text("GUIDE", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.padding(top = 4.dp))
             later.forEach { p ->
-                Row { Text(clock(p.start), style = MaterialTheme.typography.labelMedium, color = Palette.accent, modifier = Modifier.width(52.dp))
-                    Text(p.title, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                Row(Modifier.padding(vertical = 3.dp)) { Text(clock(p.start), style = MaterialTheme.typography.labelMedium, color = Palette.accent, modifier = Modifier.width(52.dp))
+                    Text(p.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             }
         }
     }
@@ -183,61 +169,3 @@ private fun ChannelInfo(c: LiveTv.Channel, number: Int, now: Long, guideVersion:
 
 private fun clock(t: Long) = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(t))
 
-/** A small preview of the channel, with sound, in the panel (ExoPlayer, through the stream proxy for the headers). */
-@Composable
-internal fun LivePreviewPlayer(c: LiveTv.Channel) {
-    val ctx = androidx.compose.ui.platform.LocalContext.current
-    val direct = c.url.startsWith("http", true)
-    if (!direct) { Text("Press OK again to watch", style = MaterialTheme.typography.bodyMedium, color = Palette.muted); return }
-    val player = remember(c.key) {
-        // Starts as soon as half a second is loaded (a preview doesn't need the full player's safety margin).
-        val quick = androidx.media3.exoplayer.DefaultLoadControl.Builder().setBufferDurationsMs(2_000, 15_000, 500, 1_000).build()
-        androidx.media3.exoplayer.ExoPlayer.Builder(ctx).setLoadControl(quick).build().apply { playWhenReady = true }
-    }
-    // Told it's a live playlist when the address doesn't say so (Samsung TV Plus, Plex redirect to one).
-    LaunchedEffect(player) {
-        val hls = LiveTv.isHls(c.url, c.headers)
-        val uri = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { StreamProxy.wrap(c.url, c.headers) }
-        player.setMediaItem(androidx.media3.common.MediaItem.Builder().setUri(uri)
-            .apply { if (hls) setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8) }.build())
-        player.prepare()
-    }
-    // "Opening…" until the first picture (or what went wrong).
-    var state by remember(player) { mutableStateOf("Opening…") }
-    DisposableEffect(player) {
-        val l = object : androidx.media3.common.Player.Listener {
-            override fun onPlaybackStateChanged(s: Int) { if (s == androidx.media3.common.Player.STATE_READY) state = "" }
-            override fun onPlayerError(e: androidx.media3.common.PlaybackException) { state = previewError(e) }
-        }
-        player.addListener(l)
-        onDispose { player.removeListener(l); player.release() }
-    }
-    androidx.compose.ui.viewinterop.AndroidView(
-        factory = { context -> androidx.media3.ui.PlayerView(context).apply { useController = false; this.player = player } },
-        update = { it.player = player },
-        modifier = Modifier.fillMaxSize(),
-    )
-    if (state.isNotEmpty()) Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-        Text(state, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f), textAlign = TextAlign.Center, modifier = Modifier.padding(12.dp))
-    }
-    Box(Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.BottomCenter) {
-        Text(if (isTv) "OK again for full screen" else "Tap again for full screen", style = MaterialTheme.typography.labelSmall, color = Color.White,
-            modifier = Modifier.background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp))
-    }
-}
-
-/** Why the preview didn't open, in words: a refusal (often a country lock), a missing address, no answer… */
-private fun previewError(e: androidx.media3.common.PlaybackException): String {
-    val code = generateSequence<Throwable>(e) { it.cause }.filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
-    val why = when {
-        code == 401 || code == 403 || code == 451 -> "Refused (HTTP $code): this channel is probably locked to another country."
-        code == 404 || code == 410 -> "The channel's address is gone (HTTP $code)."
-        code == 502 -> "Its server didn't answer properly (HTTP 502)."
-        code != null -> "Its server said HTTP $code."
-        e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> "Couldn't connect to its server."
-        e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Its server didn't answer in time."
-        e.errorCode in 4000..4999 -> "This device can't play its video format."
-        else -> "It didn't open (${e.errorCodeName})."
-    }
-    return "$why\n${if (isTv) "OK again" else "Tap again"} tries the full player."
-}

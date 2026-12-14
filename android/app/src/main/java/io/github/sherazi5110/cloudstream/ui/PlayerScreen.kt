@@ -259,20 +259,16 @@ fun PlayerScreen(screen: Screen.Player) {
     val liveChannels = screen.channels; val liveChannel = screen.channel
     var liveList by remember(screen) { mutableStateOf(false) }
     var liveMenu by remember(screen) { mutableStateOf(false) }
-    // OK (or a tap) on the picture: the channel's banner with buttons; it hides itself after 8 s without a key.
-    var liveBar by remember(screen) { mutableStateOf(RemoteHelp.barAfterZap.also { RemoteHelp.barAfterZap = false }) }
-    LaunchedEffect(liveBar, poke) { if (liveBar) { delay(8_000); liveBar = false } }
     var bannerUntil by remember(screen) { mutableStateOf(if (liveChannel != null) System.currentTimeMillis() + 5000 else 0L) }
     var bannerTick by remember { mutableIntStateOf(0) }
     LaunchedEffect(bannerUntil) { val wait = bannerUntil - System.currentTimeMillis(); if (wait > 0) { delay(wait); bannerTick++ } }
     val showBanner = { bannerUntil = System.currentTimeMillis() + 5000 }
     // The channel list or menu closed: the picture takes the remote again (↑/↓ change channel, ← the list…).
-    LaunchedEffect(liveList, liveMenu, liveBar) { if (liveChannel != null && !liveList && !liveMenu && !liveBar && !controls && sheet == null) { delay(50); runCatching { rootFocus.requestFocus() } } }
+    LaunchedEffect(liveList, liveMenu) { if (liveChannel != null && !liveList && !liveMenu && !controls && sheet == null) { delay(50); runCatching { rootFocus.requestFocus() } } }
 
     BackHandler {
         when {
             liveMenu -> liveMenu = false
-            liveBar -> liveBar = false
             liveList -> liveList = false
             sheet == Sheet.SOURCES && !c.started && c.current == null -> Nav.back()
             sheet != null -> sheet = null
@@ -301,18 +297,19 @@ fun PlayerScreen(screen: Screen.Player) {
                     KeyEvent.KEYCODE_MEDIA_NEXT -> { c.next?.let { Nav.replace(Screen.Player(c.api, c.response, it)) }; true }
                     KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> zap(-1)
                     KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> zap(1)
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (liveBar || liveList || liveMenu) false
-                        else if (liveChannel != null && !controls && sheet == null && c.started) { liveBar = true; true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (liveList || liveMenu) false
+                        // Live TV: OK shows the same controls as films (no pause).
+                        else if (liveChannel != null && !controls && sheet == null && c.started) { controls = true; true }
                         else if (!controls && sheet == null && countdownLeft > 0) { playNext(); true }
                         else if (!controls && sheet == null && c.activeSegment != null) { c.skipSegment(); true }
                         else if (!controls && c.started && sheet == null) { c.togglePause(); controls = true; true } else false
                     // Live TV with the picture alone on screen: the channel keys of a TV remote.
-                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (liveBar) false else if (liveChannel != null && liveChannels != null && !controls && sheet == null && !liveList && !liveMenu) {
+                    KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> if (liveChannel != null && liveChannels != null && !controls && sheet == null && !liveList && !liveMenu) {
                         zap(if (e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
                     } else if (!controls && c.started && sheet == null && !liveList && !liveMenu) { controls = true; true } else false
-                    KeyEvent.KEYCODE_DPAD_LEFT -> if (liveBar) false else if (liveChannel != null && liveChannels != null && !controls && sheet == null && !liveList && !liveMenu) { liveList = true; true }
+                    KeyEvent.KEYCODE_DPAD_LEFT -> if (liveChannel != null && liveChannels != null && !controls && sheet == null && !liveList && !liveMenu) { liveList = true; true }
                         else if (!controls && c.started && sheet == null && !liveList && !liveMenu) { c.seekBy(-10_000); true } else false
-                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> if (liveBar) false else if (liveChannel != null && !controls && sheet == null && !liveList && !liveMenu) { showBanner(); true }
+                    KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> if (liveChannel != null && !controls && sheet == null && !liveList && !liveMenu) { showBanner(); true }
                         else if (e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && !controls && c.started && sheet == null && !liveList && !liveMenu) { c.seekBy(10_000); true } else false
                     KeyEvent.KEYCODE_MENU -> if (liveChannel != null && sheet == null && !liveList) { liveMenu = true; true }
                         else if (!controls && c.started && sheet == null) { controls = true; true } else false
@@ -355,7 +352,7 @@ fun PlayerScreen(screen: Screen.Player) {
         } else {
             // On a TV too: a remote sends no pointer events, but a mouse (an air mouse) then works as on a phone:
             // click for the controls, double-click ±10 s, hold and drag for volume and brightness, the wheel for volume.
-            Gestures(locked, onTap = { if (liveChannel != null && !controls) liveBar = !liveBar else controls = !controls; poke++ }, onSeek = { c.seekBy(it); poke++ }, onPinch = { pinch = (pinch * it).coerceIn(1f, 4f) })
+            Gestures(locked, onTap = { controls = !controls; poke++ }, onSeek = { c.seekBy(it); poke++ }, onPinch = { pinch = (pinch * it).coerceIn(1f, 4f) })
             if (c.buffering && c.error == null) Spinner(Modifier.fillMaxSize())
             if (c.slowWarning && c.error == null) {
                 Row(Modifier.align(Alignment.TopCenter).padding(top = 72.dp).widthIn(max = 640.dp)
@@ -386,7 +383,7 @@ fun PlayerScreen(screen: Screen.Player) {
                     RoundIcon(Icons.Filled.Lock, "Unlock", Modifier.padding(24.dp)) { locked = false; poke++ }
                 }
             } else AnimatedVisibility(controls && !inPip(), enter = fadeIn(), exit = fadeOut()) {
-                Controls(c, sheetOpen = sheet != null, onSheet = { sheet = it }, onLock = { locked = true; poke++ }, poke = { poke++ })
+                Controls(c, liveChannel, sheetOpen = sheet != null, onSheet = { sheet = it }, onLock = { locked = true; poke++ }, poke = { poke++ })
             }
             val seg = c.activeSegment
             if (countdownLeft > 0) {
@@ -403,15 +400,12 @@ fun PlayerScreen(screen: Screen.Player) {
 
         if (liveChannel != null) {
             bannerTick.let { }
-            if (!controls && sheet == null && !liveList && !liveMenu && liveBar)
-                LiveOverlay(c, liveChannel, liveChannels,
-                    onGuide = { io.github.sherazi5110.cloudstream.Settings.liveLayout = "guide"; Nav.back() },
-                    onSheet = { liveBar = false; sheet = it })
-            else if (!controls && sheet == null && !liveList && !liveMenu && System.currentTimeMillis() < bannerUntil)
-                Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.CenterHorizontally) {
+            if (!controls && sheet == null && !liveList && !liveMenu && System.currentTimeMillis() < bannerUntil)
+                // After a channel change: the channel's info in the top corner, where the player shows it too.
+                Column(Modifier.align(Alignment.TopStart).widthIn(max = 620.dp), horizontalAlignment = Alignment.Start) {
                     ChannelBanner(liveChannel, liveChannels, c.measured, Modifier)
-                    if (isTv) Text("OK  menu     ◀  channels     ▲ ▼  change channel", style = MaterialTheme.typography.labelMedium,
-                        color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(bottom = 10.dp))
+                    if (isTv) Text("OK  controls     ◀  channels     ▲ ▼  change channel", style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(start = 28.dp))
                 }
             if (liveList && liveChannels != null) LiveChannelList(liveChannels, liveChannel, Modifier.align(Alignment.CenterStart),
                 onPick = { ch -> liveList = false; if (ch.key != liveChannel.key) LivePlayback.play(scope, ch, liveChannels, replace = true) },
@@ -559,7 +553,7 @@ private fun RoundIcon(icon: ImageVector, label: String, modifier: Modifier = Mod
 }
 
 @Composable
-private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (Sheet) -> Unit, onLock: () -> Unit, poke: () -> Unit) {
+private fun Controls(c: PlayerController, live: io.github.sherazi5110.cloudstream.LiveTv.Channel? = null, sheetOpen: Boolean = false, onSheet: (Sheet) -> Unit, onLock: () -> Unit, poke: () -> Unit) {
     val playFocus = remember { FocusRequester() }
     val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode
     // When the controls appear the remote's selection goes to Play/pause (it used to bounce to the back button or
@@ -580,9 +574,16 @@ private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (
         // Top: back, title, lock, clock.
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back") { Nav.back() }
+            live?.let { Spacer(Modifier.width(12.dp)); ChannelLogo(it, 40.dp) }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(c.response.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sub = (if (c.playables.size > 1) c.playable.label else c.current?.name)?.let { s ->
+                // Live TV: what's on now and up next in the same line (the rest of the player is the films' one).
+                val liveLine = live?.let { ch ->
+                    val (cur, nxt) = remember(ch, now / 60_000) { io.github.sherazi5110.cloudstream.LiveTv.nowNext(ch, now) }
+                    listOfNotNull("Live", cur?.let { "Now: ${it.title} (${timeFormat.format(Date(it.start))}–${timeFormat.format(Date(it.stop))})" },
+                        nxt?.let { "Up next ${timeFormat.format(Date(it.start))} ${it.title}" }, c.measured).joinToString(" · ")
+                }
+                val sub = if (liveLine != null) liveLine else (if (c.playables.size > 1) c.playable.label else c.current?.name)?.let { s ->
                     c.measured?.let { m -> "$s · actual $m" + if (m.substringBefore('×').toIntOrNull()?.let { it >= 3200 } == true) " (4K)" else "" } ?: s
                 }
                 sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
@@ -615,7 +616,7 @@ private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (
                 Spacer(Modifier.width(8.dp))
                 RoundIcon(Icons.Filled.LockOpen, "Lock") { onLock() }
             }
-            val ends = if (c.length > 0) " · ends ${timeFormat.format(Date(now + ((c.length - c.time) / c.speed).toLong()))}" else ""
+            val ends = if (c.length > 0 && !c.isLive) " · ends ${timeFormat.format(Date(now + ((c.length - c.time) / c.speed).toLong()))}" else ""
             Text(timeFormat.format(Date(now)) + ends, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 12.dp))
         }
         // Middle: −10 · play/pause · +10
@@ -891,46 +892,6 @@ private fun ChannelBanner(ch: io.github.sherazi5110.cloudstream.LiveTv.Channel, 
                 .joinToString("   ·   "), style = MaterialTheme.typography.bodySmall, color = Palette.muted)
             cur?.let { ProgressLine(((now - it.start).toFloat() / (it.stop - it.start).coerceAtLeast(1)).coerceIn(0f, 1f), Modifier.widthIn(max = 300.dp).padding(vertical = 6.dp)) }
             next?.let { Text("Next  ${time.format(Date(it.start))}  ${it.title}", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-        }
-    }
-}
-
-/** Live TV's controls (OK or a tap): the channel and "Up next" at the top, and the same plain bottom row as films:
- *  TV guide, Sources, Quality, Subtitles, Audio. ▲/▼ change channel and ◀ opens the channel list when it's hidden. */
-@Composable
-private fun LiveOverlay(c: PlayerController, ch: io.github.sherazi5110.cloudstream.LiveTv.Channel, list: List<io.github.sherazi5110.cloudstream.LiveTv.Channel>?,
-                        onGuide: () -> Unit, onSheet: (Sheet) -> Unit) {
-    val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
-    val now = System.currentTimeMillis()
-    val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
-    val (cur, next) = remember(ch) { io.github.sherazi5110.cloudstream.LiveTv.nowNext(ch, now) }
-    val number = list?.indexOfFirst { it.key == ch.key }?.takeIf { it >= 0 }?.plus(1)
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.75f), 0.3f to Color.Transparent, 0.7f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f)))) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back") { Nav.back() }
-            Spacer(Modifier.width(12.dp))
-            ChannelLogo(ch, 44.dp)
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                Text(listOfNotNull(number?.toString(), ch.name).joinToString("  "), style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOfNotNull("Live", cur?.let { "${it.title}  ${time.format(Date(it.start))} – ${time.format(Date(it.stop))}" }, c.measured).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.75f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                cur?.let { ProgressLine(((now - it.start).toFloat() / (it.stop - it.start).coerceAtLeast(1)).coerceIn(0f, 1f), Modifier.widthIn(max = 260.dp).padding(top = 6.dp)) }
-            }
-            // Up next, top right.
-            next?.let {
-                Column(Modifier.widthIn(max = 320.dp).padding(start = 16.dp), horizontalAlignment = Alignment.End) {
-                    Text("Up next  ${time.format(Date(it.start))}", style = MaterialTheme.typography.labelMedium, color = Palette.accent)
-                    Text(it.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-            }
-        }
-        Row(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 24.dp, vertical = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-            BarButton(Icons.Filled.CalendarViewWeek, "TV guide", Modifier.focusRequester(first)) { onGuide() }
-            BarButton(Icons.AutoMirrored.Filled.List, "Sources") { onSheet(Sheet.SOURCES) }
-            if (c.variants.isNotEmpty()) BarButton(Icons.Filled.HighQuality, c.variant?.label ?: "Auto") { onSheet(Sheet.QUALITY) }
-            BarButton(Icons.Filled.ClosedCaption, "Subtitles") { onSheet(Sheet.SUBTITLES) }
-            BarButton(Icons.Filled.Translate, "Audio") { onSheet(Sheet.AUDIO) }
         }
     }
 }
