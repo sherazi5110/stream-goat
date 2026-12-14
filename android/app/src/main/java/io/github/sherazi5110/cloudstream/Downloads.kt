@@ -214,6 +214,8 @@ object Downloads {
     /** Restarts what was running or waiting when the app closed. */
     fun init() {
         ensureLoaded()
+        // Leftovers of a conversion stopped when the app closed (the originals are untouched).
+        runCatching { folder().walkTopDown().filter { it.name.endsWith(".converting.mp4") }.forEach { it.delete() } }
         items.values.filter { it.state == State.RUNNING }.forEach { items[it.id] = it.copy(state = State.QUEUED) }
         schedule()
     }
@@ -244,6 +246,22 @@ object Downloads {
 
     fun resume(id: String) {
         update(id) { if (it.state == State.DONE) it else it.copy(state = State.QUEUED, error = null, retried = false, tries = 0) }
+        schedule()
+    }
+
+    /** Deletes the saved copy (e.g. a broken file) and downloads it again from the extension. */
+    fun redownload(id: String) {
+        jobs.remove(id)?.cancel()
+        val item = items[id] ?: return
+        if (converting(id) != null) return
+        item.file?.let { File(it).delete(); File("$it.part").delete(); File("$it.parts").deleteRecursively(); File("$it.audio.part").delete(); File("$it.mux").delete() }
+        item.audioFile?.let { File(it).delete() }
+        item.subtitles.forEach { File(it).delete() }
+        update(id) {
+            it.copy(state = State.QUEUED, file = null, bytes = 0, total = 0, segmentsDone = 0, segments = 0, error = null, source = null,
+                headers = emptyMap(), hls = false, subtitles = emptyList(), retried = false, chunks = 0, chunksDone = "", speed = 0, tries = 0,
+                audio = null, audioFile = null)
+        }
         schedule()
     }
 
@@ -335,20 +353,46 @@ object Downloads {
      * seeks) that plays in any player: old downloads saved as joined HLS pieces (.ts), or with the sound as its own
      * file. Nothing is re-encoded, so it takes seconds and keeps the quality. False if Android couldn't read it.
      */
+    /** Downloads being converted right now and how far along (0..1). */
+    private val converting = ConcurrentHashMap<String, Float>()
+    fun converting(id: String): Float? = converting[id]
+
+    /**
+     * Rebuilds a finished download as one plain MP4. The original stays until the new file has passed a check,
+     * so a failed or stopped conversion (app closed) never loses the video. The same video converts once at a time.
+     */
     suspend fun convert(id: String): Boolean = withContext(Dispatchers.IO) {
         val item = items[id]?.takeIf { it.state == State.DONE } ?: return@withContext false
         val video = File(item.file ?: return@withContext false).takeIf { it.isFile } ?: return@withContext false
-        val audio = item.audioFile?.let(::File)?.takeIf { it.isFile }
-        val out = File(video.parentFile, video.nameWithoutExtension + ".converting.mp4")
-        out.delete()
-        if (!Remux.mux(video, audio, out)) { out.delete(); return@withContext false }
-        val target = File(video.parentFile, video.nameWithoutExtension + ".mp4")
-        if (!video.delete() || (target.path != video.path && target.exists() && !target.delete()) || !out.renameTo(target)) {
-            out.delete(); throw IOException("Can't save the converted file in ${video.parent}")
+        if (converting.putIfAbsent(id, 0f) != null) return@withContext false
+        try {
+            val audio = item.audioFile?.let(::File)?.takeIf { it.isFile }
+            val out = File(video.parentFile, video.nameWithoutExtension + ".converting.mp4")
+            out.delete()
+            changed()
+            var lastShown = 0f
+            val ok = Remux.mux(video, audio, out) { p ->
+                converting[id] = p
+                if (p - lastShown >= 0.01f) { lastShown = p; changed() }
+            }
+            if (!ok) { out.delete(); return@withContext false }
+            val target = File(video.parentFile, video.nameWithoutExtension + ".mp4")
+            // Swap safely: keep the original aside until the new file is in place.
+            val old = File(video.parentFile, video.name + ".old")
+            old.delete()
+            if (!video.renameTo(old)) { out.delete(); throw IOException("Can't save the converted file in ${video.parent}") }
+            if (target.exists() && target.path != video.path) target.delete()
+            if (!out.renameTo(target)) {
+                old.renameTo(video); out.delete(); throw IOException("Can't save the converted file in ${video.parent}")
+            }
+            old.delete()
+            audio?.delete()
+            update(id) { it.copy(file = target.path, audioFile = null, total = target.length(), bytes = target.length()) }
+            true
+        } finally {
+            converting.remove(id)
+            changed()
         }
-        audio?.delete()
-        update(id) { it.copy(file = target.path, audioFile = null, total = target.length(), bytes = target.length()) }
-        true
     }
 
     /** Puts [audio] into [video] (and gives it an index so it seeks); otherwise keeps the audio beside it. */

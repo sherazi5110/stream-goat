@@ -84,7 +84,8 @@ object DownloadsUi {
         State.RUNNING -> (if (i.progress >= 0) "${(i.progress * 100).toInt()}%" + amounts(i) else "Starting…") +
             (if (i.speed > 0) " · ${human(i.speed)}/s" else "") + (i.secondsLeft.takeIf { it >= 0 }?.let { " · ${eta(it)} to go" } ?: "")
         State.PAUSED -> "Paused" + (if (i.progress > 0) " at ${(i.progress * 100).toInt()}%" + amounts(i) else "")
-        State.DONE -> "Downloaded" + (if (i.total > 0) " · ${human(i.total)}" else "")
+        State.DONE -> Downloads.converting(i.id)?.let { "Converting ${(it * 100).toInt()}% · keep the app open" }
+            ?: ("Downloaded" + (if (i.total > 0) " · ${human(i.total)}" else ""))
         State.FAILED -> "Failed: ${i.error ?: "unknown error"}"
     }
 
@@ -155,15 +156,16 @@ object DownloadsUi {
 
     /** Rebuilds downloads as plain MP4s that VLC, MX Player, a TV or a computer can play (see [Downloads.convert]). */
     fun convert(list: List<Downloads.Item>) {
-        if (list.isEmpty()) return
-        io.github.sherazi5110.cloudstream.App.toast(if (list.size == 1) "Converting…" else "Converting ${list.size} downloads…")
+        val todo = list.filter { Downloads.converting(it.id) == null }
+        if (todo.isEmpty()) { io.github.sherazi5110.cloudstream.App.toast("Already converting"); return }
+        io.github.sherazi5110.cloudstream.App.toast(if (todo.size == 1) "Converting… the progress shows on the download" else "Converting ${todo.size} downloads one by one…")
         kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
             var ok = 0
-            list.forEach { if (runCatching { Downloads.convert(it.id) }.getOrDefault(false)) ok++ }
+            todo.forEach { if (runCatching { Downloads.convert(it.id) }.getOrDefault(false)) ok++ }
             io.github.sherazi5110.cloudstream.App.toast(when {
-                ok == list.size -> if (ok == 1) "Converted: it plays in any player now" else "All $ok converted: they play in any player now"
-                ok == 0 -> "Couldn't convert" + if (list.size == 1) " this video" else " these videos"
-                else -> "$ok of ${list.size} converted"
+                ok == todo.size -> if (ok == 1) "Converted: it plays in any player now" else "All $ok converted: they play in any player now"
+                ok == 0 -> "Couldn't convert" + (if (todo.size == 1) " this video" else " these videos") + ": the original is kept"
+                else -> "$ok of ${todo.size} converted (the others are kept as they were)"
             })
         }
     }
@@ -190,12 +192,16 @@ object DownloadsUi {
                 State.PAUSED, State.FAILED -> DropdownMenuItem(text = { Text(if (item.state == State.FAILED) "Try again" else "Resume") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) },
                     onClick = { onDismiss(); Downloads.resume(item.id) })
             }
-            if (item.state == State.DONE) {
+            if (item.state == State.DONE && Downloads.converting(item.id) == null) {
                 DropdownMenuItem(text = { Text("Convert for any player") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) }, onClick = {
                     onDismiss(); convert(listOf(item))
                 })
                 DropdownMenuItem(text = { Text("Convert all downloads") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) }, onClick = {
                     onDismiss(); convert(Downloads.all().filter { it.state == State.DONE })
+                })
+                DropdownMenuItem(text = { Text("Download again") }, leadingIcon = { Icon(Icons.Filled.Download, null) }, onClick = {
+                    onDismiss()
+                    Confirm.ask("Download again?", "The saved copy is deleted and downloaded again. Use this when it won't play.", "Download again") { Downloads.redownload(item.id) }
                 })
             }
             DropdownMenuItem(text = { Text(if (item.state == State.DONE) "Delete download" else "Cancel and delete") }, leadingIcon = { Icon(Icons.Filled.Delete, null) },
