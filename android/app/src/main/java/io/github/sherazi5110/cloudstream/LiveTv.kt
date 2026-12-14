@@ -820,7 +820,10 @@ object LiveTv {
                         file.outputStream().use { out -> r.body.byteStream().copyTo(out) }
                     }
                 }
-                val parsed = parseXmltv(file.inputStream())
+                // Only the channels in your lists: big lists point at worldwide guides with tens of thousands of channels,
+                // and keeping all of them filled the app's memory (#125–#128).
+                val wanted = synchronized(channels) { channels.values.flatMap { l -> l.flatMap { listOfNotNull(it.epgId, it.name) } }.toHashSet() }
+                val parsed = parseXmltv(file.inputStream(), wanted.takeIf { it.isNotEmpty() })
                 synchronized(guide) { guide.putAll(parsed) }
                 guideLoaded += url
             }.onFailure { android.util.Log.w("livetv", "guide $url: $it") }
@@ -829,16 +832,20 @@ object LiveTv {
         changed()
     }
 
-    /** Programmes from 3 hours ago to 2 days ahead, per channel id. Gzipped files are fine. */
-    fun parseXmltv(input: InputStream): Map<String, List<Programme>> {
+    /**
+     * Programmes from an hour ago to a day ahead (what the app shows), per channel id; only [wanted] channels when
+     * given. Descriptions are kept short and repeated titles shared, so a big guide stays small. Gzipped files are fine.
+     */
+    fun parseXmltv(input: InputStream, wanted: Set<String>? = null): Map<String, List<Programme>> {
         val stream = java.io.BufferedInputStream(input).let { b ->
             b.mark(2)
             val gz = b.read() == 0x1f && b.read() == 0x8b
             b.reset()
             if (gz) GZIPInputStream(b) else b
         }
-        val from = System.currentTimeMillis() - 3 * 3600_000L
-        val to = System.currentTimeMillis() + 48 * 3600_000L
+        val from = System.currentTimeMillis() - 1 * 3600_000L
+        val to = System.currentTimeMillis() + 25 * 3600_000L
+        val shared = HashMap<String, String>()
         val out = mutableMapOf<String, MutableList<Programme>>()
         // Android's pull parser (no DTDs, no external entities) instead of StAX.
         val r = android.util.Xml.newPullParser().apply {
@@ -853,11 +860,11 @@ object LiveTv {
                 XmlPullParser.END_DOCUMENT -> break
                 XmlPullParser.START_TAG -> when (r.name) {
                     "programme" -> {
-                        channel = r.getAttributeValue(null, "channel")
+                        channel = r.getAttributeValue(null, "channel")?.takeIf { wanted == null || it in wanted }
                         start = xmltvTime(r.getAttributeValue(null, "start")); stop = xmltvTime(r.getAttributeValue(null, "stop"))
                         title = null; desc = null
                     }
-                    "title", "desc" -> { field = r.name; text.clear() }
+                    "title", "desc" -> if (channel != null) { field = r.name; text.clear() }
                 }
                 XmlPullParser.TEXT -> if (field != null) text.append(r.text)
                 XmlPullParser.END_TAG -> when (r.name) {
@@ -865,7 +872,11 @@ object LiveTv {
                     "desc" -> { if (desc == null) desc = text.toString().trim(); field = null }
                     "programme" -> {
                         val ch = channel
-                        if (ch != null && title != null && stop > from && start < to) out.getOrPut(ch) { mutableListOf() } += Programme(start, stop, title!!, desc)
+                        if (ch != null && title != null && stop > from && start < to) {
+                            val t = title!!.let { shared.getOrPut(it) { it } }
+                            val d = desc?.takeIf { it.isNotBlank() }?.let { if (it.length > 400) it.take(397) + "…" else it }?.let { shared.getOrPut(it) { it } }
+                            out.getOrPut(ch) { mutableListOf() } += Programme(start, stop, t, d)
+                        }
                         channel = null
                     }
                 }

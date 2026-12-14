@@ -26,7 +26,7 @@ class ShakeToReport(private val activity: Activity) : SensorEventListener {
     fun stop() { sensors?.unregisterListener(this) }
 
     override fun onSensorChanged(e: SensorEvent) {
-        val (x, y, z) = Triple(e.values[0], e.values[1], e.values[2])
+        val x = e.values[0]; val y = e.values[1]; val z = e.values[2]
         val g = sqrt(x * x + y * y + z * z) / SensorManager.GRAVITY_EARTH
         val now = android.os.SystemClock.elapsedRealtime()
         if (shake(g, now)) {

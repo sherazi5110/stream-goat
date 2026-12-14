@@ -363,20 +363,23 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
             if (ok != null) App.toast("$ok of ${list.size} channels work" + if (ok < list.size) ". \"Hide not working\" leaves the others out." else "")
         }
     }
-    val toolbar: @Composable () -> Unit = {
+    val searchBox: @Composable (Modifier) -> Unit = { m ->
+                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text(if (wide) "Search live channels" else "Search") },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = glass,
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface.copy(alpha = 0.72f), focusedContainerColor = Palette.surface,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.11f), focusedBorderColor = Palette.accent),
+                    modifier = m.dpadLeaves())
+    }
+    val toolbar: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 // The playlist, the search and the checker as glass pills (the Live TV design).
-                Row(Modifier.widthIn(max = if (wide) 220.dp else 130.dp).card(glass) { onSources() }.glassPill().padding(horizontal = 14.dp, vertical = 11.dp),
+                Row(Modifier.widthIn(max = if (wide) 220.dp else 190.dp).card(glass) { onSources() }.glassPill().padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).background(Color(0xFF34D399), androidx.compose.foundation.shape.CircleShape))
                     Text("$sourceName ▾", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 8.dp))
                 }
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text(if (wide) "Search live channels" else "Search") },
-                    leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = glass,
-                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface.copy(alpha = 0.72f), focusedContainerColor = Palette.surface,
-                        unfocusedBorderColor = Color.White.copy(alpha = 0.11f), focusedBorderColor = Palette.accent),
-                    modifier = Modifier.weight(1f).widthIn(max = 520.dp).dpadLeaves())
+                if (wide) searchBox(Modifier.weight(1f).widthIn(max = 520.dp))
                 val run = checking
                 Row(Modifier.glassPill().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).background(if (run != null) Color(0xFFFBBF24) else Color(0xFF34D399), androidx.compose.foundation.shape.CircleShape))
@@ -387,13 +390,16 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                             if (run != null) { checkJob?.cancel(); checking = null; healthVersion++ } else startCheck()
                         }.background(Color.White.copy(alpha = 0.10f), glass).padding(horizontal = 12.dp, vertical = 6.dp))
                 }
+                if (!wide) Spacer(Modifier.weight(1f))
                 if (wide) IconAction(Icons.Filled.SettingsRemote, "Remote and mouse guide") { RemoteHelp.show = true }
                 IconAction(Icons.Filled.Refresh, "Refresh") { onRefresh() }
                 if (wide) IconAction(Icons.Filled.Settings, "Live TV sources") {
                     ProfileUi.guarded { if (wide) Nav.select(Tab.MORE) else Nav.open(Screen.SettingsPage(Section.LIVETV.name)) }
                 }
             }
-    }
+    if (!wide) searchBox(Modifier.fillMaxWidth())
+    } }
+
     // withGroups: the category chips (the channel list and guide have them down the side instead).
     val chipRowOf: @Composable (Boolean) -> Unit = { withGroups -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             checking?.let { (done, working) ->

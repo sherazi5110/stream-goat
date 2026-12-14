@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -258,7 +259,7 @@ private fun TopBar() {
             Icon(Icons.Filled.PlayArrow, null, tint = Palette.onAccent, modifier = Modifier.size(20.dp))
         }
         Text("Music", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
-        Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(if (isWide) 20.dp else 10.dp))
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("home" to "Home", "explore" to "Explore", "library" to "Library").forEach { (id, label) ->
                 Chip(label, MusicUi.page == id) { MusicUi.page = id }
@@ -268,9 +269,10 @@ private fun TopBar() {
         Spacer(Modifier.width(8.dp))
         // One Google account for Music and YouTube (YouTube's sign-in with a code).
         var signIn by remember { mutableStateOf(false) }
-        Chip(if (io.github.sherazi5110.cloudstream.yt.Yt.signedIn) io.github.sherazi5110.cloudstream.yt.Yt.accountName ?: "Signed in" else "Sign in", false) {
-            if (io.github.sherazi5110.cloudstream.yt.Yt.signedIn) MusicUi.page = "library" else signIn = true
-        }
+        val onAccount = { if (io.github.sherazi5110.cloudstream.yt.Yt.signedIn) MusicUi.page = "library" else signIn = true }
+        // Phones: an account button (the words pushed Library off the screen).
+        if (isWide) Chip(if (io.github.sherazi5110.cloudstream.yt.Yt.signedIn) io.github.sherazi5110.cloudstream.yt.Yt.accountName ?: "Signed in" else "Sign in", false) { onAccount() }
+        else IconAction(Icons.Filled.AccountCircle, if (io.github.sherazi5110.cloudstream.yt.Yt.signedIn) "Your account" else "Sign in to YouTube") { onAccount() }
         if (signIn) YouTubeSignIn { signIn = false }
     }
     }

@@ -47,7 +47,10 @@ object DevLog {
             val lines = runCatching {
                 val t = java.text.SimpleDateFormat("MM-dd HH:mm:ss.SSS", java.util.Locale.US).format(java.util.Date(since))
                 val p = ProcessBuilder("logcat", "-d", "-v", "time", "-T", t, "--pid=${android.os.Process.myPid()}", "*:W").redirectErrorStream(true).start()
-                p.inputStream.bufferedReader().readLines().also { p.waitFor() }
+                // Only the last lines are sent: keep just those while reading (a long session's log is big).
+                val keep = ArrayDeque<String>()
+                p.inputStream.bufferedReader().useLines { all -> all.forEach { l -> keep.addLast(l.take(600)); if (keep.size > 2000) keep.removeFirst() } }
+                p.waitFor(); keep.toList()
             }.getOrDefault(emptyList()).filter { it.isNotBlank() && !it.startsWith("-----") }
             val firstError = lines.firstOrNull { Regex(""" [EF]/""").containsMatchIn(it) } ?: return@launch
             val tag = Regex(""" [EF]/([^(:]+)""").find(firstError)?.groupValues?.get(1)?.trim().orEmpty()

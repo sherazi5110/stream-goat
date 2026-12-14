@@ -350,10 +350,9 @@ private fun VideoStage(
                 Box(Modifier.fillMaxWidth().height(4.dp).background(Color.White.copy(alpha = 0.15f), RoundedCornerShape(2.dp)))
                 Box(Modifier.fillMaxWidth(if (duration > 0) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f).height(4.dp).background(Palette.accent, RoundedCornerShape(2.dp)))
             }
-            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton(if (playing) "Pause" else "Play", null, compact = true) { onPlay() }
-                Text("${time(position)} / ${time(duration)}", style = MaterialTheme.typography.labelMedium, color = Palette.text.copy(alpha = 0.8f))
-                Spacer(Modifier.weight(1f))
+            // Phones: the buttons get their own line under Play and the time (they ran off the edge).
+            val narrow = !(isWide || isTv)
+            val chips: @Composable () -> Unit = {
                 androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     item {
                         var menu by remember { mutableStateOf(false) }
@@ -376,6 +375,12 @@ private fun VideoStage(
                     item { Chip(if (full) "Exit full screen" else "⛶ Full screen", false, compact = true) { onFull() } }
                 }
             }
+            Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(if (playing) "Pause" else "Play", null, compact = true) { onPlay() }
+                Text("${time(position)} / ${time(duration)}", style = MaterialTheme.typography.labelMedium, color = Palette.text.copy(alpha = 0.8f))
+                if (!narrow) { Spacer(Modifier.weight(1f)); chips() }
+            }
+            if (narrow) Box(Modifier.padding(top = 8.dp)) { chips() }
         }
     }
 }
