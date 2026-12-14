@@ -104,7 +104,7 @@ object StreamProxy {
                 exchange.responseHeaders.add("Content-Type", "application/vnd.apple.mpegurl")
                 exchange.sendResponseHeaders(200, bytes.size.toLong()); exchange.responseBody.write(bytes); return
             }
-            val headers = target.headers.toMutableMap()
+            val headers = cleanHeaders(target.headers).toMutableMap()
             // "bytes=0-" (FFmpeg asks every segment that way) is the whole file: sent as such, so a segment disguised
             // as a picture is still cleaned below.
             val range = exchange.requestHeaders.getFirst("Range")?.takeIf { it.replace(" ", "") != "bytes=0-" }
@@ -232,7 +232,7 @@ object StreamProxy {
 
     private fun decrypt(data: ByteArray, key: Aes, target: Target): ByteArray {
         val k = keys.getOrPut(key.keyUrl) {
-            val request = Request.Builder().url(key.keyUrl).headers(target.headers.toHeaders()).build()
+            val request = Request.Builder().url(key.keyUrl).headers(cleanHeaders(target.headers).toHeaders()).build()
             (if (target.expiredOk) ExpiredCertTrust.client(app.baseClient) else app.baseClient).newCall(request).execute().use { it.body.bytes() }
         }.also { if (keys.size > 64) keys.clear() }
         val cipher = javax.crypto.Cipher.getInstance("AES/CBC/PKCS5Padding")
@@ -275,6 +275,13 @@ object StreamProxy {
         val typed = if ("#EXT-X-PLAYLIST-TYPE" in text) text else text.replaceFirst("#EXTM3U", "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD")
         return typed.trimEnd() + "\n#EXT-X-ENDLIST\n"
     }
+
+    /** Headers as the network allows them: invisible characters some extensions hide in a Referer are dropped. */
+    fun cleanHeaders(h: Map<String, String>): Map<String, String> = h.mapNotNull { (k, v) ->
+        val name = k.filter { it in '!'..'~' && it != ':' }
+        val value = v.filter { it == '\t' || it in ' '..'~' }.trim()
+        if (name.isEmpty() || value.isEmpty()) null else name to value
+    }.toMap()
 }
 
 private fun startsWithPlaylist(input: java.io.BufferedInputStream): Boolean {

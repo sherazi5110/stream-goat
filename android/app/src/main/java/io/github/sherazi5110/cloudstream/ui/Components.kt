@@ -1,5 +1,8 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.focusGroup
@@ -410,6 +413,8 @@ fun PosterCard(
         Box(
             Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).onFocusChanged { selected = it.hasFocus }
                 .card(RoundedCornerShape(14.dp), focusScale = 1.08f, onFocus = onFocus, onLongClick = onLongClick ?: { menu = true }, selectFirst = true, onClick = onClick)
+                // Screen readers (TalkBack) read the title: it's under the poster, outside what's selected (#120).
+                .semantics { contentDescription = item.name; role = androidx.compose.ui.semantics.Role.Button }
         ) {
             androidx.compose.material3.DropdownMenu(menu, { menu = false }, Modifier.freshOkOnly()) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("About this title") }, onClick = { menu = false; about = true })
@@ -457,6 +462,7 @@ fun WideCard(
     Box(
         modifier.width(width).aspectRatio(16f / 9f)
             .card(onFocus = onFocus, onLongClick = onLongClick, selectFirst = true, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = "$title, $subtitle"; role = androidx.compose.ui.semantics.Role.Button }
     ) {
         NetImage(imageUrl, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.9f))))

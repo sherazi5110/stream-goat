@@ -98,7 +98,7 @@ object LivePlayback {
                     val addon = StremioAddons.all().first { "stremio:" + it.manifest.id == c.source }
                     val api = StremioApi(addon)
                     api to (Engine.load(api, c.url) ?: error("The add-on returned nothing for ${c.name}"))
-                } else LiveApi to LiveApi.load(LiveApi.data(c))!!
+                } else LiveApi to LiveApi.load(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { LiveApi.data(c) })!!
                 val playable = Engine.playables(r).firstOrNull() ?: error("Nothing to play")
                 val screen = Screen.Player(api, r, playable, chooseSource = chooseSource, channels = list, channel = c)
                 if (replace) Nav.replace(screen) else Nav.open(screen)
@@ -138,7 +138,9 @@ private fun rememberLogo(c: LiveTv.Channel): String? =
 private fun LogoImage(url: String, name: String, modifier: Modifier, shape: androidx.compose.ui.graphics.Shape, pad: androidx.compose.ui.unit.Dp) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var dark by remember(url) { mutableStateOf(LogoTone.known[url]) }
-    val request = remember(url) { coil3.request.ImageRequest.Builder(ctx).data(url).allowHardware(false).build() }
+    // Decoded at most 192 px: some lists point at logos thousands of pixels wide, and scrolling a long channel list
+    // ran the app out of memory (#122).
+    val request = remember(url) { coil3.request.ImageRequest.Builder(ctx).data(url).allowHardware(false).size(192, 192).build() }
     val bg = when (dark) { true -> Color(0xFFEDEDF2); false -> Color(0xFF1B1B22); null -> Color.Transparent }
     AsyncImage(request, name, contentScale = ContentScale.Fit,
         onSuccess = { st -> if (dark == null) dark = LogoTone.isDark(url, st.result.image) },
@@ -152,8 +154,10 @@ internal object LogoTone {
     fun isDark(url: String, image: coil3.Image): Boolean = known.getOrPut(url) {
         runCatching {
             val bmp = (image as? coil3.BitmapImage)?.bitmap ?: return@runCatching false
-            val small = android.graphics.Bitmap.createScaledBitmap(bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false), 24, 24, true)
+            // Scaled straight down (a full-size copy first doubled the memory of every logo).
+            val small = android.graphics.Bitmap.createScaledBitmap(bmp, 24, 24, true)
             val px = IntArray(24 * 24).also { small.getPixels(it, 0, 24, 0, 0, 24, 24) }
+            if (small !== bmp) small.recycle()
             darkPixels(px)
         }.getOrDefault(false)
     }

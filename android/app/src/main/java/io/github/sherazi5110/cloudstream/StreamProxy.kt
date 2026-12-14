@@ -42,7 +42,8 @@ object StreamProxy {
         pool.execute {
             while (!s.isClosed) {
                 val socket = runCatching { s.accept() }.getOrNull() ?: continue
-                pool.execute { socket.use { handle(it) } }
+                // A bad request (an extension's odd header…) fails that one request, never the app (#119).
+                pool.execute { socket.use { runCatching { handle(it) }.onFailure { e -> android.util.Log.w("StreamProxy", "request failed", e) } } }
             }
         }
     }
@@ -138,7 +139,7 @@ object StreamProxy {
             if (Downloads.byId(dl)?.hls == true) return runCatching { serveStreamDownload(out, path, dl) }.getOrElse { }
             return runCatching { serveDownload(out, method, range, dl) }.getOrElse { }
         }
-        val headers = target.headers.toMutableMap()
+        val headers = cleanHeaders(target.headers).toMutableMap()
         range?.let { headers["Range"] = it }
         val request = Request.Builder().url(target.url).headers(headers.toHeaders())
             .apply { if (method == "HEAD") head() }
@@ -348,6 +349,17 @@ object StreamProxy {
         val typed = if ("#EXT-X-PLAYLIST-TYPE" in text) text else text.replaceFirst("#EXTM3U", "#EXTM3U\n#EXT-X-PLAYLIST-TYPE:VOD")
         return typed.trimEnd() + "\n#EXT-X-ENDLIST\n"
     }
+
+    /**
+     * Headers as the network allows them: extensions sometimes hide invisible characters in a Referer (Yacine TV's
+     * "http://yacinneeee.live" followed by zero-width marks), which made the request throw and closed the app (#119).
+     * Anything outside visible ASCII is dropped; headers left empty are left out.
+     */
+    fun cleanHeaders(h: Map<String, String>): Map<String, String> = h.mapNotNull { (k, v) ->
+        val name = k.filter { it in '!'..'~' && it != ':' }
+        val value = v.filter { it == '\t' || it in ' '..'~' }.trim()
+        if (name.isEmpty() || value.isEmpty()) null else name to value
+    }.toMap()
 }
 
 /** data: addresses (RFC 2397): some extensions (NetMirror) hand the player its playlist inline, base64 or plain. */

@@ -818,7 +818,8 @@ class PlayerController(
         if (!file.isFile || file.length() == 0L) {
             val headers = sub.headers ?: listOfNotNull(current?.referer?.takeIf { it.isNotBlank() }?.let { "Referer" to it }).toMap()
             val r = com.lagradost.cloudstream3.app.get(sub.url, headers = headers, timeout = 20)
-            if (!r.isSuccessful) throw java.io.IOException("HTTP ${r.code}")
+            // Said as what failed (#123 read "HTTP 404" as the translation failing): the subtitle file is gone.
+            if (!r.isSuccessful) throw java.io.IOException("the subtitles (${sub.lang}) couldn't be downloaded (HTTP ${r.code}); pick other subtitles or search online first")
             file.writeBytes(r.body.bytes())
         }
         file

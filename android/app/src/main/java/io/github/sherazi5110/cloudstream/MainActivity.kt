@@ -81,6 +81,13 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
             event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
         if (arrow && event.action == android.view.KeyEvent.ACTION_DOWN &&
             runCatching { io.github.sherazi5110.cloudstream.ui.FocusKeeper.arrowWithoutSelection() }.getOrDefault(false)) return true
+        // A text box with the selection (keyboard closed): ▲/▼ leave it (#118).
+        val vertical = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
+        if (vertical && App.isTv && io.github.sherazi5110.cloudstream.ui.TvKeyboard.fieldFocused) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+                io.github.sherazi5110.cloudstream.ui.TvKeyboard.moveOut(event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN)) return true
+            if (event.action == android.view.KeyEvent.ACTION_UP) return true
+        }
         return super.dispatchKeyEvent(event)
     }
 

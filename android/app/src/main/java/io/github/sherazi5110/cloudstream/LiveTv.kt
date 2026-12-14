@@ -398,7 +398,9 @@ object LiveTv {
 
     /** Quality marks only: a country in brackets, "ATV (Pakistan)", is part of the name. */
     private val qualityTags = Regex("\\((?:\\d{3,4}p|hd|sd|fhd|uhd|4k)\\)|\\[[^\\]]*]|\\b(?:hd|sd|fhd|uhd|4k|\\d{3,4}p)\\b")
-    private fun sameName(n: String) = n.lowercase().replace(qualityTags, " ").replace(Regex("[^\\p{L}\\p{N}]+"), "")
+    // Compiled once: compiling it for each of thousands of channels froze the app when a channel was opened (#113).
+    private val notLetters = Regex("[^\\p{L}\\p{N}]+")
+    private fun sameName(n: String) = n.lowercase().replace(qualityTags, " ").replace(notLetters, "")
 
     /**
      * One row per channel: lists (and services' regions) carry the same channel many times. The first is kept; the

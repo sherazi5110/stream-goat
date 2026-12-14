@@ -19,23 +19,43 @@ object TvKeyboard {
     /** OK was pressed while a text box was waiting for it. */
     private var allowed by mutableStateOf(false)
 
+    /**
+     * A text box has the selection (its keyboard request is open). The remote's ▲/▼ then move to the next item
+     * instead of staying in the box: on some boxes (Xiaomi Mi Box 2) the text box kept them and the remote was stuck
+     * (#118). [MainActivity] asks [moveOut].
+     */
+    @Volatile var fieldFocused = false
+        private set
+    private var focusManager: androidx.compose.ui.focus.FocusManager? = null
+
     fun okPressed() { allowed = true }
+
+    /** ▲ or ▼ in a text box: the selection moves out of it. True when it did. */
+    fun moveOut(down: Boolean): Boolean {
+        if (!fieldFocused) return false
+        return runCatching { focusManager?.moveFocus(if (down) androidx.compose.ui.focus.FocusDirection.Down else androidx.compose.ui.focus.FocusDirection.Up) }
+            .getOrNull() == true
+    }
 
     @OptIn(ExperimentalComposeUiApi::class)
     private val interceptor = PlatformTextInputInterceptor { request, next ->
-        allowed = false
+        allowed = !io.github.sherazi5110.cloudstream.Settings.keyboardOnOk
+        fieldFocused = true
         try {
             snapshotFlow { allowed }.first { it }
             next.startInputMethod(request)
         } finally {
             allowed = false
+            fieldFocused = false
         }
     }
 
     @OptIn(ExperimentalComposeUiApi::class)
     @Composable
     fun Provide(content: @Composable () -> Unit) {
-        if (!isTv || !io.github.sherazi5110.cloudstream.Settings.keyboardOnOk) return content()
+        if (!isTv) return content()
+        val fm = androidx.compose.ui.platform.LocalFocusManager.current
+        androidx.compose.runtime.SideEffect { focusManager = fm }
         InterceptPlatformTextInput(interceptor) { content() }
     }
 }

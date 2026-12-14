@@ -496,6 +496,9 @@ private fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit,
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val left = down.position.x < size.width / 2
+                // Started at the screen's edge: the system's back or notification swipe, not brightness or volume (#114).
+                val edge = 32.dp.toPx()
+                val fromEdge = down.position.x < edge || down.position.x > size.width - edge || down.position.y < edge
                 var mode = 0 // 0 undecided, 1 swipe, 2 pinch
                 var total = 0f
                 var level = if (left) activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0 } ?: 0.5f
@@ -510,7 +513,7 @@ private fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit,
                         val ch = event.changes.first()
                         val dy = ch.position.y - ch.previousPosition.y
                         total += dy
-                        if (mode == 0 && abs(total) > viewConfiguration.touchSlop * 2) mode = 1
+                        if (mode == 0 && !fromEdge && abs(total) > viewConfiguration.touchSlop * 2) mode = 1
                         if (mode == 1) {
                             level = (level - dy / (size.height * 0.8f)).coerceIn(0f, 1f)
                             if (left) activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = level.coerceAtLeast(0.01f) } }

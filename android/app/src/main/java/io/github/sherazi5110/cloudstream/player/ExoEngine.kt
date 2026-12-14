@@ -132,7 +132,8 @@ class ExoEngine(context: Context) : PlaybackEngine {
     }
     private fun tick() { main.removeCallbacks(ticker); main.post(ticker) }
 
-    private fun dataSourceFactory(headers: Map<String, String>): DefaultDataSource.Factory {
+    private fun dataSourceFactory(raw: Map<String, String>): DefaultDataSource.Factory {
+        val headers = io.github.sherazi5110.cloudstream.StreamProxy.cleanHeaders(raw)
         val ua = headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: USER_AGENT
         val http = OkHttpDataSource.Factory(app.baseClient)
             .setUserAgent(ua)
