@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
@@ -446,15 +447,21 @@ private fun AddWebsiteDialog(onClose: () -> Unit, onAdded: () -> Unit) {
         }
         return
     }
-    SimpleDialog("Add a website", onClose, confirm = "Add", onConfirm = {
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    SimpleDialog("Add or open a link", onClose, confirm = "Save", onConfirm = {
         val site = io.github.sherazi5110.cloudstream.WebSites.add(name, url)
         if (site == null) App.toast("That isn't a web address") else { App.toast("Added ${site.name}"); onAdded() }
+    }, extra = {
+        // Open it now without saving: a video's own link plays at once, a page opens.
+        PillButton("Open now", Icons.Filled.PlayArrow, primary = false, compact = true) {
+            if (openPastedLink(scope, url, name)) onClose() else App.toast("That isn't a web address")
+        }
     }) {
-        androidx.compose.material3.OutlinedTextField(url, { url = it }, singleLine = true, label = { Text("Address (example.com)") },
+        androidx.compose.material3.OutlinedTextField(url, { url = it }, singleLine = true, label = { Text("Paste a site, a page or a video link") },
             modifier = Modifier.fillMaxWidth().remoteStop())
         androidx.compose.material3.OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name (optional)") },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp).remoteStop())
-        Text("It opens from Extensions → Your websites. Not checked by Stream Goat.", style = MaterialTheme.typography.bodySmall,
+        Text("Save keeps it in Your websites. A video's own link (.m3u8, .mp4…) plays at once with Open now. Not checked by Stream Goat.", style = MaterialTheme.typography.bodySmall,
             color = Palette.muted, modifier = Modifier.padding(top = 8.dp))
     }
 }

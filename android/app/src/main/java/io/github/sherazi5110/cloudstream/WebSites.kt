@@ -81,8 +81,103 @@ object WebSites {
         }
     }
 
-    /** A video found on a page, as the player is given it (with the page as its referer). */
-    data class Found(val url: String, val type: ExtractorLinkType, val page: String, val title: String)
+    /** A subtitle file a page loaded or its player lists. */
+    data class Sub(val url: String, val lang: String, val label: String)
+
+    /**
+     * A video found while a site is open, as the player is given it: the headers its server expects (the frame that
+     * asked for it as Referer, the browser's identity and cookies), and what reading it showed ([label]).
+     */
+    data class Found(
+        val url: String, val type: ExtractorLinkType, val page: String, val title: String,
+        val referer: String = page, val headers: Map<String, String> = emptyMap(), val label: String? = null,
+        /** How good a pick it is (higher first); 0 hides it (an ad, a preview, a part of a stream already listed). */
+        val score: Int = Sniffer.baseScore(url, type), val subs: List<Sub> = emptyList(), val checked: Boolean = false,
+    )
+
+    /** The words the page's own player gives a source, used as its name (1080p, Hindi, Server 2…). */
+    internal fun cleanLabel(s: String?): String? = s?.trim()?.takeIf { it.isNotBlank() && it.length <= 40 }
+}
+
+/**
+ * Reading what a site's player loads, whatever the player: which addresses are videos, subtitles or ads, which of
+ * several is the real one, and what a stream holds (qualities, audio languages, subtitles, live or not).
+ */
+object Sniffer {
+    private val adHosts = listOf("doubleclick.", "googlesyndication.", "googleadservices.", "imasdk.googleapis.", "adservice.",
+        "adsystem.", "adnxs.", "popads.", "propellerads", "exoclick.", "juicyads.", "trafficjunky.", "adsterra", "hilltopads",
+        "onclickads", "clickadu", "a-ads.", "vidoomy", "spotxchange", "springserve", "aniview")
+    private val adPaths = listOf("/vast", "vpaid", "/ads/", "/ad/", "preroll", "/adserver", "/banner")
+
+    fun isAd(url: String): Boolean {
+        val u = url.lowercase()
+        val host = runCatching { java.net.URI(url).host?.lowercase() }.getOrNull().orEmpty()
+        return adHosts.any { it in host } || adPaths.any { it in u.substringBefore('?') }
+    }
+
+    /** A subtitle address (or type), with its language from the file name when there's one (…/en.vtt, …_eng.srt). */
+    fun subtitleOf(url: String, mime: String? = null): WebSites.Sub? {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        val m = mime?.lowercase().orEmpty()
+        if (!(path.endsWith(".vtt") || path.endsWith(".srt") || path.endsWith(".ass") || path.endsWith(".ssa") || "text/vtt" in m || "subrip" in m)) return null
+        // Thumbnail sprites come as .vtt too.
+        if ("thumb" in path || "sprite" in path || "storyboard" in path || "preview" in path) return null
+        val name = path.substringAfterLast('/').substringBeforeLast('.')
+        val lang = Regex("(?:^|[._-])([a-z]{2,3})$").find(name)?.groupValues?.get(1).orEmpty()
+        return WebSites.Sub(url, lang, "")
+    }
+
+    /** Before reading it: whole streams first, then files; ads and previews hidden. */
+    fun baseScore(url: String, type: ExtractorLinkType): Int {
+        if (isAd(url)) return 0
+        val path = url.substringBefore('?').lowercase()
+        if ("preview" in path || "trailer" in path || "teaser" in path) return 10
+        return when (type) {
+            ExtractorLinkType.M3U8 -> if ("master" in path || "playlist" in path || "index" in path) 85 else 80
+            ExtractorLinkType.DASH -> 82
+            else -> 50
+        }
+    }
+
+    /** What a master playlist holds: its parts (to hide from the list), qualities, audio languages and subtitles. */
+    data class Hls(val master: Boolean, val parts: Set<String>, val heights: List<Int>, val audios: List<String>,
+                   val subs: List<WebSites.Sub>, val live: Boolean)
+
+    fun readHls(text: String, base: String): Hls {
+        val lines = text.lines().map { it.trim() }
+        fun abs(u: String) = runCatching { java.net.URI(base).resolve(u).toString() }.getOrDefault(u)
+        val master = lines.any { it.startsWith("#EXT-X-STREAM-INF") }
+        val parts = mutableSetOf<String>()
+        lines.forEachIndexed { i, l -> if (l.startsWith("#EXT-X-STREAM-INF")) lines.drop(i + 1).firstOrNull { it.isNotBlank() && !it.startsWith("#") }?.let { parts += abs(it) } }
+        val media = lines.filter { it.startsWith("#EXT-X-MEDIA") }
+        fun attr(l: String, k: String) = Regex("$k=\"([^\"]*)\"").find(l)?.groupValues?.get(1)
+        media.mapNotNull { attr(it, "URI") }.forEach { parts += abs(it) }
+        val audios = media.filter { "TYPE=AUDIO" in it }.mapNotNull { attr(it, "NAME") ?: attr(it, "LANGUAGE") }.distinct()
+        val subs = media.filter { "TYPE=SUBTITLES" in it }.mapNotNull { l -> attr(l, "URI")?.let { WebSites.Sub(abs(it), attr(l, "LANGUAGE").orEmpty(), attr(l, "NAME").orEmpty()) } }
+        val heights = Regex("RESOLUTION=\\d+x(\\d+)").findAll(text).mapNotNull { it.groupValues[1].toIntOrNull() }.distinct().sortedDescending().toList()
+        return Hls(master, parts, heights, audios, subs, live = !master && "#EXTINF" in text && "#EXT-X-ENDLIST" !in text)
+    }
+
+    /** A source's name from what reading it showed: "HLS · 1080p · 3 audio · subtitles", "MP4 · 1.4 GB", "Live". */
+    fun describe(type: ExtractorLinkType, hls: Hls?, bytes: Long, label: String?): String = listOfNotNull(
+        label,
+        when (type) { ExtractorLinkType.M3U8 -> "HLS"; ExtractorLinkType.DASH -> "DASH"; else -> "File" },
+        hls?.heights?.firstOrNull()?.let { "${it}p" },
+        hls?.audios?.size?.takeIf { it > 1 }?.let { "$it audio" },
+        hls?.subs?.takeIf { it.isNotEmpty() }?.let { "subtitles" },
+        if (hls?.live == true) "Live" else null,
+        bytes.takeIf { it > 0 }?.let { if (it >= 1L shl 30) "%.1f GB".format(it / (1L shl 30).toDouble()) else "${it / (1L shl 20)} MB" },
+    ).joinToString(" · ")
+
+    /** After reading: a whole stream or a long file goes up; a short file (an ad, a preview) or a stream's part is hidden. */
+    fun scoreAfter(f: WebSites.Found, hls: Hls?, bytes: Long, partOfAnother: Boolean): Int = when {
+        f.score == 0 || partOfAnother -> 0
+        hls?.master == true -> 100
+        hls != null && hls.live -> 88
+        f.type == ExtractorLinkType.VIDEO && bytes in 1 until 3L * 1024 * 1024 -> 5
+        f.type == ExtractorLinkType.VIDEO && bytes > 50L * 1024 * 1024 -> 75
+        else -> f.score
+    }
 }
 
 /** Plays a video found on one of "Your websites" in the app's own player (a movie with one source). */
@@ -92,7 +187,9 @@ object WebSitesApi : MainAPI() {
     override val hasMainPage = false
     override val supportedTypes = setOf(TvType.Others)
 
-    fun data(f: WebSites.Found) = JSONObject().put("url", f.url).put("type", f.type.name).put("page", f.page).put("title", f.title).toString()
+    fun data(f: WebSites.Found): String = JSONObject().put("url", f.url).put("type", f.type.name).put("page", f.page).put("title", f.title)
+        .put("label", f.label ?: "").put("headers", JSONObject(f.headers))
+        .put("subs", JSONArray(f.subs.map { JSONObject().put("url", it.url).put("lang", it.lang).put("label", it.label) })).toString()
 
     override suspend fun load(url: String): LoadResponse {
         val o = JSONObject(url)
@@ -105,10 +202,19 @@ object WebSitesApi : MainAPI() {
         val o = JSONObject(data)
         val page = o.optString("page")
         val type = runCatching { ExtractorLinkType.valueOf(o.optString("type")) }.getOrDefault(ExtractorLinkType.VIDEO)
-        callback(newExtractorLink(WebSites.host(page) ?: name, WebSites.host(page) ?: name, o.getString("url"), type) {
-            referer = page
-            headers = mapOf("Referer" to page, "Origin" to (runCatching { android.net.Uri.parse(page).let { "${it.scheme}://${it.host}" } }.getOrNull() ?: page))
+        val h = o.optJSONObject("headers")?.let { j -> j.keys().asSequence().associateWith { j.getString(it) } }.orEmpty()
+        val site = WebSites.host(page) ?: name
+        callback(newExtractorLink(site, o.optString("label").ifBlank { site }, o.getString("url"), type) {
+            referer = h["Referer"] ?: page
+            headers = h
         })
+        // The subtitle files the page's player listed or loaded (the stream's own come with it in the player).
+        val subs = o.optJSONArray("subs")
+        if (subs != null) for (i in 0 until subs.length()) {
+            val sj = subs.getJSONObject(i)
+            val name = sj.optString("label").ifBlank { sj.optString("lang").ifBlank { "Subtitles ${i + 1}" } }
+            subtitleCallback(com.lagradost.cloudstream3.newSubtitleFile(name, sj.getString("url")) { headers = h.filterKeys { it != "Range" } })
+        }
         return true
     }
 }
