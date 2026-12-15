@@ -41,6 +41,8 @@ class SiteApi(private val site: WebSites.Site) : MainAPI() {
 
     /** A page, read as the site's visitors' browsers get it: plain first, the invisible browser when that's empty or refused. */
     private suspend fun page(url: String, needsCards: Boolean): Document {
+        // A route after # (a site built as one page): the server sends the same empty shell for all of them.
+        if (url.substringAfter('#', "").contains('/')) return SiteWeb.html(url)?.let { Jsoup.parse(it, url) } ?: error("${site.name} didn't open that page")
         val plain = runCatching {
             val r = app.get(url, headers = mapOf("User-Agent" to (SiteWeb.userAgent ?: UA)), timeout = 20)
             if (r.code in 200..299) Jsoup.parse(r.text, url) else null.also { android.util.Log.w("site", "${site.name}: HTTP ${r.code}; trying the browser") }
@@ -76,7 +78,7 @@ class SiteApi(private val site: WebSites.Site) : MainAPI() {
     }
 
     override suspend fun load(url: String): LoadResponse {
-        val d = SiteParser.details(page(url, needsCards = false), url)
+        val d = SiteParser.details(page(url, needsCards = false), url, home?.title())
         val more = d.more.map(::card)
         return if (d.episodes.isNotEmpty()) {
             newTvSeriesLoadResponse(d.title, url, TvType.TvSeries, d.episodes.map { e ->

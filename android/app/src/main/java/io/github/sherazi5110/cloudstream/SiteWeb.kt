@@ -80,21 +80,25 @@ object SiteWeb {
                 web?.apply { stopLoading(); destroy() }; web = null
                 if (cont.isActive) cont.resume(result)
             }
-            var reads = 0
+            // Read again and again until the page has its pictures and stops changing (sites built by their scripts
+            // fill in a moment later), at most [timeoutMs]; the last reading counts.
+            var reads = 0; var last = ""; var started = false
             fun read(view: WebView) {
-                // Read after a moment (late scripts), again a little later if the page still looks empty (a check page).
                 main.postDelayed({
                     if (done) return@postDelayed
                     view.evaluateJavascript("document.documentElement.outerHTML") { r ->
-                        val h = runCatching { JSONArray("[$r]").getString(0) }.getOrNull()
+                        val h = runCatching { JSONArray("[$r]").getString(0) }.getOrNull().orEmpty()
                         reads++
-                        if (h != null && (h.length > 4000 || reads >= 3)) finish(h) else read(view)
+                        val pictures = Regex("<img|background-image").findAll(h).count()
+                        val settled = h.length > 2000 && h.length == last.length && (pictures >= 6 || reads >= 4)
+                        last = h
+                        if (settled || reads >= 14) finish(h.ifBlank { null }) else read(view)
                     }
-                }, if (reads == 0) 2500 else 3000)
+                }, 1500)
             }
-            web = make(blockOtherSites = url, auto = false, onFinished = { v, _ -> if (reads == 0) read(v) })
+            web = make(blockOtherSites = url, auto = false, onFinished = { v, _ -> if (!started) { started = true; read(v) } })
             web?.loadUrl(url)
-            main.postDelayed({ finish(null) }, timeoutMs)
+            main.postDelayed({ finish(last.ifBlank { null }) }, timeoutMs)
             cont.invokeOnCancellation { main.post { finish(null) } }
         }
     }

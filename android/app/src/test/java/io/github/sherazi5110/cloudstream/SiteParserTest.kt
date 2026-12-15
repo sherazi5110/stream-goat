@@ -101,4 +101,29 @@ class SiteParserTest {
         assertEquals("Dune: Part Two", d.title)
         assertTrue(d.episodes.isEmpty())
     }
+
+    // A site built as one page (as sweetfox.st is): cards are boxes with a title link to a route after #.
+    private val app = "https://app.example.st"
+    private fun spaCard(id: Int, type: String, title: String) = """
+        <div class="MediaCard__card" data-open="$id" data-media-type="$type"><div class="MediaCard__artBox">
+          <div class="MediaCard__imageWrap"><img src="https://image.tmdb.org/t/p/w342/p$id.jpg" alt="" loading="lazy"></div></div>
+          <a class="MediaCard__title" href="#title/$type/$id">$title</a><div class="MediaCard__meta"><span>8.1</span></div></div>"""
+
+    @Test fun aSiteBuiltAsOnePageGivesRowsAndTitlePages() {
+        val home = """<html><head><title>App · Watch movies and TV shows</title></head><body><nav><a href="#home">Home</a></nav>
+            <section class="MediaRow__section" data-row="Trending"><div class="MediaRow__header"><h2>Trending</h2></div><div class="MediaRow__rail">
+            ${spaCard(693134, "movie", "Dune: Part Two")}${spaCard(136315, "tv", "The Bear")}${spaCard(1022789, "movie", "Inside Out 2")}</div></section>
+            </body></html>"""
+        val rows = SiteParser.sections(Jsoup.parse(home, "$app/"), app)
+        assertEquals(listOf("Trending"), rows.map { it.name })
+        assertEquals(listOf("Dune: Part Two", "The Bear", "Inside Out 2"), rows[0].cards.map { it.title })
+        assertEquals("$app/#title/movie/693134", rows[0].cards[0].url)
+        assertEquals("https://image.tmdb.org/t/p/w342/p693134.jpg", rows[0].cards[0].poster)
+
+        // Its title page keeps the site's name in <title> and og:title: the heading names the title.
+        val page = """<html><head><title>App · Watch movies and TV shows</title><meta property="og:title" content="App · Watch movies and TV shows"></head>
+            <body><h1>Dune: Part Two</h1><p>Paul Atreides unites with the Fremen.</p></body></html>"""
+        val d = SiteParser.details(Jsoup.parse(page, "$app/#title/movie/693134"), "$app/#title/movie/693134", "App · Watch movies and TV shows")
+        assertEquals("Dune: Part Two", d.title)
+    }
 }

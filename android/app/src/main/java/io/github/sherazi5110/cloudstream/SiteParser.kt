@@ -38,11 +38,22 @@ object SiteParser {
     private fun backgroundOf(e: Element): String? = Regex("url\\(['\"]?([^'\")]+)").find(e.attr("style"))?.groupValues?.get(1)
         ?.let { runCatching { java.net.URI(e.baseUri()).resolve(it).toString() }.getOrNull() }?.takeIf { !badImage.containsMatchIn(it) }
 
+    /**
+     * A link's address. Sites built as one page (their titles at …/#title/movie/123) keep the part after # when it's a
+     * route; a plain anchor (#top, #comments) is dropped as before.
+     */
+    internal fun hrefOf(a: Element): String {
+        val raw = a.attr("href").trim()
+        val abs = a.absUrl("href")
+        val frag = abs.substringAfter('#', "")
+        return if (frag.contains('/') || raw.startsWith("#!")) abs else abs.substringBefore('#')
+    }
+
     private fun clean(t: String?) = t?.replace(Regex("\\s+"), " ")?.trim()?.takeIf { it.length in 2..140 && !navWords.matches(it) }
 
     /** A link to a title on the same site: an <a> with a poster in or around it, and a name. */
     internal fun cardOf(a: Element, site: String): Card? {
-        val url = a.absUrl("href").substringBefore('#')
+        val url = hrefOf(a)
         if (url.isBlank() || !WebSites.sameSite(url, site) || url.trimEnd('/') == site.trimEnd('/')) return null
         val box = a.parents().firstOrNull { p -> p.select("img").size == 1 && p.select("a[href]").size <= 4 } ?: a
         val img = a.selectFirst("img") ?: box.selectFirst("img")
@@ -71,8 +82,11 @@ object SiteParser {
 
     /** A block's name: a heading inside it before the first card, or just before it on the page. */
     private fun headingOf(block: Element): String? {
-        val inside = block.selectFirst("h1,h2,h3,h4,.section-title,[class*=heading],[class*=title]:not(a [class*=title])")
-            ?.takeIf { h -> h.parents().none { it.tagName() == "a" } }?.text()?.let(::clean)
+        // A real heading first; then something named like one, never a link or a card's own title.
+        fun ok(h: Element) = h.tagName() != "a" && h.selectFirst("a[href]") == null && h.parents().none { it.tagName() == "a" }
+        val inside = (block.select("h1,h2,h3,h4").firstOrNull(::ok)
+            ?: block.select(".section-title,[class*=heading],[class*=title]").firstOrNull { ok(it) && it.parents().none { p -> p.select("img").size == 1 && p != block } })
+            ?.text()?.let(::clean)
         if (inside != null) return inside.take(60)
         var e: Element? = block
         repeat(4) {
@@ -115,9 +129,13 @@ object SiteParser {
     }
 
     /** A title's page: its name, poster, plot and year, and its episodes when it's a show. */
-    fun details(doc: Document, page: String): Details {
+    fun details(doc: Document, page: String, siteTitle: String? = null): Details {
         fun meta(p: String) = doc.selectFirst("meta[property=$p], meta[name=$p]")?.attr("content")?.trim()?.takeIf { it.isNotBlank() }
-        val rawTitle = meta("og:title") ?: doc.selectFirst("h1")?.text() ?: doc.title()
+        // A site built as one page keeps its own name in og:title and <title> on every page: the heading is the title's.
+        val generic = siteTitle?.trim()?.takeIf { it.isNotBlank() }
+        val og = meta("og:title")?.takeIf { it != generic }
+        val h1 = doc.selectFirst("h1")?.text()?.trim()?.takeIf { it.isNotBlank() }
+        val rawTitle = og ?: h1 ?: doc.title().takeIf { it != generic } ?: h1 ?: doc.title()
         // "Name (2024) - Site" → "Name (2024)"
         val title = rawTitle.split(Regex("\\s+[|–—-]\\s+")).firstOrNull()?.trim()?.ifBlank { null } ?: rawTitle.trim()
         val poster = meta("og:image") ?: doc.selectFirst("[class*=poster] img, .thumb img, article img")?.let(::imageOf)
@@ -125,7 +143,7 @@ object SiteParser {
         val year = Regex("\\b(19[5-9]\\d|20[0-4]\\d)\\b").find(title + " " + (doc.selectFirst("[class*=year], [class*=date], time")?.text() ?: ""))?.value?.toIntOrNull()
         val seen = HashSet<String>()
         val episodes = doc.select("a[href]").mapNotNull { a ->
-            val url = a.absUrl("href").substringBefore('#')
+            val url = hrefOf(a)
             if (url.isBlank() || url == page || !WebSites.sameSite(url, page) || !seen.add(url)) return@mapNotNull null
             val text = a.text().trim()
             val m = epText.find(text) ?: epText.find(a.attr("title"))
