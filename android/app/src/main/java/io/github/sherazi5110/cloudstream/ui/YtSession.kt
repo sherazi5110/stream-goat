@@ -75,6 +75,7 @@ object YtSession {
     private var lastSeekAt = 0L
 
     private var created: ExoPlayer? = null
+    private var data: DefaultDataSource.Factory? = null
     val player: ExoPlayer get() = created ?: build().also { created = it }
 
     private fun build(): ExoPlayer {
@@ -82,7 +83,8 @@ object YtSession {
         val http = DefaultHttpDataSource.Factory().setUserAgent(YouTubeApi.MEDIA_USER_AGENT).setAllowCrossProtocolRedirects(true)
         // 30 s already played stays in memory, so stepping back (by hand or after a live stall) plays at once.
         val load = androidx.media3.exoplayer.DefaultLoadControl.Builder().setBackBuffer(30_000, true).build()
-        return ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
+        data = DefaultDataSource.Factory(ctx, http)
+        return ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(data!!))
             .setLoadControl(load).build().apply {
             playWhenReady = true
             addListener(object : Player.Listener {
@@ -299,7 +301,16 @@ object YtSession {
             .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()
         liveLink = item?.live == true || link.name.startsWith("YouTube live") || "NewPipe HLS" in link.name
         playedOnce = false; stalls.clear(); bufferingSince = 0L; lastSeekAt = System.currentTimeMillis()
-        player.setMediaItem(MediaItem.Builder().setUri(link.url).apply { mime?.let(::setMimeType) }.setSubtitleConfigurations(subConfigs)
+        val liveDash = liveLink && link.type == ExtractorLinkType.DASH && link.url.startsWith("http")
+        if (liveDash) {
+            // YouTube live DASH: read with MeeTube's live parser (the stock one works out a broken live window, so the
+            // player kept losing the live edge and stopping to load), and played where the manifest says, as MeeTube does.
+            val factory = player.let { data } ?: return
+            player.setMediaSource(androidx.media3.exoplayer.dash.DashMediaSource.Factory(
+                androidx.media3.exoplayer.dash.DefaultDashChunkSource.Factory(factory), factory)
+                .setManifestParser(io.github.sherazi5110.cloudstream.yt.LiveDashParser())
+                .createMediaSource(MediaItem.Builder().setUri(link.url).setMimeType(MimeTypes.APPLICATION_MPD).build()))
+        } else player.setMediaItem(MediaItem.Builder().setUri(link.url).apply { mime?.let(::setMimeType) }.setSubtitleConfigurations(subConfigs)
             .setLiveConfiguration(live).build(), if (liveLink) C.TIME_UNSET else at)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subs.isEmpty())
             .setPreferredTextLanguage(null)
