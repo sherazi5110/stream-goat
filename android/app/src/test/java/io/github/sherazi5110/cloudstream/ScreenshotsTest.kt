@@ -678,3 +678,38 @@ class PodcastsTabTest {
         } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
     }
 }
+
+/** The phone podcast player open on half the screen (a phone-sized window): tabs, room for subtitles, every control. */
+class PodcastsPhoneTest {
+    // A small phone-sized window (a tablet's floating window, about 280 × 560 dp): everything must still fit.
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenWidth = 560, screenHeight = 1120,
+        density = com.android.resources.Density.XHIGH), maxPercentDifference = 0.1)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun setState(owner: Any, name: String, value: Any?) {
+        val f = owner.javaClass.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+        (f.get(owner) as androidx.compose.runtime.MutableState<Any?>).value = value
+    }
+
+    @Test fun phonePlayer() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setErrorHandler { }
+        io.github.sherazi5110.cloudstream.ui.tvForTests = false
+        val show = Podcasts.Show(1, "Casefile True Crime", "Casefile Presents", null, null, "True Crime")
+        setState(PodcastPlayer, "show", show)
+        setState(PodcastPlayer, "episode", Podcasts.Episode("g", "Case 360: Lieth Von Stein", "Notes", 0, 4843, "https://example.invalid/a.mp3", null, null))
+        val ui = Class.forName("io.github.sherazi5110.cloudstream.ui.PodcastUi").getDeclaredField("INSTANCE").apply { isAccessible = true }.get(null)!!
+        setState(ui, "sheet", true)
+        try {
+            paparazzi.snapshot("podcasts-phone-player") {
+                CloudStreamTheme {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                        io.github.sherazi5110.cloudstream.ui.PodcastsScreen()
+                    }
+                }
+            }
+        } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null; setState(PodcastPlayer, "episode", null); setState(ui, "sheet", false) }
+    }
+}
