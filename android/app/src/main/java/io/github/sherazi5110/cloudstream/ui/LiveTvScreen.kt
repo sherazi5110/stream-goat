@@ -309,12 +309,11 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.key == home }.thenByDescending { it.value }).map { it.key to it.value }
     }
     // The country picked last stays picked (playing a channel and coming back, or restarting the app); until one is
-    // picked, your own country.
+    // picked, the whole list (starting on your own country showed 12 channels of a 2,000-channel playlist).
     val saved = io.github.sherazi5110.cloudstream.Settings.liveCountry
     var country by remember(all) { mutableStateOf(when {
         saved == "ALL" -> null
         saved != null && countries.any { it.first.equals(saved, true) } -> saved
-        countries.size >= 5 && countries.any { it.first == home } -> home
         else -> null
     }) }
     fun pickCountry(code: String?) { country = code; io.github.sherazi5110.cloudstream.Settings.liveCountry = code ?: "ALL" }
@@ -454,12 +453,15 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
     if (io.github.sherazi5110.cloudstream.Settings.liveLayout != "cards") {
         val numbers = remember(all) { all.withIndex().associate { (i, c) -> c.key to (c.number.takeIf { it > 0 } ?: (i + 1)) } }
         val filters = remember(groups, favourites) { listOf("All") + (if (favourites.isNotEmpty()) listOf("★ Favourites") else emptyList()) + groups }
-        val merged = remember(all) { LiveTv.mergeSame(all) }
+        // The counts beside the filters are of the country showing, so they match the list.
+        val merged = remember(all, country) { LiveTv.mergeSame(all.filter { country == null || it.country.equals(country, true) }) }
         val counts = remember(merged, favourites) {
             merged.flatMap { c -> c.groups.ifEmpty { listOf("Other") } }.groupingBy { it }.eachCount() +
                 mapOf("All" to merged.size, "★ Favourites" to merged.count { it.key in favourites })
         }
-        LiveChannelList(remember(shown) { LiveTv.mergeSame(shown) }, filters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, { toolbar() }, countryPicker = if (countries.size >= 2) countryPicker else null,
+        // Only the categories with channels in the country showing (Italy's 431 under Australia showed none).
+        val shownFilters = remember(filters, counts, filter) { filters.filter { it == "All" || it == filter || (counts[it] ?: 0) > 0 } }
+        LiveChannelList(remember(shown) { LiveTv.mergeSame(shown) }, shownFilters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, { toolbar() }, countryPicker = if (countries.size >= 2) countryPicker else null,
             onPlay = { c -> LivePlayback.play(scope, c, shown) }, onMenu = { c -> holdFavourite(c) },
             onFavourite = { c -> val adding = c.key !in favourites; LiveTv.toggleFavourite(c); favVersion++
                 App.toast(if (adding) "★ ${c.name} added to favourites" else "${c.name} removed from favourites") }, phone = !wide)
