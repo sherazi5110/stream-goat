@@ -275,6 +275,10 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
                     }
                 }
             }
+            // Installed extensions that aren't in this list, and why (one was installed but missing, with no reason given).
+            val missing = remember(state.providers) { missingFromHome() }
+            if (missing.isNotEmpty()) Text("Not here: " + missing.joinToString("; "), style = MaterialTheme.typography.bodySmall, color = Palette.muted,
+                maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
             Text("Hold an extension to pin it to the top", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
         }
     }
@@ -741,6 +745,24 @@ private fun NothingCame(state: HomeState) {
         PillButton("Try again", Icons.Filled.Refresh, compact = true, modifier = Modifier.padding(top = 6.dp)) {
             io.github.sherazi5110.cloudstream.Engine.homeErrors.remove(api.name)
             state.catalogVersion++
+        }
+    }
+}
+
+/** Each installed extension with nothing in Home's list, with the reason: failed to load, hidden, or no Home page. */
+private fun missingFromHome(): List<String> {
+    val pm = io.github.sherazi5110.cloudstream.PluginManager
+    return pm.installed().mapNotNull { data ->
+        val name = data.name ?: data.internalName
+        pm.failures[data.internalName]?.let { return@mapNotNull "$name couldn't load (${(it.message ?: it.javaClass.simpleName).take(80)})" }
+        val plugin = pm.loaded.values.firstOrNull { it.data.internalName == data.internalName } ?: return@mapNotNull null
+        val apis = plugin.providers
+        when {
+            apis.isEmpty() -> "$name added no source (open its settings in Extensions)"
+            apis.none { it.hasMainPage } -> null // search-only extensions are expected here
+            apis.none { it.hasMainPage && io.github.sherazi5110.cloudstream.ContentFilter.allows(it) } ->
+                "$name is hidden by Settings → Providers (preferred media or languages) or this profile"
+            else -> null
         }
     }
 }
