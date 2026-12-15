@@ -183,7 +183,13 @@ object Yt {
     suspend fun subscriptions() = one(content.subscriptionsObserve)
     suspend fun history() = one(content.historyObserve)
     suspend fun playlists() = one(content.playlistsObserve)
-    suspend fun open(item: Item) = one(content.getGroupObserve(item.raw))
+    /** A playlist's (or channel section's) videos; failing that, by its reload key (as MeeTube does). */
+    suspend fun open(item: Item): Row = withContext(Dispatchers.IO) {
+        val direct = runCatching { content.getGroupObserve(item.raw).awaitFirstOrNull() }.getOrNull()?.let(::row)?.takeIf { it.items.isNotEmpty() }
+        direct ?: item.raw.reloadPageKey?.takeIf { it.isNotBlank() }?.let { key ->
+            runCatching { content.getGroupObserve(key).awaitFirstOrNull() }.getOrNull()?.let(::row)?.takeIf { it.items.isNotEmpty() }
+        } ?: error("YouTube didn't send this playlist")
+    }
     suspend fun suggestions(q: String): List<String> = withContext(Dispatchers.IO) { content.getSearchTagsObserve(q).awaitFirstOrNull().orEmpty() }
 
     /** The next page of [row] (null when there's no more). */

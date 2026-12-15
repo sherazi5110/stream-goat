@@ -165,7 +165,12 @@ object YtSession {
     private suspend fun loadMeta(id: String) {
         metaFailed = false
         repeat(3) { attempt ->
-            val m = withContext(Dispatchers.IO) { runCatching { Yt.service.mediaItemService.getMetadata(id) }.getOrNull() }
+            // In a mix or playlist: the video's page with the list, so Up next (and autoplay) follow it, as in MeeTube.
+            val v = item
+            val m = withContext(Dispatchers.IO) {
+                v?.playlistId?.let { pid -> runCatching { Yt.service.mediaItemService.getMetadata(id, pid, v.raw.playlistIndex.coerceAtLeast(0), v.raw.params) }.getOrNull() }
+                    ?: runCatching { Yt.service.mediaItemService.getMetadata(id) }.getOrNull()
+            }
             if (item?.videoId != id) return
             if (m != null) { meta = m; return }
             delay(1500L * (attempt + 1))

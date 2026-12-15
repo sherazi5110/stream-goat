@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Home
@@ -224,7 +225,15 @@ fun YouTubeScreen() {
                 is YtPage.Topic -> page.name
                 is YtPage.Section -> null
             }
-            title?.let { Text(it, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+            if (page is YtPage.Playlist) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(page.item.title, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                // Play all: the first video, the playlist as Up next (autoplay goes through it).
+                YtTab.feeds[page]?.items?.firstOrNull { it.isVideo }?.let { first ->
+                    PillButton("Play all", androidx.compose.material.icons.Icons.Filled.PlayArrow, compact = true) {
+                        Nav.open(Screen.YtWatch(first.copy(playlistId = page.item.playlistId ?: first.playlistId)))
+                    }
+                }
+            } else title?.let { Text(it, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             val onHome = page == YtPage.Section("Home")
             if (onHome) {
                 LaunchedEffect(Yt.accountVersion, YtTab.refreshes) { YtTab.loadChips(App.scope) }
@@ -325,6 +334,9 @@ private fun Feed(page: YtPage, scope: CoroutineScope, wide: Boolean) {
 private fun open(scope: CoroutineScope, item: Yt.Item) {
     when {
         item.isChannel -> YtTab.go(YtPage.Channel(item))
+        // A mix (or a playlist that starts at a video): it plays, the whole list as Up next, as in MeeTube.
+        // Before, it opened as a playlist page, which YouTube doesn't send for mixes ("fromNullable result is null").
+        item.isPlaylist && item.videoId != null -> Nav.open(Screen.YtWatch(item))
         item.isPlaylist -> YtTab.go(YtPage.Playlist(item))
         else -> Nav.open(Screen.YtWatch(item))
     }
