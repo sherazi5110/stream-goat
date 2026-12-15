@@ -141,6 +141,12 @@ object GlitchReport {
             appendLine("Last steps:")
             d.steps.takeLast(12).forEach { appendLine("  $it") }
         }
+        // What the players did lately (streams, stops to load, errors with the server's answer): usually the cause.
+        PlaybackTrace.tail(25).takeIf { it.isNotBlank() }?.let {
+            appendLine()
+            appendLine("Playback (latest):")
+            appendLine(it)
+        }
         if (log.isNotBlank()) {
             appendLine()
             appendLine("App log (warnings and errors):")

@@ -84,6 +84,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
         val ffmpeg = WithFfmpegAudio(appContext, io.github.sherazi5110.cloudstream.Settings.ffmpegVideo).setEnableDecoderFallback(true)
         val renderers: androidx.media3.exoplayer.RenderersFactory = ass?.let { io.github.peerless2012.ass.media.factory.AssRenderersFactory(it, ffmpeg) } ?: ffmpeg
         ExoPlayer.Builder(appContext, renderers).setLoadControl(load).build().apply {
+            io.github.sherazi5110.cloudstream.PlaybackTrace.follow("player", this)
             addListener(object : Player.Listener {
                 // The subtitles go to this app's own subtitle view, in the chosen style (see createView).
                 override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) { styledSubs?.setCues(styled(cueGroup.cues)) }
@@ -171,6 +172,8 @@ class ExoEngine(context: Context) : PlaybackEngine {
     override fun open(r: OpenRequest) {
         // Subtitle files added to the previous source don't belong to this one.
         if (r.original != request?.original) extraSubs.clear()
+        io.github.sherazi5110.cloudstream.PlaybackTrace.note("player", "open ${io.github.sherazi5110.cloudstream.PlaybackTrace.where(r.url)}" +
+            (if (r.hls) " HLS" else if (r.dash) " DASH" else "") + " from ${r.startMs / 1000}s" + (if (r.audioFiles.isNotEmpty()) ", ${r.audioFiles.size} audio files" else ""))
         openSource(r)
     }
 

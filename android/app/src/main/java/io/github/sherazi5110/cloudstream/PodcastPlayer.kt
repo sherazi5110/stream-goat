@@ -94,6 +94,7 @@ object PodcastPlayer {
         val ctx = App.context
         val http = DefaultHttpDataSource.Factory().setUserAgent("Mozilla/5.0 (Linux; Android 14) StreamGoat").setAllowCrossProtocolRedirects(true)
         return ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http))).build().apply {
+            PlaybackTrace.follow("podcast", this)
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     playing = isPlaying
@@ -122,6 +123,7 @@ object PodcastPlayer {
     fun play(s: Podcasts.Show, e: Podcasts.Episode) {
         if (episode?.guid == e.guid) { player.play(); return }
         save()
+        PlaybackTrace.note("podcast", "play ${s.title.take(40)}: ${e.title.take(60)} ${PlaybackTrace.where(e.audioUrl)}")
         show = s; episode = e; error = null; cues = emptyList(); subtitleStatus = null
         contentLength = -1; retryAt = 0
         val start = Podcasts.positionOf(e).takeIf { e.durationSec <= 0 || it < e.durationSec * 1000 * 0.95 } ?: 0L

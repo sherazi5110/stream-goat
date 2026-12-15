@@ -444,6 +444,11 @@ internal fun YtErrorBox(message: String, modifier: Modifier = Modifier) {
     Column(modifier.padding(24.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(14.dp)).padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         Text(message, color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-        PillButton("Retry", androidx.compose.material.icons.Icons.Filled.Refresh, compact = true, modifier = Modifier.padding(top = 10.dp)) { YtSession.retry() }
+        val activity = LocalContext.current.findActivity()
+        Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillButton("Retry", androidx.compose.material.icons.Icons.Filled.Refresh, compact = true) { YtSession.retry() }
+            // "Report a glitch" with this screen and what the player did (streams, errors, the server's answers).
+            PillButton("Report", null, primary = false, compact = true) { io.github.sherazi5110.cloudstream.GlitchReport.start(activity) }
+        }
     }
 }

@@ -86,6 +86,7 @@ object YtSession {
         data = DefaultDataSource.Factory(ctx, http)
         return ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(data!!))
             .setLoadControl(load).build().apply {
+            io.github.sherazi5110.cloudstream.PlaybackTrace.follow("yt", this)
             playWhenReady = true
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -121,6 +122,7 @@ object YtSession {
         val id = v.videoId ?: return
         if (item?.videoId == id) { if (!player.isPlaying && error == null) player.play(); return }
         saveHistory()
+        trace("open ${v.title.take(60)} ($id)${if (v.live) " LIVE" else ""}")
         item = v; meta = null; error = null; subtitles = emptyList(); subChoice = null; audioOnly = false
         links.clear(); linkIndex = 0; triedBackup = false; freshTries = 0; recoveredAt = 0; netTries = 0
         player.stop(); player.clearMediaItems()
@@ -143,7 +145,7 @@ object YtSession {
                 val now = System.currentTimeMillis()
                 if (liveLink && playedOnce && bufferingSince > 0 && now - bufferingSince > 5_000 && now - lastSeekAt > 8_000) {
                     stalls.addLast(now); while (stalls.first() < now - 180_000) stalls.removeFirst()
-                    if (stalls.size >= 4) liveStalled() else created?.let { lastSeekAt = now; it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) }
+                    if (stalls.size >= 4) liveStalled() else created?.let { trace("live stuck loading 5 s: 10 s back"); lastSeekAt = now; it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) }
                 }
                 delay(500)
             }
@@ -186,6 +188,8 @@ object YtSession {
             val found = mutableListOf<ExtractorLink>(); val subs = mutableListOf<SubtitleFile>()
             val r = runCatching { YouTubeApi.loadLinks(YouTubeApi.data(v), false, { subs += it }, { found += it }) }
             r.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it; last = it }
+            trace("links, try ${attempt + 1}: " + if (found.isEmpty()) "none (${last?.let(io.github.sherazi5110.cloudstream.PlaybackTrace::describe) ?: "empty answer"})"
+                else found.joinToString { it.name })
             if (found.isEmpty()) continue
             withContext(Dispatchers.Main) {
                 if (item?.videoId != id) return@withContext
@@ -250,6 +254,8 @@ object YtSession {
             ?: subtitles.indexOfFirst { it.lang.contains("English", true) }.takeIf { it >= 0 } ?: 0
     }
 
+    private fun trace(text: String) = io.github.sherazi5110.cloudstream.PlaybackTrace.note("yt", text)
+
     private fun recover(e: androidx.media3.common.PlaybackException) {
         val at = player.currentPosition
         val id = item?.videoId ?: return
@@ -270,6 +276,7 @@ object YtSession {
             e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
         if (net && netTries < 5) {
             netTries++
+            trace("connection lost: same stream again in ${2 * netTries} s (try $netTries of 5)")
             App.scope.launch(Dispatchers.Main) {
                 delay(2000L * netTries)
                 if (item?.videoId != id) return@launch
@@ -284,6 +291,7 @@ object YtSession {
         if (refused && at - recoveredAt > 60_000) freshTries = 0
         if (refused && freshTries < 2) {
             freshTries++; recoveredAt = at
+            trace("refused (403): fresh links from another client (try $freshTries of 2)")
             val v = item ?: return
             App.scope.launch {
                 withContext(Dispatchers.IO) { Yt.afterRefusedStream(id) }
@@ -303,6 +311,7 @@ object YtSession {
 
     /** The live stream keeps stopping: its next stream (HLS after DASH, then NewPipe's), as YouTube's own app would. */
     private fun liveStalled() {
+        trace("live kept stopping (4 times in 3 min): next stream")
         stalls.clear(); bufferingSince = 0L
         val id = item?.videoId ?: return
         if (linkIndex + 1 < links.size) { linkIndex++; start(links[linkIndex], emptyList(), 0); return }
@@ -318,6 +327,7 @@ object YtSession {
     }
 
     private fun recoverNext(e: androidx.media3.common.PlaybackException, at: Long, id: String) {
+        trace("stream failed (${e.errorCodeName}): " + if (linkIndex + 1 < links.size) "next stream" else if (!triedBackup) "NewPipe's streams" else "giving up")
         if (linkIndex + 1 < links.size) { linkIndex++; start(links[linkIndex], emptyList(), at); return }
         if (!triedBackup) {
             triedBackup = true
@@ -348,6 +358,7 @@ object YtSession {
         liveLink = item?.live == true || link.name.startsWith("YouTube live") || "NewPipe HLS" in link.name
         playedOnce = false; stalls.clear(); bufferingSince = 0L; lastSeekAt = System.currentTimeMillis()
         val liveDash = liveLink && link.type == ExtractorLinkType.DASH && link.url.startsWith("http")
+        trace("play ${link.name} (${link.type}) ${io.github.sherazi5110.cloudstream.PlaybackTrace.where(link.url)} from ${at / 1000}s${if (liveLink) ", live" else ""}${if (subs.isNotEmpty()) ", captions" else ""}")
         if (liveDash) {
             // YouTube live DASH: read with MeeTube's live parser (the stock one works out a broken live window, so the
             // player kept losing the live edge and stopping to load), and played where the manifest says, as MeeTube does.

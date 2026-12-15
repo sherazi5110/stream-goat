@@ -70,7 +70,8 @@ object DevLog {
             val steps = GlitchReport.steps().joinToString("\n") { redact(it) }
             sendNow("Errors in a session: ${redact(firstError.substringAfter("): ").take(150))}", "error", listOf("session", tag),
                 listOf(SentryEnvelope.Attachment("log.txt", "text/plain", log.toByteArray()),
-                    SentryEnvelope.Attachment("steps.txt", "text/plain", steps.toByteArray())))
+                    SentryEnvelope.Attachment("steps.txt", "text/plain", steps.toByteArray()),
+                    SentryEnvelope.Attachment("playback.txt", "text/plain", PlaybackTrace.tail().toByteArray())))
         }
     }
 
@@ -82,7 +83,8 @@ object DevLog {
             SentryEnvelope.Attachment("screenshot.jpg", "image/jpeg", out.toByteArray())
         }.getOrNull() }
         send("Glitch: ${redact(what).take(150)}", "warning", null,
-            listOfNotNull(SentryEnvelope.Attachment("report.txt", "text/plain", redact("$what\n\n$report").toByteArray()), shot))
+            listOfNotNull(SentryEnvelope.Attachment("report.txt", "text/plain", redact("$what\n\n$report").toByteArray()), shot,
+                SentryEnvelope.Attachment("playback.txt", "text/plain", PlaybackTrace.tail().toByteArray())))
     }
 
     private fun send(message: String, level: String, fingerprint: List<String>?, attachments: List<SentryEnvelope.Attachment>) =

@@ -40,7 +40,8 @@ object CrashReport {
                 runCatching { App.toast("$extension had an error and stopped: ${error.message ?: error.javaClass.simpleName}") }
                 return@setDefaultUncaughtExceptionHandler
             }
-            runCatching { file.writeText(report("Stream Goat closed because of an error", thread, error)) }
+            runCatching { file.writeText(report("Stream Goat closed because of an error", thread, error) +
+                PlaybackTrace.tail(30).takeIf { it.isNotBlank() }?.let { "\n\nPlayback (latest):\n$it" }.orEmpty()) }
             previous?.uncaughtException(thread, error)
         }
     }
