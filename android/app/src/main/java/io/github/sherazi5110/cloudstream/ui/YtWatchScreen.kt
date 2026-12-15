@@ -253,7 +253,8 @@ private fun VideoStage(
             if (item.live || meta?.isLive == true) Text("● LIVE", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).background(Palette.live, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
             error?.let { Text(it, color = Color.White, modifier = Modifier.align(Alignment.Center).padding(24.dp)) }
-            if (duration == 0L && error == null) Spinner(Modifier.align(Alignment.Center))
+            // Only while loading: a live video has no length, and the circle used to spin over it the whole time.
+            if (YtSession.loading && error == null) Spinner(Modifier.align(Alignment.Center))
         }
         if (!full || showControls) Column(if (full) Modifier.background(Color.Black.copy(alpha = 0.7f)).padding(12.dp) else Modifier.padding(top = 10.dp)) {
             // The timeline: tap or drag to move.
@@ -298,7 +299,7 @@ private fun VideoStage(
             }
             Row(Modifier.fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton(if (playing) "Pause" else "Play", null, compact = true) { onPlay() }
-                Text("${time(position)} / ${time(duration)}", style = MaterialTheme.typography.labelMedium, color = Palette.text.copy(alpha = 0.8f))
+                Text(if (duration <= 0L && (item.live || meta?.isLive == true)) "● LIVE" else "${time(position)} / ${time(duration)}", style = MaterialTheme.typography.labelMedium, color = Palette.text.copy(alpha = 0.8f))
                 if (!narrow) { Spacer(Modifier.weight(1f)); chips() }
             }
             if (narrow) Box(Modifier.padding(top = 8.dp)) { chips() }

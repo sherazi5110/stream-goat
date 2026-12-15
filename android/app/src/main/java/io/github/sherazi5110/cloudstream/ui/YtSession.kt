@@ -43,6 +43,9 @@ object YtSession {
     var subChoice by mutableStateOf<Int?>(null)
     var playing by mutableStateOf(false)
         private set
+    /** Loading (the player's buffering, or no stream yet): the circle shows only then. */
+    var loading by mutableStateOf(true)
+        private set
     var position by mutableLongStateOf(0L)
         private set
     var duration by mutableLongStateOf(0L)
@@ -68,6 +71,8 @@ object YtSession {
     private var playedOnce = false
     private var bufferingSince = 0L
     private val stalls = ArrayDeque<Long>()
+    /** The last seek (yours or the live stall's): loading right after one is expected, not a stall. */
+    private var lastSeekAt = 0L
 
     private var created: ExoPlayer? = null
     val player: ExoPlayer get() = created ?: build().also { created = it }
@@ -75,7 +80,10 @@ object YtSession {
     private fun build(): ExoPlayer {
         val ctx = App.context
         val http = DefaultHttpDataSource.Factory().setUserAgent(YouTubeApi.MEDIA_USER_AGENT).setAllowCrossProtocolRedirects(true)
-        return ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http))).build().apply {
+        // 30 s already played stays in memory, so stepping back (by hand or after a live stall) plays at once.
+        val load = androidx.media3.exoplayer.DefaultLoadControl.Builder().setBackBuffer(30_000, true).build()
+        return ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(ctx, http)))
+            .setLoadControl(load).build().apply {
             playWhenReady = true
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -84,8 +92,12 @@ object YtSession {
                     if (isPlaying) io.github.sherazi5110.cloudstream.Music.pauseForVideo()
                 }
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { height = videoSize.height; width = videoSize.width }
+                override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
+                    if (reason == Player.DISCONTINUITY_REASON_SEEK) lastSeekAt = System.currentTimeMillis()
+                }
                 override fun onPlaybackStateChanged(state: Int) {
                     bufferingSince = if (state == Player.STATE_BUFFERING) System.currentTimeMillis() else 0L
+                    loading = state == Player.STATE_BUFFERING || state == Player.STATE_IDLE
                     // The end: the next video, like YouTube's autoplay (the watch page follows it).
                     if (state == Player.STATE_ENDED && io.github.sherazi5110.cloudstream.Settings.ytAutoplay) next()?.let { n ->
                         open(n)
@@ -136,13 +148,13 @@ object YtSession {
         if (ticker?.isActive != true) ticker = App.scope.launch(Dispatchers.Main) {
             while (true) {
                 created?.let { position = it.currentPosition; duration = it.duration.coerceAtLeast(0) }
-                // Live stuck loading near the live point for 2.5 s: 10 s back, where the stream is already there (what
-                // works by hand). Three times in two minutes: the next stream for it.
+                // Live stuck loading for 5 s (and not just after a seek, which loads anyway): 10 s back, where the stream is
+                // already there (what works by hand). Before, it stepped back every 2.5 s while loading, which threw away
+                // what was loading and kept the circle spinning. Four stalls in three minutes: the next stream for it.
                 val now = System.currentTimeMillis()
-                if (liveLink && playedOnce && bufferingSince > 0 && now - bufferingSince > 2_500) {
-                    bufferingSince = now
-                    stalls.addLast(now); while (stalls.first() < now - 120_000) stalls.removeFirst()
-                    if (stalls.size >= 3) liveStalled() else created?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) }
+                if (liveLink && playedOnce && bufferingSince > 0 && now - bufferingSince > 5_000 && now - lastSeekAt > 8_000) {
+                    stalls.addLast(now); while (stalls.first() < now - 180_000) stalls.removeFirst()
+                    if (stalls.size >= 4) liveStalled() else created?.let { lastSeekAt = now; it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) }
                 }
                 delay(500)
             }
@@ -269,7 +281,7 @@ object YtSession {
         val live = MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(30_000).setMinOffsetMs(15_000)
             .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()
         liveLink = item?.live == true || link.name.startsWith("YouTube live") || "NewPipe HLS" in link.name
-        playedOnce = false; stalls.clear(); bufferingSince = 0L
+        playedOnce = false; stalls.clear(); bufferingSince = 0L; lastSeekAt = System.currentTimeMillis()
         player.setMediaItem(MediaItem.Builder().setUri(link.url).apply { mime?.let(::setMimeType) }.setSubtitleConfigurations(subConfigs)
             .setLiveConfiguration(live).build(), if (liveLink) C.TIME_UNSET else at)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subs.isEmpty())
