@@ -86,11 +86,6 @@ object YtSession {
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { height = videoSize.height; width = videoSize.width }
                 override fun onPlaybackStateChanged(state: Int) {
                     bufferingSince = if (state == Player.STATE_BUFFERING) System.currentTimeMillis() else 0L
-                    if (state == Player.STATE_BUFFERING && liveLink && playedOnce) {
-                        val now = System.currentTimeMillis()
-                        stalls.addLast(now); while (stalls.first() < now - 45_000) stalls.removeFirst()
-                        if (stalls.size >= 3) liveStalled()
-                    }
                     // The end: the next video, like YouTube's autoplay (the watch page follows it).
                     if (state == Player.STATE_ENDED && io.github.sherazi5110.cloudstream.Settings.ytAutoplay) next()?.let { n ->
                         open(n)
@@ -141,8 +136,14 @@ object YtSession {
         if (ticker?.isActive != true) ticker = App.scope.launch(Dispatchers.Main) {
             while (true) {
                 created?.let { position = it.currentPosition; duration = it.duration.coerceAtLeast(0) }
-                // Live stuck loading for 8 s: another stream.
-                if (liveLink && bufferingSince > 0 && System.currentTimeMillis() - bufferingSince > 8_000) liveStalled()
+                // Live stuck loading near the live point for 2.5 s: 10 s back, where the stream is already there (what
+                // works by hand). Three times in two minutes: the next stream for it.
+                val now = System.currentTimeMillis()
+                if (liveLink && playedOnce && bufferingSince > 0 && now - bufferingSince > 2_500) {
+                    bufferingSince = now
+                    stalls.addLast(now); while (stalls.first() < now - 120_000) stalls.removeFirst()
+                    if (stalls.size >= 3) liveStalled() else created?.let { it.seekTo((it.currentPosition - 10_000).coerceAtLeast(0)) }
+                }
                 delay(500)
             }
         }
@@ -263,9 +264,9 @@ object YtSession {
             MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url)).setMimeType(MimeTypes.TEXT_VTT).setLabel(s.lang).setId("yt$i")
                 .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED).build()
         }
-        // Live: play 20 s behind the live edge at normal speed. Right at the edge each 2-second piece arrived just in time,
+        // Live: play 30 s behind the live edge at normal speed. Right at the edge each 2-second piece arrived just in time,
         // so the video stopped to load every couple of seconds.
-        val live = MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(20_000).setMinOffsetMs(10_000)
+        val live = MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(30_000).setMinOffsetMs(15_000)
             .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()
         liveLink = item?.live == true || link.name.startsWith("YouTube live") || "NewPipe HLS" in link.name
         playedOnce = false; stalls.clear(); bufferingSince = 0L
