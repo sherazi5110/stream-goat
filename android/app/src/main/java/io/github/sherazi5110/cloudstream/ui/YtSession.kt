@@ -89,6 +89,8 @@ object YtSession {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     playing = isPlaying
                     if (isPlaying) playedOnce = true
+                    // Playing after all (another stream, or a fresh link): an earlier "couldn't play" is no longer true.
+                    if (isPlaying) error = null
                     if (isPlaying) io.github.sherazi5110.cloudstream.Music.pauseForVideo()
                 }
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { height = videoSize.height; width = videoSize.width }
@@ -138,7 +140,7 @@ object YtSession {
                         subChoice = if (io.github.sherazi5110.cloudstream.Settings.ytCaptions) defaultSubtitle() else null
                         start(found.first(), subChoice?.let { listOfNotNull(subs.getOrNull(it)) }.orEmpty(), 0)
                     }
-                }.onFailure { if (item?.videoId == id) error = it.message ?: "Couldn't play this video" }
+                }.onFailure { if (item?.videoId == id && it !is kotlinx.coroutines.CancellationException && !playing) error = it.message ?: "Couldn't play this video" }
             }
             launch {
                 val m = withContext(Dispatchers.IO) { runCatching { Yt.service.mediaItemService.getMetadata(id) }.getOrNull() }
