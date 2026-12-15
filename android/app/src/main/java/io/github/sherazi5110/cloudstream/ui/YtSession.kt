@@ -63,6 +63,11 @@ object YtSession {
     private var recoveredAt = 0L
     private var loadJob: Job? = null
     private var ticker: Job? = null
+    // Live: when the stream keeps stopping to load, the next stream for it is tried (DASH, then HLS, then NewPipe's).
+    private var liveLink = false
+    private var playedOnce = false
+    private var bufferingSince = 0L
+    private val stalls = ArrayDeque<Long>()
 
     private var created: ExoPlayer? = null
     val player: ExoPlayer get() = created ?: build().also { created = it }
@@ -75,10 +80,17 @@ object YtSession {
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     playing = isPlaying
+                    if (isPlaying) playedOnce = true
                     if (isPlaying) io.github.sherazi5110.cloudstream.Music.pauseForVideo()
                 }
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { height = videoSize.height; width = videoSize.width }
                 override fun onPlaybackStateChanged(state: Int) {
+                    bufferingSince = if (state == Player.STATE_BUFFERING) System.currentTimeMillis() else 0L
+                    if (state == Player.STATE_BUFFERING && liveLink && playedOnce) {
+                        val now = System.currentTimeMillis()
+                        stalls.addLast(now); while (stalls.first() < now - 45_000) stalls.removeFirst()
+                        if (stalls.size >= 3) liveStalled()
+                    }
                     // The end: the next video, like YouTube's autoplay (the watch page follows it).
                     if (state == Player.STATE_ENDED && io.github.sherazi5110.cloudstream.Settings.ytAutoplay) next()?.let { n ->
                         open(n)
@@ -127,7 +139,12 @@ object YtSession {
             }
         }
         if (ticker?.isActive != true) ticker = App.scope.launch(Dispatchers.Main) {
-            while (true) { created?.let { position = it.currentPosition; duration = it.duration.coerceAtLeast(0) }; delay(500) }
+            while (true) {
+                created?.let { position = it.currentPosition; duration = it.duration.coerceAtLeast(0) }
+                // Live stuck loading for 8 s: another stream.
+                if (liveLink && bufferingSince > 0 && System.currentTimeMillis() - bufferingSince > 8_000) liveStalled()
+                delay(500)
+            }
         }
     }
 
@@ -206,6 +223,22 @@ object YtSession {
         recoverNext(e, at, id)
     }
 
+    /** The live stream keeps stopping: its next stream (HLS after DASH, then NewPipe's), as YouTube's own app would. */
+    private fun liveStalled() {
+        stalls.clear(); bufferingSince = 0L
+        val id = item?.videoId ?: return
+        if (linkIndex + 1 < links.size) { linkIndex++; start(links[linkIndex], emptyList(), 0); return }
+        if (triedBackup) return
+        triedBackup = true
+        App.scope.launch {
+            val more = runCatching { YouTubeApi.fallbackLinks(id) }.getOrDefault(emptyList()).filter { it.type == ExtractorLinkType.M3U8 }
+            withContext(Dispatchers.Main) {
+                if (item?.videoId != id || more.isEmpty()) return@withContext
+                links += more; linkIndex = links.size - more.size; start(links[linkIndex], emptyList(), 0)
+            }
+        }
+    }
+
     private fun recoverNext(e: androidx.media3.common.PlaybackException, at: Long, id: String) {
         if (linkIndex + 1 < links.size) { linkIndex++; start(links[linkIndex], emptyList(), at); return }
         if (!triedBackup) {
@@ -234,10 +267,14 @@ object YtSession {
         // so the video stopped to load every couple of seconds.
         val live = MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(20_000).setMinOffsetMs(10_000)
             .setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build()
+        liveLink = item?.live == true || link.name.startsWith("YouTube live") || "NewPipe HLS" in link.name
+        playedOnce = false; stalls.clear(); bufferingSince = 0L
         player.setMediaItem(MediaItem.Builder().setUri(link.url).apply { mime?.let(::setMimeType) }.setSubtitleConfigurations(subConfigs)
-            .setLiveConfiguration(live).build(), if (item?.live == true || link.name.startsWith("YouTube live") || "NewPipe HLS" in link.name) C.TIME_UNSET else at)
+            .setLiveConfiguration(live).build(), if (liveLink) C.TIME_UNSET else at)
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, subs.isEmpty())
-            .setPreferredTextLanguage(null).build()
+            .setPreferredTextLanguage(null)
+            // Live starts at 720p at most (it can still be picked higher in Quality): live pieces must arrive in real time.
+            .apply { if (liveLink) setMaxVideoSize(Int.MAX_VALUE, minOf(player.trackSelectionParameters.maxVideoHeight, 720)) }.build()
         player.prepare()
         player.play()
     }

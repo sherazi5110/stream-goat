@@ -36,4 +36,20 @@ class YtLiveProbe {
         }
         println("MUSIC " + music.map { it.title + ":" + it.items.count { i -> i.isVideo } })
     }
+
+    @Test fun liveManifest() {
+        Assume.assumeTrue(System.getProperty("yt.live") == "1")
+        Yt.init(RuntimeEnvironment.getApplication())
+        val live = await { kotlinx.coroutines.withTimeoutOrNull(20_000) { var last = emptyList<Yt.Row>(); Yt.live().collect { last = it }; last } ?: emptyList() }
+            .flatMap { it.items }.firstOrNull { it.live && it.videoId != null } ?: error("no live video")
+        println("LIVEVID " + live.videoId + " " + live.title)
+        org.schabi.newpipe.extractor.NewPipe.init(com.lagradost.cloudstream3.DownloaderTestImpl.getInstance())
+        val info = org.schabi.newpipe.extractor.stream.StreamInfo.getInfo(org.schabi.newpipe.extractor.ServiceList.YouTube, "https://www.youtube.com/watch?v=" + live.videoId)
+        println("ISLIVE ${info.streamType} dash=${info.dashMpdUrl?.take(150)} hls=${info.hlsUrl?.take(150)}")
+        for (u in listOfNotNull(info.dashMpdUrl?.takeIf { it.isNotBlank() }, info.hlsUrl?.takeIf { it.isNotBlank() })) {
+            val r = runCatching { java.net.URL(u).openConnection().apply { setRequestProperty("User-Agent", YouTubeApi.MEDIA_USER_AGENT) }.getInputStream().bufferedReader().readText() }
+            r.onFailure { println("FETCH FAIL $it") }
+            r.getOrNull()?.let { t -> println("MANIFEST len=${t.length}\n" + t.take(1800)) }
+        }
+    }
 }
