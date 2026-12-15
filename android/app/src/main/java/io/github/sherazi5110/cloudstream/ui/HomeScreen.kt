@@ -264,6 +264,11 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
             Text("Extensions", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
             if (state.providers.size > 8) androidx.compose.material3.OutlinedTextField(filter, { filter = it }, singleLine = true,
                 placeholder = { Text("Find an extension") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).remoteStop())
+            if (kinds.size > 1) androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) {
+                item { Chip("All", kind == null, compact = true) { kind = null } }
+                items(kinds.size) { i -> val k = kinds[i]; Chip(kindLabel(k), kind == k, compact = true) { kind = if (kind == k) null else k } }
+            }
             androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false), state = list) {
                 // Two installed extensions can share a name (the same site from two repositories): the key also has the place (#110, #111).
                 items(shown.size, key = { "${shown[it].name}|$it" }) { i ->
@@ -271,26 +276,21 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
                     val pinned = api.name in pins
                     Row(Modifier.fillMaxWidth().then(if (api == state.api) Modifier.focusRequester(current) else Modifier)
                         .card(RoundedCornerShape(8.dp), focusScale = 1f, onLongClick = { state.togglePin(api) }) { onClose(); state.choose(api) }
-                        .padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                        .heightIn(min = 52.dp).padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(22.dp)) { if (api == state.api) Icon(Icons.Filled.Check, null, tint = Palette.accent) }
+                        // The name takes the row, so the buttons line up on the right whatever its length.
                         Text(api.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false))
+                            modifier = Modifier.padding(start = 10.dp).weight(1f))
                         if (pinned) Icon(Icons.Filled.Star, "Pinned", tint = Palette.accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
                         // The extension's own settings (its sources, which channels…), as the official app's button.
                         val settings = remember(api) { settingsOf(api) }
                         if (settings != null) {
-                            Box(Modifier.weight(1f))
                             IconAction(Icons.Filled.Tune, "${api.name} settings") {
                                 runCatching { settings(ctx.findActivity() ?: ctx) }.onFailure { io.github.sherazi5110.cloudstream.App.toast("Couldn't open its settings: ${it.message ?: it}") }
                             }
                         }
                     }
                 }
-            }
-            if (kinds.size > 1) androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
-                item { Chip("All", kind == null, compact = true) { kind = null } }
-                items(kinds.size) { i -> val k = kinds[i]; Chip(kindLabel(k), kind == k, compact = true) { kind = if (kind == k) null else k } }
             }
             // Installed extensions that aren't in this list, and why (one was installed but missing, with no reason given).
             val missing = remember(state.providers) { missingFromHome() }
