@@ -133,6 +133,10 @@ object Engine {
                 if (!ContentFilter.nsfwAllowed && AdultTitles.adultSection(entry.section.name)) return@forEachIndexed
                 launch(dispatcher) {
                     val response = homePage(api, entry.section, 1)
+                    // Titles came, but adult content is off and they were all hidden: Home says so instead of "nothing came".
+                    if (!ContentFilter.nsfwAllowed && response != null && response.items.any { it.list.isNotEmpty() } &&
+                        response.items.all { r -> ContentFilter.filter(r.list).isEmpty() || AdultTitles.adultSection(r.name) })
+                        homeErrors[api.name] = "its titles look like adult content, which stays hidden while adult content is off (Settings → Profiles → Adult content)"
                     response?.items?.map { it.copy(list = ContentFilter.filter(it.list)) }
                         ?.map { it.copy(list = withoutAdultAnime(it.name, it.list)) }
                         ?.filter { it.list.isNotEmpty() && (ContentFilter.nsfwAllowed || !AdultTitles.adultSection(it.name)) }?.forEachIndexed { i, list ->
