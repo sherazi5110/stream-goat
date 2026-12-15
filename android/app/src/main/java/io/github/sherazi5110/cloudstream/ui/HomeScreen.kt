@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -274,21 +275,24 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
                 items(shown.size, key = { "${shown[it].name}|$it" }) { i ->
                     val api = shown[i]
                     val pinned = api.name in pins
-                    Row(Modifier.fillMaxWidth().then(if (api == state.api) Modifier.focusRequester(current) else Modifier)
-                        .card(RoundedCornerShape(8.dp), focusScale = 1f, onLongClick = { state.togglePin(api) }) { onClose(); state.choose(api) }
-                        .heightIn(min = 52.dp).padding(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // The row and its settings button side by side (ActionRow), so ▶ reaches the button: inside the
+                    // row's own selection the remote couldn't get to it.
+                    val settings = remember(api) { settingsOf(api) }
+                    ActionRow(onClick = { onClose(); state.choose(api) },
+                        modifier = Modifier.fillMaxWidth().then(if (api == state.api) Modifier.focusRequester(current) else Modifier),
+                        shape = RoundedCornerShape(8.dp), focusScale = 1f, onLongClick = { state.togglePin(api) },
+                        padding = PaddingValues(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        actions = {
+                            // The extension's own settings (its sources, which channels…), as the official app's button.
+                            if (settings != null) IconAction(Icons.Filled.Tune, "${api.name} settings") {
+                                runCatching { settings(ctx.findActivity() ?: ctx) }.onFailure { io.github.sherazi5110.cloudstream.App.toast("Couldn't open its settings: ${it.message ?: it}") }
+                            }
+                        }) {
                         Box(Modifier.size(22.dp)) { if (api == state.api) Icon(Icons.Filled.Check, null, tint = Palette.accent) }
                         // The name takes the row, so the buttons line up on the right whatever its length.
                         Text(api.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 10.dp).weight(1f))
+                            modifier = Modifier.padding(start = 10.dp).weight(1f).heightIn(min = 44.dp).wrapContentHeight(Alignment.CenterVertically))
                         if (pinned) Icon(Icons.Filled.Star, "Pinned", tint = Palette.accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
-                        // The extension's own settings (its sources, which channels…), as the official app's button.
-                        val settings = remember(api) { settingsOf(api) }
-                        if (settings != null) {
-                            IconAction(Icons.Filled.Tune, "${api.name} settings") {
-                                runCatching { settings(ctx.findActivity() ?: ctx) }.onFailure { io.github.sherazi5110.cloudstream.App.toast("Couldn't open its settings: ${it.message ?: it}") }
-                            }
-                        }
                     }
                 }
             }

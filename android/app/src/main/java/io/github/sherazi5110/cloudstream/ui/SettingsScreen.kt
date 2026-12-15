@@ -1150,7 +1150,7 @@ private fun MdbBrowse(onClose: () -> Unit, onToggle: (String) -> Unit) {
 
 /** Settings → Metadata & integrations → AI subtitle translation: the service, your API key and the model. */
 @Composable
-private fun AiTranslationSettings() {
+internal fun AiTranslationSettings() {
     val ai = io.github.sherazi5110.cloudstream.AiTranslator
     Heading("AI subtitle translation")
     var provider by remember { mutableStateOf(ai.provider) }
@@ -1199,7 +1199,7 @@ private fun AiTranslationSettings() {
 
 /** Speech to text for live podcast subtitles: Whisper (OpenAI-compatible) or Gemini, on your own key. */
 @Composable
-private fun SpeechToTextSettings() {
+internal fun SpeechToTextSettings() {
     val stt = io.github.sherazi5110.cloudstream.SpeechToText
     Heading("Live subtitles (speech to text)")
     var provider by remember { mutableStateOf(stt.provider) }

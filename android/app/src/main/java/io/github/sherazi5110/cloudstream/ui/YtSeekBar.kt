@@ -21,6 +21,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -54,6 +56,8 @@ internal fun YtSeekBar(position: Long, duration: Long, modifier: Modifier = Modi
             }
         }
         .focusable()
+        // Named for screen readers (and the remote tests), which read it as "Timeline".
+        .semantics { contentDescription = "Timeline" }
         .pointerInput(duration) { detectTapGestures { o -> if (duration > 0) onSeek((o.x / size.width * duration).toLong()) } }
         .pointerInput(duration) { detectHorizontalDragGestures { change, _ -> if (duration > 0) onSeek((change.position.x / size.width * duration).toLong().coerceIn(0, duration)) } },
         contentAlignment = Alignment.CenterStart) {

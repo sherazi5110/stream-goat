@@ -372,20 +372,26 @@ private fun play(s: Podcasts.Show, e: Podcasts.Episode) {
 private fun EpisodeRow(s: Podcasts.Show, e: Podcasts.Episode, showName: Boolean) {
     val current = PodcastPlayer.episode?.guid == e.guid
     val queued = PodcastPlayer.queue.any { it.second.guid == e.guid }
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp)).background(if (current) Surface2 else Palette.surface)
-        .border(1.dp, if (current) Red.copy(alpha = 0.5f) else Line, RoundedCornerShape(13.dp))
-        .card(RoundedCornerShape(13.dp), focusScale = 1.01f) { play(s, e) }.padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
+    // The episode and its buttons side by side (ActionRow): the remote's ▶ reaches Save and Play (inside the row's own
+    // selection it couldn't).
+    ActionRow(onClick = { play(s, e) }, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
+        .border(1.dp, if (current) Red.copy(alpha = 0.5f) else Line, RoundedCornerShape(13.dp)),
+        shape = RoundedCornerShape(13.dp), background = if (current) Surface2 else Palette.surface, focusScale = 1.01f,
+        padding = PaddingValues(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+        actions = {
+            SmallPill(if (queued) "Saved" else "Save", false) { if (queued) PodcastPlayer.dequeue(e) else { PodcastPlayer.enqueue(s, e); io.github.sherazi5110.cloudstream.App.toast("Saved to Queue") } }
+            Spacer(Modifier.width(8.dp))
+            SmallPill(if (current && PodcastPlayer.playing) "Pause" else "Play", true) { play(s, e) }
+            Spacer(Modifier.width(8.dp))
+        }) {
         NetImage(e.image ?: s.artwork, Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)))
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.weight(1f).padding(horizontal = 11.dp)) {
             val date = if (e.date > 0) java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(e.date)) else null
             Text(listOfNotNull(if (showName) s.title else null, date, "AUDIO").joinToString(" • "), fontSize = 11.sp, color = Palette.muted, fontWeight = FontWeight.SemiBold,
                 maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(e.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (e.durationSec > 0) Text(time(e.durationSec * 1000), fontSize = 11.sp, color = Palette.muted)
-        SmallPill(if (queued) "Saved" else "Save", false) { if (queued) PodcastPlayer.dequeue(e) else { PodcastPlayer.enqueue(s, e); io.github.sherazi5110.cloudstream.App.toast("Saved to Queue") } }
-        SmallPill(if (current && PodcastPlayer.playing) "Pause" else "Play", true) { play(s, e) }
     }
 }
 
@@ -586,12 +592,12 @@ private fun QueuePane(modifier: Modifier) {
     if (q.isEmpty()) { Box(modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Text("Tap Save on an episode to play it next.", color = Palette.muted, textAlign = TextAlign.Center) }; return }
     LazyColumn(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
         items(q, key = { it.second.guid }) { (s, e) ->
-            Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.White.copy(alpha = 0.03f))
-                .card(RoundedCornerShape(10.dp), focusScale = 1.02f) { PodcastPlayer.play(s, e) }.padding(horizontal = 10.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
+            // Side by side (ActionRow), so the remote reaches Remove.
+            ActionRow(onClick = { PodcastPlayer.play(s, e) }, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)),
+                background = Color.White.copy(alpha = 0.03f), padding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                actions = { IconAction(Icons.Filled.Close, "Remove ${e.title}") { PodcastPlayer.dequeue(e) } }) {
                 Text(e.title, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (e.durationSec > 0) Text(time(e.durationSec * 1000), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF9898), modifier = Modifier.padding(start = 8.dp))
-                IconAction(Icons.Filled.Close, "Remove") { PodcastPlayer.dequeue(e) }
             }
         }
     }

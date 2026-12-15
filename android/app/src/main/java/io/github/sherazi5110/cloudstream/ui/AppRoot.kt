@@ -97,6 +97,10 @@ fun AppRoot() {
     // above the player, so playing a video and coming back doesn't reset it (it used to: Downloads → My list).
     val saved = rememberSaveableStateHolder()
     BackHandler(enabled = Nav.stack.isNotEmpty() || Nav.tab != Tab.HOME) { Nav.back() }
+    // The screen stays on while a player is open (the video player, the web player) or a YouTube video plays (watch
+    // page, full screen or the mini player; audio mode and a paused video let it sleep). One invisible view decides.
+    val awake = KeepAwake.holders.isNotEmpty() || (YtSession.playing && !YtSession.audioOnly)
+    androidx.compose.ui.viewinterop.AndroidView({ c -> android.view.View(c) }, Modifier.size(0.dp), update = { it.keepScreenOn = awake })
     // Leaving a tab pauses what it plays: YouTube always, Music unless "Play in the background" is on.
     androidx.compose.runtime.LaunchedEffect(Nav.tab) {
         if (Nav.tab != Tab.YOUTUBE) YtSession.pause()
@@ -222,4 +226,22 @@ fun TopBar(modifier: Modifier = Modifier, start: @Composable () -> Unit = {}) {
 
 /** Space a page leaves at its end for a tab bar floating over it (liquid glass on phones). */
 val LocalBottomInset = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
+
+/**
+ * What keeps the screen on: each open player adds itself and removes itself when it closes. Before, players switched
+ * one shared setting on and off, so the next episode's player could be switched off by the last one closing after it.
+ */
+object KeepAwake {
+    val holders = androidx.compose.runtime.mutableStateListOf<Any>()
+
+    /** Keeps the screen on while the calling screen is shown. */
+    @Composable
+    fun While() {
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            val me = Any()
+            holders += me
+            onDispose { holders -= me }
+        }
+    }
+}
 
