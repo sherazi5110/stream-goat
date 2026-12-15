@@ -306,12 +306,12 @@ private fun AppearanceSection() {
         layout = it; Settings.layout = it
     }
     Hint("Phone/TV changes how the app reacts to touch and the remote; it applies when the app restarts. Landscape screens always get the side rail.")
-    Heading("Home")
-    var slider by remember { mutableStateOf(Settings.heroSlider) }
     Heading("Text size")
     ChoiceChips(listOf(0.85f, 1f, 1.15f, 1.3f), { when (it) { 0.85f -> "Small"; 1f -> "Default"; 1.15f -> "Large"; else -> "Largest" } },
         { it == TextSize.scale }) { TextSize.scale = it; Settings.textScale = it }
-    SwitchRow("Banner slides through the top titles", null, slider) { slider = it; Settings.heroSlider = it }
+    Heading("Home")
+    var slider by remember { mutableStateOf(Settings.heroSlider) }
+    SwitchRow("Banner slides through the top titles on its own", "Off: it stays put; you can still swipe it.", slider) { slider = it; Settings.heroSlider = it }
     var spoiler by remember { mutableStateOf(Settings.antiSpoiler) }
     SwitchRow("Anti-spoiler", "Hide pictures and descriptions of episodes you haven't watched.", spoiler) { spoiler = it; Settings.antiSpoiler = it }
     Heading("Tabs")

@@ -467,11 +467,14 @@ fun CatalogRow(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal fun WideHome(state: HomeState) {
     val list = state.wideList
-    val featured = if (io.github.sherazi5110.cloudstream.Settings.heroSlider && !io.github.sherazi5110.cloudstream.Memory.saver) state.featured else state.featured.take(1)
+    // Every top title can be swiped to (as on phones); the setting and memory saver only stop the automatic sliding.
+    // Before, they cut the banner to one title, so tablets and TVs couldn't swipe it at all.
+    val featured = state.featured
+    val autoSlide = io.github.sherazi5110.cloudstream.Settings.heroSlider && !io.github.sherazi5110.cloudstream.Memory.saver
     val pager = rememberPagerState { featured.size.coerceAtLeast(1) }
     var holding by remember { mutableStateOf(false) }
-    LaunchedEffect(featured.size, holding) {
-        while (featured.size > 1 && !holding) {
+    LaunchedEffect(featured.size, holding, autoSlide) {
+        while (autoSlide && featured.size > 1 && !holding) {
             delay(9_000)
             pager.animateScrollToPage((pager.currentPage + 1) % featured.size)
         }
