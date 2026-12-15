@@ -57,7 +57,7 @@ fun YtMiniPlayer(modifier: Modifier = Modifier) {
     val shape = RoundedCornerShape(16.dp)
     if (isWide || isTv) {
         // Tablets and TVs: a floating video in the corner.
-        Column(modifier.width(if (isTv) 360.dp else 320.dp).background(Palette.surface.copy(alpha = 0.92f), shape)
+        Column(modifier.width(if (isTv) 360.dp else 320.dp).background(Palette.pane(0.92f), shape)
             .border(1.dp, Color.White.copy(alpha = 0.14f), shape).padding(8.dp)) {
             video(Modifier.fillMaxWidth().aspectRatio(16f / 9f).card(RoundedCornerShape(10.dp), focusScale = 1.03f) { open() })
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {

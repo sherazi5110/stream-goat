@@ -254,7 +254,7 @@ fun YouTubeScreen() {
 @Composable
 private fun Rail(page: YtPage) {
     Column(Modifier.width(if (isTv) 96.dp else 80.dp).fillMaxHeight().padding(bottom = 12.dp)
-        .background(Palette.surface.copy(alpha = 0.72f), RoundedCornerShape(20.dp)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
+        .background(Palette.pane(0.72f), RoundedCornerShape(20.dp)).border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(20.dp))
         .padding(vertical = 12.dp, horizontal = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         YtTab.sections.forEach { (name, icon) ->
             val on = (page as? YtPage.Section)?.name == name
@@ -281,7 +281,7 @@ private fun TopRow(onSignIn: () -> Unit) {
             keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = {
                 YtTab.query.trim().takeIf { it.isNotEmpty() }?.let { q -> YtTab.feeds.remove(YtPage.Search(q)); YtTab.go(YtPage.Search(q)) }
             }),
-            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface.copy(alpha = 0.72f), focusedContainerColor = Palette.surface,
+            colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.pane(0.72f), focusedContainerColor = Palette.surface,
                 unfocusedBorderColor = Color.White.copy(alpha = 0.12f), focusedBorderColor = Palette.accent),
             modifier = Modifier.weight(1f).widthIn(max = 720.dp).dpadLeaves())
         // Refresh: the page showing (Home: new recommendations) loads again. Tapping the section you're on does it too.
@@ -354,7 +354,7 @@ private fun VideoCard(item: Yt.Item, tall: Boolean, onClick: () -> Unit) {
     Column(Modifier.fillMaxWidth().card(shape, focusScale = 1.03f, onLongClick = item.channelId?.let { id ->
         { YtTab.go(YtPage.Channel(item.copy(videoId = null, playlistId = null, type = com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_CHANNEL, channelId = id, title = item.subtitle.substringBefore('•').trim()))) }
     }, onClick = onClick)
-        .background(Palette.surface.copy(alpha = 0.72f), shape).border(1.dp, Color.White.copy(alpha = 0.12f), shape)) {
+        .background(Palette.pane(0.72f), shape).border(1.dp, Color.White.copy(alpha = 0.12f), shape)) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (tall) 9f / 16f else 16f / 9f).clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))) {
             NetImage(item.thumbnail, Modifier.fillMaxSize())
             val badge = when {
