@@ -431,7 +431,8 @@ class ExoEngine(context: Context) : PlaybackEngine {
         val key = "$lang|$text"
         if (!liveAsked.add(key)) return
         liveScope.launch {
-            val t = runCatching { io.github.sherazi5110.cloudstream.SubtitleTranslator.translateTexts(listOf(text), lang).first() }.getOrNull()
+            // One line at a time as it shows: Google Translate (an AI call per line would be slow and costly).
+            val t = runCatching { io.github.sherazi5110.cloudstream.SubtitleTranslator.translateTexts(listOf(text), lang, useAi = false).first() }.getOrNull()
             if (t == null) { liveAsked.remove(key); return@launch }
             liveCache[key] = t
             main.post { if (liveTranslate == lang) styledSubs?.setCues(styled(player.currentCues.cues)) }

@@ -60,7 +60,9 @@ object SubtitleTranslator {
     /** Translates [input] into [lang]; returns the translated SRT file (from the cache when it exists). */
     suspend fun translateFile(input: File, lang: String, cacheDir: File): File = withContext(Dispatchers.IO) {
         val bytes = input.readBytes()
-        val key = MessageDigest.getInstance("SHA-1").digest(bytes + lang.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
+        // The AI service and model are part of the key: changing them translates again.
+        val engine = if (AiTranslator.ready) "${AiTranslator.provider}|${AiTranslator.model}" else "google"
+        val key = MessageDigest.getInstance("SHA-1").digest(bytes + lang.toByteArray() + engine.toByteArray()).take(8).joinToString("") { "%02x".format(it) }
         val out = File(cacheDir.apply { mkdirs() }, "translated-$key.$lang.srt")
         if (out.isFile && out.length() > 0) return@withContext out
         val cues = parse(String(bytes, Charsets.UTF_8))
@@ -69,8 +71,25 @@ object SubtitleTranslator {
         out
     }
 
-    /** Each text translated; line breaks inside a cue are kept. */
-    suspend fun translateTexts(texts: List<String>, lang: String): List<String> {
+    /** The last AI problem (shown once), when a batch went to Google Translate instead. */
+    @Volatile var lastAiError: String? = null
+
+    /**
+     * Each text translated; line breaks inside a cue are kept. With AI translation set up (Settings → Metadata and
+     * integrations) the lines go to the AI 60 at a time, so it sees the conversation; a batch it can't do goes to
+     * Google Translate instead.
+     */
+    suspend fun translateTexts(texts: List<String>, lang: String, useAi: Boolean = true): List<String> = withContext(Dispatchers.IO) {
+        if (!useAi || !AiTranslator.ready) return@withContext googleTexts(texts, lang)
+        lastAiError = null
+        texts.chunked(60).flatMap { batch ->
+            runCatching { AiTranslator.translate(batch.map { it.replace("\n", " ␤ ") }, languageName(lang)).map(::restore) }
+                .onFailure { lastAiError = it.message; android.util.Log.w("translate", "AI: ${it.message}") }
+                .getOrNull() ?: googleTexts(batch, lang)
+        }
+    }
+
+    private fun googleTexts(texts: List<String>, lang: String): List<String> {
         val out = ArrayList<String>(texts.size)
         var i = 0
         while (i < texts.size) {

@@ -837,13 +837,19 @@ class PlayerController(
             return
         }
         translating = name
-        App.toast("Translating subtitles to $name…")
+        App.toast(if (io.github.sherazi5110.cloudstream.AiTranslator.ready) "Translating subtitles to $name with AI…" else "Translating subtitles to $name…")
         scope.launch {
             try {
                 val src = translateSourceFile() ?: throw java.io.IOException("No subtitles to translate")
                 val out = io.github.sherazi5110.cloudstream.SubtitleTranslator.translateFile(src, lang, java.io.File(App.context.cacheDir, "subtitles"))
                 addSubtitleFile(out, "$from → $name")
-                App.toast("Subtitles: $name (translated)")
+                val ai = io.github.sherazi5110.cloudstream.AiTranslator
+                val aiError = io.github.sherazi5110.cloudstream.SubtitleTranslator.lastAiError
+                App.toast(when {
+                    !ai.ready -> "Subtitles: $name (translated)"
+                    aiError != null -> "Subtitles: $name. Some lines used Google Translate: $aiError"
+                    else -> "Subtitles: $name (translated by ${ai.provider.label})"
+                })
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 App.toast("Couldn't translate: ${t.message ?: t}")

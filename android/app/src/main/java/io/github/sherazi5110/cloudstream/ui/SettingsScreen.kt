@@ -729,6 +729,7 @@ private fun LiveTvSection() {
 
 @Composable
 private fun MetadataSection() {
+    AiTranslationSettings()
     Heading("MDBList")
     var mdbKey by remember { mutableStateOf(Settings.mdblistKey) }
     androidx.compose.material3.OutlinedTextField(mdbKey, { mdbKey = it.trim(); Settings.mdblistKey = it.trim() }, singleLine = true,
@@ -1140,4 +1141,52 @@ private fun MdbBrowse(onClose: () -> Unit, onToggle: (String) -> Unit) {
             }
         }
     }
+}
+
+/** Settings → Metadata & integrations → AI subtitle translation: the service, your API key and the model. */
+@Composable
+private fun AiTranslationSettings() {
+    val ai = io.github.sherazi5110.cloudstream.AiTranslator
+    Heading("AI subtitle translation")
+    var provider by remember { mutableStateOf(ai.provider) }
+    ChoiceChips(io.github.sherazi5110.cloudstream.AiTranslator.Provider.entries.toList(), { it.label }, { it == provider }) { p ->
+        provider = p; ai.provider = p
+    }
+    if (provider == io.github.sherazi5110.cloudstream.AiTranslator.Provider.OFF) {
+        Hint("Translate subtitles with an AI on your own API key (Claude, OpenAI, OpenRouter, Groq, DeepSeek, Gemini or a local server). " +
+            "It reads many lines at once, so names, jokes and tone come through better than with Google Translate, which is used when this is off.")
+        return
+    }
+    var key by remember(provider) { mutableStateOf(ai.apiKey) }
+    var model by remember(provider) { mutableStateOf(ai.model) }
+    var base by remember(provider) { mutableStateOf(ai.baseUrl) }
+    val field = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp)
+    androidx.compose.material3.OutlinedTextField(key, { key = it.trim(); ai.apiKey = it }, singleLine = true, modifier = field,
+        label = { Text("API key (paste it here)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+    androidx.compose.material3.OutlinedTextField(model, { model = it; ai.model = it }, singleLine = true, modifier = field,
+        label = { Text("Model") }, placeholder = { Text(ai.defaultModel(provider).ifBlank { if (provider == io.github.sherazi5110.cloudstream.AiTranslator.Provider.GEMINI) "a Gemini model name" else "the service's model name" }) })
+    if (provider == io.github.sherazi5110.cloudstream.AiTranslator.Provider.OPENAI) androidx.compose.material3.OutlinedTextField(base, { base = it; ai.baseUrl = it }, singleLine = true, modifier = field,
+        label = { Text("Service address") }, placeholder = { Text(ai.defaultBase(provider)) })
+    Hint(when (provider) {
+        io.github.sherazi5110.cloudstream.AiTranslator.Provider.CLAUDE -> "Your key from the Claude Console (console.anthropic.com → API keys). The model is ${ai.defaultModel(provider)} unless you type another."
+        io.github.sherazi5110.cloudstream.AiTranslator.Provider.OPENAI -> "OpenAI or any service with the same API: OpenRouter (https://openrouter.ai/api/v1), Groq (https://api.groq.com/openai/v1), " +
+            "DeepSeek (https://api.deepseek.com/v1), or LM Studio / Ollama on your network (no key needed). Type the model name the service uses."
+        else -> "Your key from Google AI Studio. Type the Gemini model to use."
+    } + " The key stays on this device: backups and cloud sync leave it out, and it's sent only to this service. The service's own prices apply.")
+    var testing by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    PillButton(if (testing) "Testing…" else "Test", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
+        if (testing) return@PillButton
+        if (!ai.ready) { result = "Add an API key and a model first"; return@PillButton }
+        testing = true; result = null
+        scope.launch {
+            result = withContext(Dispatchers.IO) {
+                runCatching { ai.translate(listOf("Where are you going?", "I'll be right back."), "Spanish").joinToString("  /  ") }
+                    .fold({ "Works: $it" }, { "Didn't work: ${it.message}" })
+            }
+            testing = false
+        }
+    }
+    result?.let { Hint(it) }
 }
