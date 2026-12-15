@@ -249,8 +249,12 @@ fun SourcePicker(state: HomeState, modifier: Modifier = Modifier, plain: Boolean
 @Composable
 private fun SourceList(state: HomeState, onClose: () -> Unit) {
     var filter by remember { mutableStateOf("") }
+    // A media type to show (as the official app's chips: Movies, TV series, Anime, Livestreams…); null = all.
+    var kind by remember { mutableStateOf<com.lagradost.cloudstream3.TvType?>(null) }
     val pins = io.github.sherazi5110.cloudstream.Settings.pinnedProviders
-    val shown = state.providers.filter { filter.isBlank() || it.name.contains(filter.trim(), ignoreCase = true) }
+    val kinds = remember(state.providers) { pickerKinds.filter { k -> state.providers.any { k in it.supportedTypes } } }
+    val shown = state.providers.filter { (filter.isBlank() || it.name.contains(filter.trim(), ignoreCase = true)) && (kind == null || kind in it.supportedTypes) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val start = state.providers.indexOfFirst { it == state.api }.coerceAtLeast(0)
     val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (start - 2).coerceAtLeast(0))
     val current = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -272,8 +276,21 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
                         Text(api.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false))
                         if (pinned) Icon(Icons.Filled.Star, "Pinned", tint = Palette.accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
+                        // The extension's own settings (its sources, which channels…), as the official app's button.
+                        val settings = remember(api) { settingsOf(api) }
+                        if (settings != null) {
+                            Box(Modifier.weight(1f))
+                            IconAction(Icons.Filled.Tune, "${api.name} settings") {
+                                runCatching { settings(ctx.findActivity() ?: ctx) }.onFailure { io.github.sherazi5110.cloudstream.App.toast("Couldn't open its settings: ${it.message ?: it}") }
+                            }
+                        }
                     }
                 }
+            }
+            if (kinds.size > 1) androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                item { Chip("All", kind == null, compact = true) { kind = null } }
+                items(kinds.size) { i -> val k = kinds[i]; Chip(kindLabel(k), kind == k, compact = true) { kind = if (kind == k) null else k } }
             }
             // Installed extensions that aren't in this list, and why (one was installed but missing, with no reason given).
             val missing = remember(state.providers) { missingFromHome() }
@@ -766,3 +783,18 @@ private fun missingFromHome(): List<String> {
         }
     }
 }
+
+private val pickerKinds: List<com.lagradost.cloudstream3.TvType> = listOf("Movie", "TvSeries", "Anime", "AsianDrama", "Cartoon", "Documentary", "Live", "Others")
+    .map { com.lagradost.cloudstream3.TvType.valueOf(it) }
+
+private fun kindLabel(t: com.lagradost.cloudstream3.TvType) = when (t) {
+    com.lagradost.cloudstream3.TvType.Movie -> "Movies"; com.lagradost.cloudstream3.TvType.TvSeries -> "TV series"
+    com.lagradost.cloudstream3.TvType.AsianDrama -> "Asian drama"; com.lagradost.cloudstream3.TvType.Cartoon -> "Cartoons"
+    com.lagradost.cloudstream3.TvType.Documentary -> "Documentaries"; com.lagradost.cloudstream3.TvType.Live -> "Livestreams"
+    else -> t.name
+}
+
+/** The settings screen of the extension that added [api], if it has one. */
+private fun settingsOf(api: com.lagradost.cloudstream3.MainAPI): ((android.content.Context) -> Unit)? =
+    io.github.sherazi5110.cloudstream.PluginManager.loaded.values.firstOrNull { it.instance.filename == api.sourcePlugin }
+        ?.let { (it.instance as? com.lagradost.cloudstream3.plugins.Plugin)?.openSettings }
