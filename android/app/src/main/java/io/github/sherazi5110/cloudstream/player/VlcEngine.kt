@@ -19,7 +19,7 @@ class VlcEngine : PlaybackEngine {
     private val player = MediaPlayer(Vlc.lib)
     @Volatile override var opening = false
         private set
-    private var layout: VLCVideoLayout? = null
+    @Volatile private var layout: VLCVideoLayout? = null
     override val view: View? get() = layout
     private var zoom = Zoom.FIT
 
@@ -107,17 +107,24 @@ class VlcEngine : PlaybackEngine {
 
     override fun attach(view: View, hdr: Boolean) {
         val l = view as? VLCVideoLayout ?: return
-        if (layout != null) player.detachViews()
+        // A detach for the previous picture may still be waiting on VLC's thread (see detach): VLC then still holds the
+        // old picture and refused the new one, closing the app (#135, "Can't set view when already attached").
+        if (layout != null || runCatching { player.vlcVout.areViewsAttached() }.getOrDefault(false)) runCatching { player.detachViews() }
         layout = l
         // TextureView, so pinch-to-zoom (a view transform) also scales the picture; SurfaceView for HDR.
-        player.attachViews(l, null, true, !hdr)
+        runCatching { player.attachViews(l, null, true, !hdr) }.onFailure {
+            android.util.Log.w("vlc", "attach refused (${it.message?.take(80)}): letting go of the old picture and trying again")
+            runCatching { player.detachViews() }
+            runCatching { player.attachViews(l, null, true, !hdr) }
+        }
         val scale = zoom.scale
         VlcThread.run { player.videoScale = scale }
     }
 
     // Detaching waits for libVLC's lock, which a stuck network read can hold for seconds: never on the main thread
     // (switching a stalled live channel from VLC to ExoPlayer froze the app: "not responding").
-    override fun detach(view: View) { if (view === layout) { layout = null; val p = player; VlcThread.run { p.detachViews() } } }
+    // Only if no new picture was attached meanwhile (it would have been taken off again: a black screen).
+    override fun detach(view: View) { if (view === layout) { layout = null; val p = player; VlcThread.run { if (layout == null) p.detachViews() } } }
 
     override fun release() {
         listener = null
