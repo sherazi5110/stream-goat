@@ -82,7 +82,12 @@ object YtSession {
         val ctx = App.context
         val http = DefaultHttpDataSource.Factory().setUserAgent(YouTubeApi.MEDIA_USER_AGENT).setAllowCrossProtocolRedirects(true)
         // 30 s already played stays in memory, so stepping back (by hand or after a live stall) plays at once.
-        val load = androidx.media3.exoplayer.DefaultLoadControl.Builder().setBackBuffer(30_000, true).build()
+        // MeeTube's buffer: starts once half a second is in (stock waited a full second), resumes after 1.5 s (was 2),
+        // keeps 50–75 s ahead, and the time targets win over the memory cap.
+        val load = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+            .setBufferDurationsMs(50_000, 75_000, 500, 1_500)
+            .setBackBuffer(30_000, true)
+            .setPrioritizeTimeOverSizeThresholds(true).build()
         data = DefaultDataSource.Factory(ctx, http)
         return ExoPlayer.Builder(ctx).setMediaSourceFactory(DefaultMediaSourceFactory(data!!))
             .setLoadControl(load).build().apply {
@@ -97,6 +102,9 @@ object YtSession {
                     if (isPlaying) { io.github.sherazi5110.cloudstream.Music.pauseForVideo(); io.github.sherazi5110.cloudstream.PodcastPlayer.pause() }
                 }
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { height = videoSize.height; width = videoSize.width }
+                override fun onRenderedFirstFrame() {
+                    if (!firstFrameNoted && openedAt > 0) { firstFrameNoted = true; trace("first picture ${System.currentTimeMillis() - openedAt} ms after opening") }
+                }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
                     if (reason == Player.DISCONTINUITY_REASON_SEEK) lastSeekAt = System.currentTimeMillis()
                 }
@@ -123,6 +131,7 @@ object YtSession {
         if (item?.videoId == id) { if (!player.isPlaying && error == null) player.play(); return }
         saveHistory()
         trace("open ${v.title.take(60)} ($id)${if (v.live) " LIVE" else ""}")
+        openedAt = System.currentTimeMillis(); firstFrameNoted = false
         item = v; meta = null; error = null; subtitles = emptyList(); subChoice = null; audioOnly = false
         links.clear(); linkIndex = 0; triedBackup = false; freshTries = 0; recoveredAt = 0; netTries = 0
         player.stop(); player.clearMediaItems()
@@ -191,7 +200,9 @@ object YtSession {
             if (attempt > 0) { withContext(Dispatchers.IO) { Yt.afterRefusedStream(id) }; delay(1500L * attempt) }
             if (item?.videoId != id) return
             val found = mutableListOf<ExtractorLink>(); val subs = mutableListOf<SubtitleFile>()
+            val asked = System.currentTimeMillis()
             val r = runCatching { YouTubeApi.loadLinks(YouTubeApi.data(v), false, { subs += it }, { found += it }) }
+            trace("YouTube answered in ${System.currentTimeMillis() - asked} ms")
             r.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it; last = it }
             trace("links, try ${attempt + 1}: " + if (found.isEmpty()) "none (${last?.let(io.github.sherazi5110.cloudstream.PlaybackTrace::describe) ?: "empty answer"})"
                 else found.joinToString { it.name })
@@ -260,6 +271,9 @@ object YtSession {
     }
 
     private fun trace(text: String) = io.github.sherazi5110.cloudstream.PlaybackTrace.note("yt", text)
+    /** When the video was opened, to see where a slow start spends its time (asking YouTube, or loading). */
+    private var openedAt = 0L
+    private var firstFrameNoted = false
 
     private fun recover(e: androidx.media3.common.PlaybackException) {
         val at = player.currentPosition
