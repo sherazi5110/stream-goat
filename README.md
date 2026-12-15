@@ -10,9 +10,21 @@ Created by <b>Syed Ali Hamza</b></p>
 
 ![Stream Goat: Home](docs/screenshots/home.jpg)
 
-> **13.0 is out.** Everything below marked 13.0 is in the [latest release](https://github.com/sherazi5110/stream-goat/releases/latest). The Mac and Linux apps are built and checked automatically but haven't been tested by hand yet, so please report anything odd.
+> **14.0 is out.** Everything below marked 14.0 is in the [latest release](https://github.com/sherazi5110/stream-goat/releases/latest). The big additions are in the Android app; the computer apps get fixes. The Mac and Linux apps are built and checked automatically but haven't been tested by hand yet, so please report anything odd.
 
-> **Disclaimer.** Stream Goat is only a media player and organiser. It does not host, provide, link to or endorse any movies, shows, channels or other content, and it ships with no content sources. You add your own extensions, add-ons and playlists and are responsible for having the rights to whatever you play. Titles, posters and logos belong to their owners and appear in the screenshots only to show how the app looks.
+> [!IMPORTANT]
+> **Disclaimer: use legal sources.** Stream Goat is only a media player and organiser. It does not host, provide,
+> link to or endorse any movies, shows, channels or other content, it ships with **no content sources**, and it is
+> **not affiliated with any extension, add-on, repository, playlist or website**. You add your own, and you are
+> responsible for having the rights to whatever you add and play under the laws where you live.
+>
+> - **Use legal, licensed sources.** Piracy hurts the people who make what you watch. Prefer official services, free
+>   and legal channels (many are in the free Live TV lists), and repositories whose content you're allowed to use.
+> - **The developer doesn't control, check or support third-party sources**, and won't build pirated sites into the
+>   app or help with them. "Your websites" only opens sites *you* add, after a warning, and is your responsibility.
+> - Titles, posters, logos and channel names belong to their owners and appear in the screenshots only to show how the
+>   app looks.
+> - Rights holders with a concern about this repository: please [open an issue](https://github.com/sherazi5110/stream-goat/issues/new).
 
 Stream Goat runs **CloudStream extensions and Stremio add-ons**, from the same repositories the official CloudStream
 Android app uses, with no changes to the extensions. *(Formerly "CloudStream for Linux"; your extensions, profiles,
@@ -35,11 +47,12 @@ library and downloads carry over.)*
 
 ## What it does
 
-> **New in 13.0:** **Chromecast**, **AniList, MyAnimeList and Simkl** sync, a **sleep timer**, **skip intro for films
-> and shows**, **Discover** title pages that look for sources in all your extensions, **Ask** (type or say what you
-> feel like watching), **Local files** as your own library, **downloads with sound and resume**, **play while
-> downloading**, searching **one extension**, an automatic way **past network blocks**, and many speed and crash
-> fixes. [All changes](docs/releases/13.0.0.md) · [13.0.1 fix](docs/releases/13.0.1.md) · [12.0.0 changes](docs/releases/12.0.0.md)
+> **New in 14.0 (Android):** **YouTube built in** (your account, subscriptions, smooth live streams, mixes, a
+> full-screen player with gestures), **Podcasts** (search, follow, recommendations, a half-screen player),
+> **AI subtitles on your own key** (translation, and live subtitles for podcasts), **Your websites** (open a site you
+> add yourself, with pop-ups blocked and its video played in Stream Goat's player), downloads that **pick the audio
+> language** and convert properly, the **remote checked on every new screen**, and many fixes.
+> [All changes](docs/releases/14.0.0.md) · [13.0.0 changes](docs/releases/13.0.0.md) · [13.0.1 fix](docs/releases/13.0.1.md)
 
 - **One app on every screen:** Android phones, tablets and TV, Windows, Mac (Apple Silicon and Intel), Linux and the
   web, with the same look: a floating top bar on TVs, tablets and computers, chips and a floating bar on phones.
@@ -170,7 +183,12 @@ Stream Goat is free, with no ads and no tracking. If you enjoy it, you can suppo
 
 ## License
 
-GPL-3.0, the same as CloudStream, whose library sources this project compiles.
+GPL-3.0, the same as CloudStream, whose library sources this project compiles. Credits and the licences of the
+other free software it uses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+The **Stream Goat name and goat logo** are not covered by the GPL: forks are welcome under the GPL-3.0, with their own
+name and icon. See [TRADEMARK.md](TRADEMARK.md). Official builds are only those on this repository's releases page and
+website.
 
 The built-in player uses [libVLC](https://www.videolan.org/vlc/libvlc.html) (LGPL-2.1, from your system's VLC packages) through [vlcj](https://github.com/caprica/vlcj) (GPL-3.0). Online subtitles come from the OpenSubtitles Stremio addon.
 
