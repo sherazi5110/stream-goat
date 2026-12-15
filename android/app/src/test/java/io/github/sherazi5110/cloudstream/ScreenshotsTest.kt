@@ -653,3 +653,28 @@ class DonateBannerPhoneTest {
         }
     }
 }
+
+class PodcastsTabTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2360, screenHeight = 1490,
+        density = com.android.resources.Density.XHIGH, orientation = com.android.resources.ScreenOrientation.LANDSCAPE), maxPercentDifference = 0.1)
+
+    @Test fun tablet() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        // As the app does at start (Yt.init): the YouTube row's request fails here, with no network.
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setErrorHandler { }
+        io.github.sherazi5110.cloudstream.ui.tvForTests = false
+        try {
+            paparazzi.snapshot("podcasts-tablet") {
+                CloudStreamTheme {
+                    androidx.compose.runtime.CompositionLocalProvider(io.github.sherazi5110.cloudstream.ui.LocalWide provides true) {
+                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                            io.github.sherazi5110.cloudstream.ui.PodcastsScreen()
+                        }
+                    }
+                }
+            }
+        } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
+    }
+}

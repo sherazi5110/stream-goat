@@ -91,7 +91,7 @@ object YtSession {
                     if (isPlaying) playedOnce = true
                     // Playing after all (another stream, or a fresh link): an earlier "couldn't play" is no longer true.
                     if (isPlaying) error = null
-                    if (isPlaying) io.github.sherazi5110.cloudstream.Music.pauseForVideo()
+                    if (isPlaying) { io.github.sherazi5110.cloudstream.Music.pauseForVideo(); io.github.sherazi5110.cloudstream.PodcastPlayer.pause() }
                 }
                 override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { height = videoSize.height; width = videoSize.width }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {

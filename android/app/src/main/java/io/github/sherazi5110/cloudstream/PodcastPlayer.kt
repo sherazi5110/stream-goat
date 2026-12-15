@@ -41,6 +41,32 @@ object PodcastPlayer {
         private set
     var speed by mutableFloatStateOf(1f)
     var error by mutableStateOf<String?>(null)
+    /** Trim silence: quiet gaps are skipped. */
+    var trimSilence by mutableStateOf(false)
+        private set
+    /** Sleep: the time the episode pauses (ms since epoch), -1 at the end of the episode, 0 off. */
+    var sleepAt by mutableLongStateOf(0L)
+        private set
+    /** Episodes saved to play next, in order. */
+    var queue by mutableStateOf<List<Pair<Podcasts.Show, Podcasts.Episode>>>(emptyList())
+        private set
+
+    fun enqueue(s: Podcasts.Show, e: Podcasts.Episode) {
+        if (queue.none { it.second.guid == e.guid } && episode?.guid != e.guid) queue = queue + (s to e)
+    }
+    fun dequeue(e: Podcasts.Episode) { queue = queue.filter { it.second.guid != e.guid } }
+
+    fun trimSilence(on: Boolean) { trimSilence = on; created?.skipSilenceEnabled = on }
+
+    /** Off → 15 min → 30 min → end of episode → off. */
+    fun cycleSleep() {
+        sleepAt = when {
+            sleepAt == 0L -> System.currentTimeMillis() + 15 * 60_000
+            sleepAt > 0 && sleepAt - System.currentTimeMillis() <= 15 * 60_000 -> System.currentTimeMillis() + 30 * 60_000
+            sleepAt > 0 -> -1L
+            else -> 0L
+        }
+    }
 
     // ---------- live subtitles
     var subtitlesOn by mutableStateOf(false)
@@ -73,7 +99,15 @@ object PodcastPlayer {
                     playing = isPlaying
                     if (isPlaying) { error = null; Music.pauseForVideo(); io.github.sherazi5110.cloudstream.ui.YtSession.pause() } else save()
                 }
-                override fun onPlaybackStateChanged(state: Int) { loading = state == Player.STATE_BUFFERING }
+                override fun onPlaybackStateChanged(state: Int) {
+                    loading = state == Player.STATE_BUFFERING
+                    if (state == Player.STATE_ENDED) {
+                        save()
+                        // Sleep at the end of the episode: stop here. Otherwise the next saved episode plays.
+                        if (sleepAt == -1L) { sleepAt = 0; return }
+                        queue.firstOrNull()?.let { (s, e) -> queue = queue.drop(1); play(s, e) }
+                    }
+                }
                 override fun onPlayerError(e: androidx.media3.common.PlaybackException) { error = "Couldn't play this episode (${e.errorCodeName})" }
                 override fun onPositionDiscontinuity(old: Player.PositionInfo, new: Player.PositionInfo, reason: Int) {
                     // A jump outside the lines made so far: they start again from there.
@@ -94,6 +128,8 @@ object PodcastPlayer {
         coveredFrom = start; coveredUntil = start
         player.setMediaItem(MediaItem.fromUri(e.audioUrl), start)
         player.setPlaybackSpeed(speed)
+        player.skipSilenceEnabled = trimSilence
+        dequeue(e)
         player.prepare(); player.play()
         if (ticker?.isActive != true) ticker = App.scope.launch(Dispatchers.Main) {
             while (true) {
@@ -101,6 +137,7 @@ object PodcastPlayer {
                     position = p.currentPosition; duration = p.duration.coerceAtLeast(0)
                     if (p.isPlaying && System.currentTimeMillis() - lastSave > 10_000) save()
                     if (subtitlesOn && p.isPlaying) feedSubtitles()
+                    if (sleepAt > 0 && System.currentTimeMillis() >= sleepAt) { sleepAt = 0; p.pause() }
                 }
                 delay(400)
             }

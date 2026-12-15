@@ -54,6 +54,13 @@ object Yt {
 
     fun init(context: Context) {
         if (ready) return
+        // The engine works with RxJava: a request that fails after its screen stopped listening (you left the page)
+        // has nowhere to report, and RxJava then ends the app. Those are logged instead, as MeeTube does.
+        runCatching {
+            if (io.reactivex.rxjava3.plugins.RxJavaPlugins.getErrorHandler() == null) io.reactivex.rxjava3.plugins.RxJavaPlugins.setErrorHandler { e ->
+                android.util.Log.w("yt", "late engine error: ${(if (e is io.reactivex.rxjava3.exceptions.UndeliverableException) e.cause else e)}")
+            }
+        }
         // InnerTube over HTTP/2 (MeeTube): its pings keep a mobile network's connection alive; over HTTP/1.1 a reused
         // dead connection stalled a request 7–8 s. Has to run before the engine builds its client.
         runCatching { com.liskovsoft.sharedutils.okhttp.OkHttpManager.setPreferHttp2(true) }
