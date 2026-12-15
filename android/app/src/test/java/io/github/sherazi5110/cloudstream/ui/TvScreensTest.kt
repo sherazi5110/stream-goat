@@ -64,11 +64,18 @@ class TvScreensTest {
 
     private fun settle() { repeat(3) { rule.waitForIdle(); shadowOf(Looper.getMainLooper()).idle() }; rule.waitForIdle() }
     /** A key press, to whatever has the selection (a pop-up has its own window). */
-    private fun press(key: Key) {
-        val target = rule.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty()
-        (if (target) rule.onAllNodes(isFocused()).onFirst() else rule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst()).performKeyInput { pressKey(key) }
+    private fun press(key: Key, at: Int? = null) {
+        // With a dialog open each window has a selection: the press goes to the one just selected ([at]).
+        val node = at?.let { id -> rule.onAllNodes(SemanticsMatcher("node $id") { it.id == id }).fetchSemanticsNodes().isNotEmpty() }
+        when {
+            node == true -> rule.onAllNodes(SemanticsMatcher("node $at") { it.id == at }).onFirst().performKeyInput { pressKey(key) }
+            rule.onAllNodes(isFocused()).fetchSemanticsNodes().isNotEmpty() -> rule.onAllNodes(isFocused()).onFirst().performKeyInput { pressKey(key) }
+            else -> rule.onAllNodes(androidx.compose.ui.test.isRoot()).onFirst().performKeyInput { pressKey(key) }
+        }
         settle()
     }
+    /** The selected node, in the window that has the dialog when one is open (its selection is the last one listed). */
+    private fun selected(): SemanticsNode? = rule.onAllNodes(isFocused()).fetchSemanticsNodes().lastOrNull()
 
     /** A node in words: its text or label (what a person would call the button). */
     private fun name(n: SemanticsNode): String {
@@ -87,7 +94,7 @@ class TvScreensTest {
         return runCatching {
             rule.onAllNodes(SemanticsMatcher("node ${n.id}") { it.id == n.id }).onFirst()
                 .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
-            settle(); focusedNode()?.id == n.id
+            settle(); rule.onAllNodes(isFocused()).fetchSemanticsNodes().any { it.id == n.id }
         }.getOrDefault(false)
     }
     private fun focusedNode(): SemanticsNode? = rule.onAllNodes(isFocused()).fetchSemanticsNodes().firstOrNull()
@@ -106,10 +113,10 @@ class TvScreensTest {
             var moved = false; var tried = 0
             for (k in listOf(Key.DirectionRight, Key.DirectionDown, Key.DirectionLeft, Key.DirectionUp)) {
                 if (!focusNode(id, label)) continue   // gone (a list scrolled it away)
-                val from = focusedNode()?.id
+                val from = selected()?.id
                 tried++
-                press(k)
-                val f = focusedNode()
+                press(k, from)
+                val f = selected()
                 assertTrue("the selection was lost: $label + $k", f != null)
                 if (f!!.id != from) moved = true
                 val n = name(f)
@@ -263,5 +270,13 @@ class TvScreensTest {
             show { PodcastsScreen() }
             assertReached(reach(startAt = "Queue"), listOf("Queue", "Case 361", "Remove Case 361"))
         } finally { PodcastPlayer.dequeue(e2); setState(ui, "dockTab", "subtitles"); setState(PodcastPlayer, "episode", null) }
+    }
+
+    @Test fun `extensions - Your websites, and its warning before adding one`() {
+        io.github.sherazi5110.cloudstream.WebSites.accepted = false
+        show { ExtensionsScreen() }
+        assertReached(reach(), listOf("Add repository", "Add from phone", "Add a website"))
+        rule.onAllNodes(androidx.compose.ui.test.hasText("Add a website").and(hasClickAction())).onFirst().performClick(); settle()
+        assertReached(reach(startAt = "I understand"), listOf("I understand", "Cancel"))
     }
 }

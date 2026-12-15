@@ -56,6 +56,8 @@ object GlitchReport {
         Screen.ProviderTests -> "Test all extensions"
         Screen.Discover -> "Discover"
         is Screen.YtWatch -> "YouTube: ${screen.item.title} (${screen.item.videoId})"
+        // Which site isn't put in a public report: it's the person's own.
+        is Screen.WebSite -> "One of Your websites"
     }
 
     /** Starts a report about what [activity] shows now: takes the picture first, then opens the form. */

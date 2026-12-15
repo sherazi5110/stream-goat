@@ -92,6 +92,9 @@ fun ExtensionsScreen() {
     }
 
     var stremio by remember { mutableStateOf(false) }
+    var sites by remember { mutableStateOf(io.github.sherazi5110.cloudstream.WebSites.all()) }
+    var addingSite by remember { mutableStateOf(false) }
+    if (addingSite) AddWebsiteDialog({ addingSite = false }) { sites = io.github.sherazi5110.cloudstream.WebSites.all(); addingSite = false }
     var query by remember { mutableStateOf("") }
     val shownInstalled = remember(installed, query) { installed.filter { matches(query, it.name ?: it.internalName, it.internalName) } }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -127,6 +130,23 @@ fun ExtensionsScreen() {
                     }
                     if (!isTv) PillButton("From file", Icons.Filled.FileOpen, primary = false, compact = true) { picker.launch(arrayOf("*/*")) }
                 }
+            }
+            // Sites the person adds themselves, opened like an extension (the app ships none and doesn't check them).
+            item { SectionTitle("Your websites", Modifier.padding(top = 20.dp, bottom = 4.dp)) }
+            if (sites.isEmpty()) item {
+                Text("Add a site you use to watch: it opens here with pop-ups and jumps to other sites blocked, and a video it plays " +
+                    "can be watched in Stream Goat's player. You add it yourself; Stream Goat doesn't provide or check any site.",
+                    style = MaterialTheme.typography.bodyMedium)
+            }
+            uniqueItems(sites, key = { "site|${it.url}" }) { site ->
+                ListRow(site.name, site.url, null, onClick = { Nav.open(Screen.WebSite(site.url, site.name)) }) {
+                    IconAction(Icons.Filled.Delete, "Remove ${site.name}") {
+                        Confirm.ask("Remove ${site.name}?", "It's removed from Your websites.", "Remove") { io.github.sherazi5110.cloudstream.WebSites.remove(site); sites = io.github.sherazi5110.cloudstream.WebSites.all() }
+                    }
+                }
+            }
+            item {
+                PillButton("Add a website", Icons.Filled.Add, primary = false, compact = true, modifier = Modifier.padding(top = 4.dp)) { addingSite = true }
             }
             item { SectionTitle("Repositories", Modifier.padding(top = 20.dp, bottom = 4.dp)) }
             if (repos.isEmpty()) item {
@@ -400,5 +420,41 @@ private fun StremioTab() {
                 }
             }
         }
+    }
+}
+
+
+/**
+ * Adding one of "Your websites": the warning first (read and agreed to once), then its address and a name.
+ */
+@Composable
+private fun AddWebsiteDialog(onClose: () -> Unit, onAdded: () -> Unit) {
+    var agreed by remember { mutableStateOf(io.github.sherazi5110.cloudstream.WebSites.accepted) }
+    var url by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    if (!agreed) {
+        SimpleDialog("Before you add a website", onClose, confirm = "I understand", onConfirm = {
+            io.github.sherazi5110.cloudstream.WebSites.accepted = true; agreed = true
+        }) {
+            Text("You're adding a site yourself. Stream Goat doesn't provide, own, check or recommend any website, and has nothing to " +
+                "do with what a site shows.", style = MaterialTheme.typography.bodyMedium)
+            Text("• Sites like these often show ads, fake buttons, scams and pages that try to install apps. Pop-ups, jumps to other " +
+                "sites, opening other apps and downloads are blocked here, but not everything can be.\n" +
+                "• Only watch what you have the right to watch where you live. You're responsible for the sites you add and what you open.\n" +
+                "• Never type passwords or payment details into such a site.", style = MaterialTheme.typography.bodyMedium,
+                color = Palette.muted, modifier = Modifier.padding(top = 10.dp))
+        }
+        return
+    }
+    SimpleDialog("Add a website", onClose, confirm = "Add", onConfirm = {
+        val site = io.github.sherazi5110.cloudstream.WebSites.add(name, url)
+        if (site == null) App.toast("That isn't a web address") else { App.toast("Added ${site.name}"); onAdded() }
+    }) {
+        androidx.compose.material3.OutlinedTextField(url, { url = it }, singleLine = true, label = { Text("Address (example.com)") },
+            modifier = Modifier.fillMaxWidth().remoteStop())
+        androidx.compose.material3.OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name (optional)") },
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp).remoteStop())
+        Text("It opens from Extensions → Your websites. Not checked by Stream Goat.", style = MaterialTheme.typography.bodySmall,
+            color = Palette.muted, modifier = Modifier.padding(top = 8.dp))
     }
 }
