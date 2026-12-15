@@ -367,6 +367,9 @@ object Settings {
     var showMusic: Boolean
         get() = string("show_music", "true").toBoolean()
         set(v) = put("show_music", v.toString())
+    var showPodcasts: Boolean
+        get() = string("show_podcasts", "true").toBoolean()
+        set(v) = put("show_podcasts", v.toString())
 
     var showSports: Boolean
         get() = string("show_sports", "true").toBoolean()

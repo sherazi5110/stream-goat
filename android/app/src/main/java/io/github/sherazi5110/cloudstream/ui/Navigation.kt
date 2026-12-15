@@ -62,13 +62,14 @@ object TopNavState {
 }
 
 /** The tabs in the top bar's pill (TV, tablet) and the phone's section chips, as this profile sees them. */
-internal fun sectionTabs(): List<Tab> = visibleTabs(listOf(Tab.HOME, Tab.LIVE, Tab.SPORTS, Tab.MUSIC, Tab.YOUTUBE))
+internal fun sectionTabs(): List<Tab> = visibleTabs(listOf(Tab.HOME, Tab.LIVE, Tab.SPORTS, Tab.MUSIC, Tab.PODCASTS, Tab.YOUTUBE))
 
 /** Tabs this profile sees: no Live TV for kids unless allowed, no Extensions for kids; the Settings switches. */
 internal fun visibleTabs(tabs: List<Tab>): List<Tab> = tabs.filter { t ->
     when (t) {
         Tab.LIVE -> io.github.sherazi5110.cloudstream.LiveTv.availableToProfile && io.github.sherazi5110.cloudstream.Settings.showLiveTv
         Tab.MUSIC -> io.github.sherazi5110.cloudstream.Settings.showMusic
+        Tab.PODCASTS -> io.github.sherazi5110.cloudstream.Settings.showPodcasts
         Tab.SPORTS -> io.github.sherazi5110.cloudstream.Settings.showSports
         Tab.EXTENSIONS, Tab.MORE -> !ProfileUi.current.kids
         Tab.YOUTUBE -> !ProfileUi.current.kids && io.github.sherazi5110.cloudstream.Settings.showYouTube
@@ -102,7 +103,7 @@ fun TopNav(modifier: Modifier = Modifier) {
                     Wordmark(Modifier.padding(start = 12.dp, end = 14.dp))
                     Row(Modifier.background(Color.Black.copy(alpha = 0.25f), RoundedCornerShape(50)).padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        visibleTabs(listOf(Tab.HOME, Tab.LIVE, Tab.SPORTS, Tab.LIBRARY, Tab.MUSIC, Tab.YOUTUBE)).forEach { TopTab(it) }
+                        visibleTabs(listOf(Tab.HOME, Tab.LIVE, Tab.SPORTS, Tab.LIBRARY, Tab.MUSIC, Tab.PODCASTS, Tab.YOUTUBE)).forEach { TopTab(it) }
                     }
                 }
                 Spacer(Modifier.weight(1f))

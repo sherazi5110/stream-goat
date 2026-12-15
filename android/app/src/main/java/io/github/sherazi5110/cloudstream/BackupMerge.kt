@@ -23,7 +23,7 @@ object BackupMerge {
      * sign-ins (Google Drive, WeTrakr), caches, torrents, crash reports. Never synced, never overwritten.
      */
     val deviceOnly = Regex(
-        "^(app_settings|linux_settings|cloud_backup|crash|torrents|measured_quality)$" +
+        "^(app_settings|linux_settings|cloud_backup|crash|torrents|measured_quality|ai_translate)$" +
             "|^(profile_settings|wetrakr)(@.*)?$|^(WebView|androidx|com\\.google)|cache",
         RegexOption.IGNORE_CASE,
     )

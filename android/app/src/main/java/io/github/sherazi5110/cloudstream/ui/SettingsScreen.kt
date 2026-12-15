@@ -330,6 +330,11 @@ private fun AppearanceSection() {
         music = it; io.github.sherazi5110.cloudstream.Settings.showMusic = it
         if (!it && Nav.tab == Tab.MUSIC) Nav.select(Tab.HOME)
     }
+    var podcasts by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.showPodcasts) }
+    SwitchRow("Podcasts tab", "Off hides the tab (the podcasts you follow stay).", podcasts) {
+        podcasts = it; io.github.sherazi5110.cloudstream.Settings.showPodcasts = it
+        if (!it && Nav.tab == Tab.PODCASTS) Nav.select(Tab.HOME)
+    }
     var sports by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.showSports) }
     SwitchRow("Sports tab", "Off hides the tab (and stops its scores from loading).", sports) {
         sports = it; io.github.sherazi5110.cloudstream.Settings.showSports = it
@@ -1189,4 +1194,34 @@ private fun AiTranslationSettings() {
         }
     }
     result?.let { Hint(it) }
+    SpeechToTextSettings()
+}
+
+/** Speech to text for live podcast subtitles: Whisper (OpenAI-compatible) or Gemini, on your own key. */
+@Composable
+private fun SpeechToTextSettings() {
+    val stt = io.github.sherazi5110.cloudstream.SpeechToText
+    Heading("Live subtitles (speech to text)")
+    var provider by remember { mutableStateOf(stt.provider) }
+    ChoiceChips(io.github.sherazi5110.cloudstream.SpeechToText.Provider.entries.toList(), { it.label }, { it == provider }) { p -> provider = p; stt.provider = p }
+    if (provider == io.github.sherazi5110.cloudstream.SpeechToText.Provider.OFF) {
+        Hint("Podcasts can show live subtitles of what's said, also translated: the audio goes to a speech-to-text service on your own key " +
+            "(OpenAI's Whisper, Groq's Whisper, or Gemini). Claude doesn't take audio, but can still translate the lines (above).")
+        return
+    }
+    var key by remember(provider) { mutableStateOf(stt.apiKey) }
+    var model by remember(provider) { mutableStateOf(stt.model) }
+    var base by remember(provider) { mutableStateOf(stt.baseUrl) }
+    val field = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp)
+    androidx.compose.material3.OutlinedTextField(key, { key = it.trim(); stt.apiKey = it }, singleLine = true, modifier = field,
+        label = { Text("API key (paste it here)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+    androidx.compose.material3.OutlinedTextField(model, { model = it; stt.model = it }, singleLine = true, modifier = field,
+        label = { Text("Model") }, placeholder = { Text(stt.defaultModel(provider).ifBlank { "a Gemini model name" }) })
+    if (provider == io.github.sherazi5110.cloudstream.SpeechToText.Provider.OPENAI)
+        androidx.compose.material3.OutlinedTextField(base, { base = it; stt.baseUrl = it }, singleLine = true, modifier = field,
+            label = { Text("Service address") }, placeholder = { Text("https://api.openai.com/v1") })
+    Hint(if (provider == io.github.sherazi5110.cloudstream.SpeechToText.Provider.OPENAI)
+        "OpenAI: model whisper-1. Groq (faster, cheaper): address https://api.groq.com/openai/v1, model whisper-large-v3-turbo. " +
+            "Uses the translation key above when it's the same service and this box is empty."
+    else "Your key from Google AI Studio and a Gemini model that understands audio.")
 }

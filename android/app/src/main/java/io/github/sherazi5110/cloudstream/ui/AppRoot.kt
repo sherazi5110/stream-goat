@@ -4,6 +4,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.SportsSoccer
 import dev.chrisbanes.haze.hazeSource
@@ -66,6 +67,7 @@ private fun Tab.icon(): ImageVector = when (this) {
     Tab.YOUTUBE -> Icons.Filled.SmartDisplay
     Tab.SPORTS -> Icons.Filled.SportsSoccer
     Tab.MUSIC -> Icons.Filled.MusicNote
+    Tab.PODCASTS -> Icons.Filled.Podcasts
     Tab.EXTENSIONS -> Icons.Filled.Extension
     Tab.MORE -> Icons.Filled.MoreHoriz
 }
@@ -98,6 +100,7 @@ fun AppRoot() {
     // Leaving a tab pauses what it plays: YouTube always, Music unless "Play in the background" is on.
     androidx.compose.runtime.LaunchedEffect(Nav.tab) {
         if (Nav.tab != Tab.YOUTUBE) YtSession.pause()
+        if (Nav.tab != Tab.PODCASTS && !io.github.sherazi5110.cloudstream.Settings.musicBackground) io.github.sherazi5110.cloudstream.PodcastPlayer.pause()
         if (Nav.tab != Tab.MUSIC && io.github.sherazi5110.cloudstream.Music.playing && !io.github.sherazi5110.cloudstream.Settings.musicBackground)
             io.github.sherazi5110.cloudstream.Music.pauseForLeaving()
     }
@@ -169,6 +172,7 @@ private fun Content(top: Screen?, holder: androidx.compose.runtime.saveable.Save
                 Tab.SEARCH -> SearchScreen()
                 Tab.LIBRARY -> LibraryScreen()
                 Tab.MUSIC -> MusicScreen()
+                Tab.PODCASTS -> PodcastsScreen()
                 Tab.YOUTUBE -> YouTubeScreen()
                 Tab.SPORTS -> SportsScreen()
                 Tab.EXTENSIONS -> ExtensionsScreen()
