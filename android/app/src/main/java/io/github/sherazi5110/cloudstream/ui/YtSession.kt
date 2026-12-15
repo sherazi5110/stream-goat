@@ -90,7 +90,7 @@ object YtSession {
             addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(isPlaying: Boolean) {
                     playing = isPlaying
-                    if (isPlaying) playedOnce = true
+                    if (isPlaying) { playedOnce = true; netTries = 0 }
                     // Playing after all (another stream, or a fresh link): an earlier "couldn't play" is no longer true.
                     if (isPlaying) error = null
                     if (isPlaying) { io.github.sherazi5110.cloudstream.Music.pauseForVideo(); io.github.sherazi5110.cloudstream.PodcastPlayer.pause() }
@@ -122,7 +122,7 @@ object YtSession {
         if (item?.videoId == id) { if (!player.isPlaying && error == null) player.play(); return }
         saveHistory()
         item = v; meta = null; error = null; subtitles = emptyList(); subChoice = null; audioOnly = false
-        links.clear(); linkIndex = 0; triedBackup = false; freshTries = 0; recoveredAt = 0
+        links.clear(); linkIndex = 0; triedBackup = false; freshTries = 0; recoveredAt = 0; netTries = 0
         player.stop(); player.clearMediaItems()
         // Settings → YouTube: the quality for this connection (Wi-Fi or mobile data) and the speed.
         val cap = if (metered()) io.github.sherazi5110.cloudstream.Settings.ytQualityData else io.github.sherazi5110.cloudstream.Settings.ytQualityWifi
@@ -131,19 +131,7 @@ object YtSession {
         speed = io.github.sherazi5110.cloudstream.Settings.ytSpeed; player.setPlaybackSpeed(speed)
         loadJob?.cancel()
         loadJob = App.scope.launch {
-            launch {
-                runCatching {
-                    val found = mutableListOf<ExtractorLink>(); val subs = mutableListOf<SubtitleFile>()
-                    YouTubeApi.loadLinks(YouTubeApi.data(v), false, { subs += it }, { found += it })
-                    withContext(Dispatchers.Main) {
-                        if (item?.videoId != id) return@withContext
-                        subtitles = subs
-                        links.clear(); links += found; linkIndex = 0
-                        subChoice = if (io.github.sherazi5110.cloudstream.Settings.ytCaptions) defaultSubtitle() else null
-                        start(found.first(), subChoice?.let { listOfNotNull(subs.getOrNull(it)) }.orEmpty(), 0)
-                    }
-                }.onFailure { if (item?.videoId == id && it !is kotlinx.coroutines.CancellationException && !playing) error = it.message ?: "Couldn't play this video" }
-            }
+            launch { load(v, 0, first = true) }
             launch { loadMeta(id) }
         }
         if (ticker?.isActive != true) ticker = App.scope.launch(Dispatchers.Main) {
@@ -184,6 +172,50 @@ object YtSession {
     }
 
     fun retryMeta() { val id = item?.videoId ?: return; App.scope.launch(Dispatchers.Main) { loadMeta(id) } }
+
+    /**
+     * Fresh links for [v], played from [at]. YouTube sometimes answers nothing for a moment (as MeeTube sees it too):
+     * asked again up to four times, each time from another YouTube client, before "Couldn't play" shows.
+     */
+    private suspend fun load(v: Yt.Item, at: Long, first: Boolean) {
+        val id = v.videoId ?: return
+        var last: Throwable? = null
+        for (attempt in 0 until 4) {
+            if (attempt > 0) { withContext(Dispatchers.IO) { Yt.afterRefusedStream(id) }; delay(1500L * attempt) }
+            if (item?.videoId != id) return
+            val found = mutableListOf<ExtractorLink>(); val subs = mutableListOf<SubtitleFile>()
+            val r = runCatching { YouTubeApi.loadLinks(YouTubeApi.data(v), false, { subs += it }, { found += it }) }
+            r.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it; last = it }
+            if (found.isEmpty()) continue
+            withContext(Dispatchers.Main) {
+                if (item?.videoId != id) return@withContext
+                error = null
+                if (first || subtitles.isEmpty()) subtitles = subs
+                links.clear(); links += found; linkIndex = 0; triedBackup = false
+                if (first) subChoice = if (io.github.sherazi5110.cloudstream.Settings.ytCaptions) defaultSubtitle() else null
+                start(found.first(), subChoice?.let { listOfNotNull(subtitles.getOrNull(it)) }.orEmpty(), at)
+            }
+            return
+        }
+        withContext(Dispatchers.Main) {
+            if (item?.videoId == id && !playing) error = last?.message ?: "YouTube sent nothing for this video"
+        }
+    }
+
+    /** Retry under "Couldn't play": fresh links, from where the video stopped (and Up next again if it's missing). */
+    fun retry() {
+        val v = item ?: return
+        error = null; loading = true; netTries = 0; freshTries = 0
+        val at = resumeAt()
+        loadJob?.cancel()
+        loadJob = App.scope.launch { load(v, at, first = false) }
+        if (meta == null) retryMeta()
+    }
+
+    /** Where the video got to (a live video: the live point). */
+    private fun resumeAt(): Long = if (liveLink) 0L else maxOf(created?.currentPosition ?: 0L, position)
+
+    private var netTries = 0
 
     /** Stops the video and closes the mini player. */
     fun close() {
@@ -232,6 +264,20 @@ object YtSession {
             App.toast("Captions aren't available for this video")
             return
         }
+        // The connection dropped or timed out: the same stream again from the same spot after a moment, as MeeTube does,
+        // instead of switching streams (five times; after that fresh links).
+        val net = e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            e.errorCode == androidx.media3.common.PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+        if (net && netTries < 5) {
+            netTries++
+            App.scope.launch(Dispatchers.Main) {
+                delay(2000L * netTries)
+                if (item?.videoId != id) return@launch
+                player.prepare(); player.play()
+            }
+            return
+        }
+        if (net) { netTries = 0; val v = item ?: return; loadJob?.cancel(); loadJob = App.scope.launch { load(v, at, first = false) }; return }
         // YouTube refused the link (403): routine. Fresh links from another client, twice, before anything else.
         val refused = (e.cause as? androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)?.responseCode == 403
         // YouTube's one-minute wall serves 60 s and refuses the rest: each new wall gets its tries.

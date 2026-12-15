@@ -40,6 +40,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -263,7 +264,7 @@ private fun VideoStage(
                     .border(1.dp, Palette.accent.copy(alpha = 0.5f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
             if (item.live || meta?.isLive == true) Text("● LIVE", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).background(Palette.live, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
-            if (!playing) error?.let { Text(it, color = Color.White, modifier = Modifier.align(Alignment.Center).padding(24.dp)) }
+            if (!playing) error?.let { YtErrorBox(it, Modifier.align(Alignment.Center)) }
             // Only while loading: a live video has no length, and the circle used to spin over it the whole time.
             if (YtSession.loading && error == null) Spinner(Modifier.align(Alignment.Center))
         }
@@ -434,5 +435,15 @@ private fun CommentRow(c: CommentItem) {
             val extra = listOfNotNull(c.likeCount?.takeIf { it.isNotBlank() }?.let { "👍 $it" }, c.replyCount?.takeIf { it.isNotBlank() }?.let { "$it replies" })
             if (extra.isNotEmpty()) Text(extra.joinToString("   "), style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.padding(top = 2.dp))
         }
+    }
+}
+
+/** "Couldn't play" over the video, with Retry: fresh links from where it stopped (the page's Up next and comments stay). */
+@Composable
+internal fun YtErrorBox(message: String, modifier: Modifier = Modifier) {
+    Column(modifier.padding(24.dp).background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(14.dp)).padding(16.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(message, color = Color.White, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        PillButton("Retry", androidx.compose.material.icons.Icons.Filled.Refresh, compact = true, modifier = Modifier.padding(top = 10.dp)) { YtSession.retry() }
     }
 }

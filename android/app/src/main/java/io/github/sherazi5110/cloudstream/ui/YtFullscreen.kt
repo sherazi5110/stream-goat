@@ -116,6 +116,8 @@ internal fun YtFullscreen(
         Gestures(locked = false, onTap = { if (sheet != null) sheet = null else hud = !hud },
             onSeek = { player.seekTo((player.currentPosition + it).coerceAtLeast(0)); poke++ }, onPinch = {})
 
+        // Stopped with an error: the message and Retry (before, full screen just stayed black).
+        if (!playing) YtSession.error?.let { YtErrorBox(it, Modifier.align(Alignment.Center)) }
         AnimatedVisibility(hud, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xC7040305), 0.26f to Color(0x1F040305),
                 0.64f to Color(0x2E040305), 1f to Color(0xEB040305))).padding(horizontal = if (isTv) 34.dp else 20.dp, vertical = if (isTv) 24.dp else 16.dp)) {
