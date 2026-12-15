@@ -115,14 +115,18 @@ class VlcEngine : PlaybackEngine {
         VlcThread.run { player.videoScale = scale }
     }
 
-    override fun detach(view: View) { if (view === layout) { player.detachViews(); layout = null } }
+    // Detaching waits for libVLC's lock, which a stuck network read can hold for seconds: never on the main thread
+    // (switching a stalled live channel from VLC to ExoPlayer froze the app: "not responding").
+    override fun detach(view: View) { if (view === layout) { layout = null; val p = player; VlcThread.run { p.detachViews() } } }
 
     override fun release() {
         listener = null
         player.setEventListener(null)
-        if (layout != null) { player.detachViews(); layout = null }
-        // Stopping waits for the network reads to end (seconds on a slow host): off the main thread.
+        // Stopping waits for the network reads to end (seconds on a slow host): off the main thread, and the views
+        // are let go after it, when libVLC's lock is free.
         val p = player
-        VlcThread.run { p.stop(); p.release() }
+        val attached = layout != null
+        layout = null
+        VlcThread.run { p.stop(); if (attached) p.detachViews(); p.release() }
     }
 }

@@ -16,7 +16,7 @@ android {
         targetSdk = 36
         // CI passes the release tag (-PappVersion=7.0.0); local builds use the numbers below.
         // Test builds use this version: it must be above the latest release, or Android won't install it over it.
-        val version = (findProperty("appVersion") as String?)?.removePrefix("v")?.removePrefix("V") ?: "13.0.1"
+        val version = (findProperty("appVersion") as String?)?.removePrefix("v")?.removePrefix("V") ?: "14.0.0"
         versionName = version
         versionCode = version.let { v ->
             val (major, minor, patch) = (v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 } + listOf(0, 0, 0)).take(3)
@@ -37,6 +37,10 @@ android {
         buildConfigField("String", "ANILIST_CLIENT_ID", quoted("ANILIST_CLIENT_ID"))
         buildConfigField("String", "MAL_CLIENT_ID", quoted("MAL_CLIENT_ID"))
         buildConfigField("String", "SIMKL_CLIENT_ID", quoted("SIMKL_CLIENT_ID"))
+        // Test builds send developer logs to Sentry (DevLog): the project's DSN (public, GitHub variable SENTRY_DSN),
+        // and whether this is a test build (the picture-keys branch, STREAMGOAT_TEST_BUILD=true).
+        buildConfigField("String", "SENTRY_DSN", quoted("SENTRY_DSN"))
+        buildConfigField("boolean", "TEST_BUILD", (System.getenv("STREAMGOAT_TEST_BUILD") == "true").toString())
     }
 
     // The release key comes from the environment (GitHub Actions secrets, see android/README.md) and is never
@@ -73,7 +77,7 @@ android {
     }
 
     // Robolectric (the remote-control tests) reads the app's resources and manifest.
-    testOptions { unitTests.isIncludeAndroidResources = true }
+    testOptions { unitTests.isIncludeAndroidResources = true; unitTests.all { it.systemProperty("yt.live", System.getProperty("yt.live") ?: "") } }
 
     packaging {
         resources.excludes += setOf("META-INF/*.kotlin_module", "META-INF/versions/**", "META-INF/DEPENDENCIES",
@@ -82,6 +86,8 @@ android {
         jniLibs.useLegacyPackaging = true
         // Native libraries that bring their own C++ runtime: keep one copy.
         jniLibs.pickFirsts += setOf("**/libc++_shared.so")
+        // libass comes with both libass-android (anime subtitles) and nextlib (FFmpeg): one copy, the first found.
+        jniLibs.pickFirsts += setOf("**/libass.so")
     }
 
     // One APK per CPU type (smaller downloads), plus a universal one that runs everywhere.
@@ -165,6 +171,9 @@ dependencies {
     // FFmpeg's audio decoders for ExoPlayer (NextLib, GPL-3.0 like this app; the one Next Player uses, built for this
     // Media3 version): Dolby (AC-3, E-AC-3 "DDP"), DTS, TrueHD… on phones without their own decoder, which played
     // such films without sound (issue #78). The device's decoders still come first.
+    // libass for anime-style (ASS/SSA) subtitles in ExoPlayer (Settings → Player → Anime subtitles). Before nextlib:
+    // both carry a libass.so and only one goes in the app (see packaging): this one, whose JNI reads libass's structures.
+    implementation("io.github.peerless2012:ass-media:0.6.0-rc01")
     implementation("io.github.anilbeesetti:nextlib-media3ext:$media3-0.19.0")
     // Torrent streaming (opt-in, Settings → Player): libtorrent through libtorrent4j, native code for each ABI.
     val libtorrent = "2.1.0-39"
@@ -177,6 +186,9 @@ dependencies {
     testImplementation("org.libtorrent4j:libtorrent4j-linux:$libtorrent")
     // NewPipe Extractor, which the official app ships: extensions such as YoutubeProvider (official repository) use it.
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
+    // The YouTube and Music tabs: MeeTube's YouTube engine (sign-in with a code, feeds, playback), see ytengine/.
+    implementation(project(":yt-youtubeapi"))
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-rx3:1.10.2")
     // QR codes for "Add from phone" (scan with the phone's camera).
     implementation("com.google.zxing:core:3.5.3")
 
@@ -198,7 +210,7 @@ tasks.withType<Test>().configureEach { reports.html.required.set(false) }
 // that process with Paparazzi's renderer: it gets a process of its own, right after the other unit tests.
 afterEvaluate {
     val unit = tasks.named<Test>("testDebugUnitTest")
-    unit.configure { filter { excludeTestsMatching("*TorrentStreamingTest"); excludeTestsMatching("*ui.FocusTest"); excludeTestsMatching("*ui.TvScrollMeasureTest"); isFailOnNoMatchingTests = false } }
+    unit.configure { filter { excludeTestsMatching("*TorrentStreamingTest"); excludeTestsMatching("*ui.FocusTest"); excludeTestsMatching("*ui.TvScrollMeasureTest"); excludeTestsMatching("*ui.TvScreensTest"); isFailOnNoMatchingTests = false } }
     // The remote-control tests run in Robolectric's simulated Android, which leaves Paparazzi's renderer unable to
     // start in the same process: they get one of their own too.
     val focus = tasks.register<Test>("focusUnitTest") {
@@ -207,7 +219,7 @@ afterEvaluate {
         classpath = base.classpath
         jvmArgs(base.allJvmArgs.filter { it.startsWith("--add-opens") || it.startsWith("-D") })
         systemProperties(base.systemProperties)
-        filter { includeTestsMatching("*ui.FocusTest"); includeTestsMatching("*ui.TvScrollMeasureTest"); isFailOnNoMatchingTests = false }
+        filter { includeTestsMatching("*ui.FocusTest"); includeTestsMatching("*ui.TvScrollMeasureTest"); includeTestsMatching("*ui.TvScreensTest"); isFailOnNoMatchingTests = false }
         dependsOn(base.dependsOn)
     }
     unit.configure { finalizedBy(focus) }

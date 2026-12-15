@@ -58,6 +58,7 @@ fun GlitchDialog() {
             }
             val saved = if (attach) d.shot?.let { GlitchReport.save(it) } else null
             if (attach && saved == null) App.toast("Couldn't save the screenshot")
+            io.github.sherazi5110.cloudstream.DevLog.glitch(what, report(saved), d.shot)
             sendGlitch(context, GlitchReport.issueUrl(what, report(saved), saved != null), GlitchReport.issueUrl(what, report(saved), saved != null, maxReport = 900))
             close()
         },

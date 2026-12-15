@@ -299,10 +299,39 @@ object LiveTv {
             val head = body.trimStart().take(200).lowercase()
             if (head.startsWith("<!doctype html") || head.startsWith("<html") || (head.startsWith("<") && "#extinf" !in body.take(20000).lowercase()))
                 throw IllegalArgumentException("That address is a web page, not a playlist. Use the playlist file's own address (it usually ends in .m3u or .m3u8; on GitHub, the \"Raw\" button).")
+            prefs.edit().putString("guide_of_${source.id}", playlistGuide(body).orEmpty()).apply()
             parseM3u(source.id, body)
         }
         Kind.XTREAM -> xtream(source)
         Kind.STREMIO -> stremio(source)
+    }
+
+    /**
+     * The guide a playlist names in its first line (#EXTM3U url-tvg="…" or x-tvg-url="…"; several are split by commas),
+     * used when no guide address was typed for the source.
+     */
+    internal fun playlistGuide(body: String): String? {
+        val head = body.trimStart().lineSequence().firstOrNull()?.takeIf { it.startsWith("#EXTM3U", true) } ?: return null
+        return Regex("""(?:url-tvg|x-tvg-url|tvg-url)\s*=\s*"([^"]+)"""", RegexOption.IGNORE_CASE).find(head)?.groupValues?.get(1)
+            ?.split(',')?.map { it.trim() }?.filter { it.startsWith("http", true) }?.distinct()?.joinToString(",")?.ifBlank { null }
+    }
+
+    /** The playlist's own guide; for lists saved before 13.1, read once from the start of the playlist. */
+    private fun guideNamedIn(s: Source): String? {
+        val key = "guide_of_${s.id}"
+        if (prefs.contains(key)) return prefs.getString(key, null)?.ifBlank { null }
+        val found = runCatching {
+            if (s.url.startsWith("file:")) playlistGuide(text(s.url))
+            else app.baseClient.newCall(okhttp3.Request.Builder().url(s.url).header("User-Agent", com.lagradost.cloudstream3.USER_AGENT).build()).execute().use { r ->
+                if (!r.isSuccessful) return null
+                val src = r.body.source()
+                val gz = src.request(2) && src.buffer[0] == 0x1f.toByte() && src.buffer[1] == 0x8b.toByte()
+                val line = if (gz) GZIPInputStream(src.inputStream()).bufferedReader().readLine() else src.readUtf8Line()
+                playlistGuide(line.orEmpty())
+            }
+        }.getOrElse { return null }
+        prefs.edit().putString(key, found.orEmpty()).apply()
+        return found
     }
 
     /** GitHub page links to a file ("…/blob/…") become the file itself (raw.githubusercontent.com). */
@@ -369,7 +398,15 @@ object LiveTv {
 
     /** Quality marks only: a country in brackets, "ATV (Pakistan)", is part of the name. */
     private val qualityTags = Regex("\\((?:\\d{3,4}p|hd|sd|fhd|uhd|4k)\\)|\\[[^\\]]*]|\\b(?:hd|sd|fhd|uhd|4k|\\d{3,4}p)\\b")
-    private fun sameName(n: String) = n.lowercase().replace(qualityTags, " ").replace(Regex("[^\\p{L}\\p{N}]+"), "")
+    // Compiled once: compiling it for each of thousands of channels froze the app when a channel was opened (#113).
+    private val notLetters = Regex("[^\\p{L}\\p{N}]+")
+    private fun sameName(n: String) = n.lowercase().replace(qualityTags, " ").replace(notLetters, "")
+
+    /**
+     * One row per channel: lists (and services' regions) carry the same channel many times. The first is kept; the
+     * player still tries the others when it doesn't play ([alternatives]).
+     */
+    fun mergeSame(list: List<Channel>): List<Channel> = list.distinctBy { sameName(it.name).ifEmpty { it.key } }
 
     /** A source's name, for "Backup from …". */
     fun sourceName(id: String): String? = sources().firstOrNull { it.id == id }?.name
@@ -379,7 +416,8 @@ object LiveTv {
     /** What the last check found for a channel: whether it answered, when, and if not, why (a few words). */
     data class Health(val ok: Boolean, val at: Long, val why: String? = null)
 
-    private val healthFile get() = File(cacheDir, "health.json")
+    // health2: results from before 13.1 are dropped (that check cut long addresses short and failed working channels).
+    private val healthFile get() = File(cacheDir, "health2.json").also { File(cacheDir, "health.json").delete() }
     @Volatile private var healthCache: MutableMap<String, Health>? = null
 
     private fun healthMap(): MutableMap<String, Health> = healthCache ?: synchronized(this) {
@@ -488,7 +526,44 @@ object LiveTv {
     /** A channel that played: counted as working again. */
     fun markWorking(key: String) { if (healthMap()[key]?.ok == false) saveHealth(mapOf(key to Health(true, System.currentTimeMillis()))) }
 
+    private val hlsKnown = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
+
+    /**
+     * Whether [url] is a live playlist (HLS). Most addresses say so (.m3u8), but Samsung TV Plus and Plex ones have
+     * no ending and only redirect to one; ExoPlayer then read them as a video file and stopped ("None of the
+     * available extractors could read the stream"). Those are opened once to look.
+     */
+    suspend fun isHls(url: String, headers: Map<String, String>): Boolean {
+        if (!url.startsWith("http", true)) return false
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        if (path.endsWith(".m3u8") || path.endsWith(".m3u")) return true
+        if (Regex("\\.(ts|mp4|m4v|mkv|webm|mov|avi|flv|mpd|mp3|aac|m4a)$").containsMatchIn(path)) return false
+        hlsKnown[url]?.let { return it }
+        return withContext(Dispatchers.IO) {
+            runCatching {
+                val client = app.baseClient.newBuilder().callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build()
+                val request = okhttp3.Request.Builder().url(url).apply {
+                    header("User-Agent", headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: com.lagradost.cloudstream3.USER_AGENT)
+                    headers.forEach { (k, v) -> if (!k.equals("User-Agent", true)) header(k, v) }
+                }.build()
+                client.newCall(request).execute().use { r ->
+                    val type = r.header("Content-Type").orEmpty().lowercase()
+                    val buffer = ByteArray(1024)
+                    var n = 0
+                    r.body.byteStream().use { input ->
+                        while (n < buffer.size) { val got = input.read(buffer, n, buffer.size - n); if (got < 0) break; n += got }
+                    }
+                    "mpegurl" in type || r.request.url.encodedPath.lowercase().endsWith(".m3u8") ||
+                        "#extm3u" in String(buffer, 0, n, Charsets.UTF_8).lowercase()
+                }.also { hlsKnown[url] = it }
+            }.getOrDefault(false)
+        }
+    }
+
     /** null when the stream answers like a stream; otherwise why not, in a few words. */
+    /** [probe]'s depth for a piece of video (read a little, not followed). */
+    private const val SEGMENT = 9
+
     private fun probe(client: okhttp3.OkHttpClient, url: String, headers: Map<String, String>, depth: Int): String? {
         val request = okhttp3.Request.Builder().url(url).apply {
             header("User-Agent", headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: com.lagradost.cloudstream3.USER_AGENT)
@@ -496,26 +571,32 @@ object LiveTv {
         }.build()
         client.newCall(request).execute().use { r ->
             if (!r.isSuccessful) return when (r.code) {
-                401, 403 -> "refused (HTTP ${r.code}): blocked here or needs a login"
-                404, 410 -> "gone (HTTP ${r.code})"
-                else -> "HTTP ${r.code}"
+                401, 403, 451 -> "refused (HTTP ${r.code} from ${r.request.url.host}): blocked in this country, or needs a login"
+                404, 410 -> "gone (HTTP ${r.code} from ${r.request.url.host})"
+                else -> "HTTP ${r.code} from ${r.request.url.host}"
             }
-            val buffer = ByteArray(8 * 1024)
+            // Lists in full (up to 256 KB): Pluto TV's is 20 KB with 2.5 KB addresses, and reading only 8 KB cut its
+            // first stream address in half, which Pluto refused (401): 2,748 working channels were hidden.
+            val buffer = ByteArray(if (depth >= SEGMENT) 8 * 1024 else 256 * 1024)
             var n = 0
             r.body.byteStream().use { input ->
-                while (n < buffer.size) { val got = input.read(buffer, n, buffer.size - n); if (got < 0) break; n += got; if (depth > 0 && n >= 2048) break }
+                while (n < buffer.size) { val got = input.read(buffer, n, buffer.size - n); if (got < 0) break; n += got; if (depth >= SEGMENT && n >= 2048) break }
             }
             if (n == 0) return "empty answer"
-            val text = String(buffer, 0, n, Charsets.UTF_8)
+            // Cut short (a bigger list): its last line may be half an address, so it's left out.
+            val text = String(buffer, 0, n, Charsets.UTF_8).let { if (n == buffer.size) it.substringBeforeLast('\n') else it }
             val head = text.trimStart().take(64).lowercase()
             val playlist = "#extm3u" in text.take(2048).lowercase()
             if (!playlist && (head.startsWith("<!doctype html") || head.startsWith("<html"))) return "a web page, not a stream"
-            if (!playlist || depth > 0) return null
-            // A master list: follow the first quality (or the first media file) one level.
+            if (!playlist || depth >= SEGMENT) return null
+            // A master list: follow the first quality one level. A media list: try its first piece of video, as
+            // services that lock channels to a country (Pluto TV, Samsung TV Plus, Plex) hand out the lists
+            // anywhere and refuse only the video.
             val next = text.lineSequence().map { it.trim() }.firstOrNull { it.isNotEmpty() && !it.startsWith("#") } ?: return "an empty list"
             val nextUrl = r.request.url.resolve(next)?.toString() ?: return null
-            if (!(nextUrl.substringBefore('?').endsWith(".m3u8") || "#ext-x-stream-inf" in text.lowercase())) return null
-            return probe(client, nextUrl, headers, depth + 1)
+            if (nextUrl.substringBefore('?').endsWith(".m3u8") || "#ext-x-stream-inf" in text.lowercase())
+                return if (depth >= 2) null else probe(client, nextUrl, headers, depth + 1)
+            return probe(client, nextUrl, headers, SEGMENT)?.let { "the video is refused: $it" }
         }
     }
 
@@ -723,11 +804,16 @@ object LiveTv {
     /** Loads the XMLTV guides of the enabled sources (Xtream ones come with the login). */
     suspend fun loadGuides(force: Boolean = false) = withContext(Dispatchers.IO) {
         for (s in sources().filter { it.enabled }) {
-            val url = when (s.kind) {
-                Kind.M3U -> s.epgUrl
+            val urls = when (s.kind) {
+                Kind.M3U -> s.epgUrl ?: guideNamedIn(s)
                 Kind.XTREAM -> s.epgUrl ?: "${s.url}/xmltv.php?username=${enc(s.user.orEmpty())}&password=${enc(s.pass.orEmpty())}"
                 Kind.STREMIO -> null
             } ?: continue
+            val list = urls.split(',').map { it.trim() }.filter { it.isNotEmpty() }
+            // A playlist naming many guides often adds an "all sources" file holding all of them again (very large):
+            // skipped when the separate ones are there.
+            val all = list.filter { Regex("all[_-]?sources", RegexOption.IGNORE_CASE).containsMatchIn(it) }
+            for (url in if (list.size > all.size) list - all.toSet() else list) {
             if (!force && url in guideLoaded) continue
             val file = File(cacheDir, "guide-" + MessageDigest.getInstance("SHA-1").digest(url.toByteArray()).take(6).joinToString("") { "%02x".format(it) } + ".xml")
             runCatching {
@@ -738,24 +824,32 @@ object LiveTv {
                         file.outputStream().use { out -> r.body.byteStream().copyTo(out) }
                     }
                 }
-                val parsed = parseXmltv(file.inputStream())
+                // Only the channels in your lists: big lists point at worldwide guides with tens of thousands of channels,
+                // and keeping all of them filled the app's memory (#125–#128).
+                val wanted = synchronized(channels) { channels.values.flatMap { l -> l.flatMap { listOfNotNull(it.epgId, it.name) } }.toHashSet() }
+                val parsed = parseXmltv(file.inputStream(), wanted.takeIf { it.isNotEmpty() })
                 synchronized(guide) { guide.putAll(parsed) }
                 guideLoaded += url
             }.onFailure { android.util.Log.w("livetv", "guide $url: $it") }
+            }
         }
         changed()
     }
 
-    /** Programmes from 3 hours ago to 2 days ahead, per channel id. Gzipped files are fine. */
-    fun parseXmltv(input: InputStream): Map<String, List<Programme>> {
+    /**
+     * Programmes from an hour ago to a day ahead (what the app shows), per channel id; only [wanted] channels when
+     * given. Descriptions are kept short and repeated titles shared, so a big guide stays small. Gzipped files are fine.
+     */
+    fun parseXmltv(input: InputStream, wanted: Set<String>? = null): Map<String, List<Programme>> {
         val stream = java.io.BufferedInputStream(input).let { b ->
             b.mark(2)
             val gz = b.read() == 0x1f && b.read() == 0x8b
             b.reset()
             if (gz) GZIPInputStream(b) else b
         }
-        val from = System.currentTimeMillis() - 3 * 3600_000L
-        val to = System.currentTimeMillis() + 48 * 3600_000L
+        val from = System.currentTimeMillis() - 1 * 3600_000L
+        val to = System.currentTimeMillis() + 25 * 3600_000L
+        val shared = HashMap<String, String>()
         val out = mutableMapOf<String, MutableList<Programme>>()
         // Android's pull parser (no DTDs, no external entities) instead of StAX.
         val r = android.util.Xml.newPullParser().apply {
@@ -770,11 +864,11 @@ object LiveTv {
                 XmlPullParser.END_DOCUMENT -> break
                 XmlPullParser.START_TAG -> when (r.name) {
                     "programme" -> {
-                        channel = r.getAttributeValue(null, "channel")
+                        channel = r.getAttributeValue(null, "channel")?.takeIf { wanted == null || it in wanted }
                         start = xmltvTime(r.getAttributeValue(null, "start")); stop = xmltvTime(r.getAttributeValue(null, "stop"))
                         title = null; desc = null
                     }
-                    "title", "desc" -> { field = r.name; text.clear() }
+                    "title", "desc" -> if (channel != null) { field = r.name; text.clear() }
                 }
                 XmlPullParser.TEXT -> if (field != null) text.append(r.text)
                 XmlPullParser.END_TAG -> when (r.name) {
@@ -782,7 +876,11 @@ object LiveTv {
                     "desc" -> { if (desc == null) desc = text.toString().trim(); field = null }
                     "programme" -> {
                         val ch = channel
-                        if (ch != null && title != null && stop > from && start < to) out.getOrPut(ch) { mutableListOf() } += Programme(start, stop, title!!, desc)
+                        if (ch != null && title != null && stop > from && start < to) {
+                            val t = title!!.let { shared.getOrPut(it) { it } }
+                            val d = desc?.takeIf { it.isNotBlank() }?.let { if (it.length > 400) it.take(397) + "…" else it }?.let { shared.getOrPut(it) { it } }
+                            out.getOrPut(ch) { mutableListOf() } += Programme(start, stop, t, d)
+                        }
                         channel = null
                     }
                 }

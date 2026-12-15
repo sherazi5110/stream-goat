@@ -24,6 +24,8 @@ object I18n {
     var version by mutableStateOf(0)
         private set
     val rtl: Boolean get() = current == "ur" || current == "ar"
+    /** For month and day names in the app's language (not the phone's). */
+    val locale: java.util.Locale get() = if (current == "en") java.util.Locale.getDefault() else java.util.Locale.forLanguageTag(current)
 
     private var exact: Map<String, String> = emptyMap()
     private var templates: List<Pair<Regex, String>> = emptyList()

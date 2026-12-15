@@ -87,10 +87,6 @@ object Settings {
         get() = string("app_language", "")
         set(v) = put("app_language", v)
 
-    /** YouTube's look: "auto" (phone site on phones and tablets, TV app on TVs), "phone" or "tv". */
-    var youtubeLook: String
-        get() = string("youtube_look", "auto")
-        set(v) = put("youtube_look", v)
 
     /** Music: your country for its charts (two letters; empty = the device's). */
     var musicCountry: String
@@ -132,6 +128,37 @@ object Settings {
         set(v) = put("dns", v.name)
 
     /** Use system DNS for a while when the DNS-over-HTTPS resolver fails. */
+    /** The remote and mouse guide was shown (TVs see it once, the first time Live TV opens). */
+    var remoteHelpSeen: Boolean
+        get() = string("remote_help_seen", "false").toBoolean()
+        set(v) = put("remote_help_seen", v)
+    /** "Join our Reddit community" once per version (Settings → About, or "Don't show again" on it). */
+    var communityBanner: Boolean
+        get() = string("community_banner", "true").toBoolean()
+        set(v) = put("community_banner", v)
+    /** The version the Reddit banner was last shown for. */
+    var communitySeen: String
+        get() = string("community_seen", "")
+        set(v) = put("community_seen", v)
+    /** TV: the keyboard opens only when OK is pressed on a text box (off: as soon as a text box is selected, as before 13.1). */
+    var keyboardOnOk: Boolean
+        get() = string("keyboard_on_ok", "true").toBoolean()
+        set(v) = put("keyboard_on_ok", v)
+    /** TV: an accent ▶ in the middle of the selected poster (as before 13.1). */
+    var posterPlayIcon: Boolean
+        get() = string("poster_play_icon", "false").toBoolean()
+        set(v) = put("poster_play_icon", v)
+    /** TVs and tablets: smaller episode cards, more per row (off: the larger ones from before 13.1). */
+    var compactEpisodes: Boolean
+        get() = string("compact_episodes", "true").toBoolean()
+        set(v) = put("compact_episodes", v)
+
+    /** Poster and card size: "small", "medium" or "large" (Settings → Appearance). */
+    var posterSize: String
+        get() = string("poster_size", "medium")
+        set(v) = put("poster_size", v)
+    val posterScale: Float get() = when (posterSize) { "small" -> 0.82f; "large" -> 1.18f; else -> 1f }
+
     /** [Unblock]: reach extension sites a network blocks by their name, automatically. On unless turned off. */
     var autoUnblock: Boolean
         get() = string("auto_unblock", "true").toBoolean()
@@ -297,6 +324,11 @@ object Settings {
 
     /** Ask which engine to play with every time a video starts. */
     /** Live TV's country filter as last picked: null = never picked (your country), "ALL" = all countries. */
+    /** Live TV on TVs and tablets: "list" (categories · channels · preview) or "cards". */
+    var liveLayout: String
+        get() = string("live_layout", "list")
+        set(v) = put("live_layout", v)
+
     var liveCountry: String?
         get() = string("live_country", "").ifBlank { null }
         set(v) = put("live_country", v ?: "")
@@ -304,6 +336,25 @@ object Settings {
     var liveSource: String?
         get() = string("live_source", "").ifBlank { null }
         set(v) = put("live_source", v ?: "")
+
+    /** Settings → YouTube: the highest quality to start at on Wi-Fi and on mobile data (0 = automatic). */
+    var ytQualityWifi: Int
+        get() = string("yt_q_wifi", "0").toIntOrNull() ?: 0
+        set(v) = put("yt_q_wifi", v.toString())
+    var ytQualityData: Int
+        get() = string("yt_q_data", "480").toIntOrNull() ?: 480
+        set(v) = put("yt_q_data", v.toString())
+    /** Captions on when a video has them. */
+    var ytCaptions: Boolean
+        get() = string("yt_captions", "false").toBoolean()
+        set(v) = put("yt_captions", v.toString())
+    /** The next video plays when one ends. */
+    var ytAutoplay: Boolean
+        get() = string("yt_autoplay", "true").toBoolean()
+        set(v) = put("yt_autoplay", v.toString())
+    var ytSpeed: Float
+        get() = string("yt_speed", "1").toFloatOrNull() ?: 1f
+        set(v) = put("yt_speed", v.toString())
 
     /** Whether the YouTube tab is shown (Settings → Appearance → Tabs). */
     var showYouTube: Boolean
@@ -316,6 +367,9 @@ object Settings {
     var showMusic: Boolean
         get() = string("show_music", "true").toBoolean()
         set(v) = put("show_music", v.toString())
+    var showPodcasts: Boolean
+        get() = string("show_podcasts", "true").toBoolean()
+        set(v) = put("show_podcasts", v.toString())
 
     var showSports: Boolean
         get() = string("show_sports", "true").toBoolean()
@@ -331,6 +385,16 @@ object Settings {
         set(v) = put("volume_boost", v.coerceIn(100, 200).toString())
 
     /** Send Dolby/DTS 5.1 and 7.1 sound as is to an AV receiver or soundbar (HDMI/optical passthrough). */
+    /** ExoPlayer's FFmpeg video decoder: AUTO (when the device can't decode a video itself), ON (always), OFF. */
+    var ffmpegVideo: String
+        get() = string("ffmpeg_video", "AUTO")
+        set(v) = put("ffmpeg_video", v)
+
+    /** Anime-style subtitles (ASS/SSA) drawn by libass in ExoPlayer: AUTO (lighter on 4K and low-memory devices), ON, OFF. */
+    var assSubtitles: String
+        get() = string("ass_subtitles", "AUTO")
+        set(v) = put("ass_subtitles", v)
+
     var passthrough: Boolean
         get() = string("audio_passthrough", "false").toBoolean()
         set(v) = put("audio_passthrough", v.toString())

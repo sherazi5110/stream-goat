@@ -6,6 +6,8 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import io.github.sherazi5110.cloudstream.player.Vlc
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,8 +54,43 @@ object Music {
     private fun StreamInfoItem.track() = Track(url, name, uploaderName.orEmpty().removeSuffix(" - Topic"),
         thumbnails.maxByOrNull { it.width }?.url, duration)
 
-    /** Trending music on YouTube (its "Music" chart; the general trending list when there isn't one). */
+    private fun videoId(url: String) = Regex("(?:v=|youtu\\.be/|/shorts/)([\\w-]{11})").find(url)?.groupValues?.get(1)
+
+    private fun io.github.sherazi5110.cloudstream.yt.Yt.Item.track() = Track("https://www.youtube.com/watch?v=$videoId", title,
+        subtitle.substringBefore('•').trim().removeSuffix(" - Topic"), thumbnail, durationMs / 1000)
+
+    /** YouTube's own music shelves (your mixes and picks when signed in): title and songs. */
+    var shelves by mutableStateOf<List<Pair<String, List<Track>>>>(emptyList())
+        private set
+
+    /** Music from the YouTube engine (your own when signed in): its shelves, and all their songs as Trending; NewPipe's chart as a fallback. */
     suspend fun loadPopular(): List<Track> = withContext(Dispatchers.IO) {
+        runCatching {
+            io.github.sherazi5110.cloudstream.yt.Yt.init(App.context)
+            val rows = kotlinx.coroutines.withTimeout(25_000) {
+                var last = emptyList<io.github.sherazi5110.cloudstream.yt.Yt.Row>()
+                // The shelves arrive a few at a time: take what's there after the first ones (or when it ends).
+                kotlinx.coroutines.withTimeoutOrNull(8_000) {
+                    io.github.sherazi5110.cloudstream.yt.Yt.music().transformWhile { emit(it); it.size < 6 }.collect { last = it }
+                }
+                last
+            }
+            val yt = io.github.sherazi5110.cloudstream.yt.Yt
+            fun songs(items: List<io.github.sherazi5110.cloudstream.yt.Yt.Item>) =
+                items.filter { it.isVideo && !it.live && it.durationMs in 60_000..720_000 }.distinctBy { it.videoId }.map { it.track() }
+            val found = rows.map { r -> r.title to songs(r.items) }.filter { it.first.isNotBlank() && it.second.size >= 3 }.toMutableList()
+            if (yt.signedIn) {
+                // Signed in: your recommendations and what you played on YouTube (song-length videos).
+                if (found.isEmpty()) runCatching {
+                    kotlinx.coroutines.withTimeoutOrNull(10_000) { var h = emptyList<io.github.sherazi5110.cloudstream.yt.Yt.Row>(); yt.home().collect { h = it }; h }.orEmpty()
+                        .map { r -> r.title to songs(r.items) }.filter { it.first.isNotBlank() && it.second.size >= 3 }.take(4).forEach { found += it }
+                }
+                runCatching { songs(yt.history().items).takeIf { it.size >= 3 }?.let { found.add(0, "From your YouTube history" to it) } }
+            }
+            shelves = found
+            (rows.flatMap { it.items }.filter { it.isVideo && !it.live }.distinctBy { it.videoId }.map { it.track() })
+                .ifEmpty { found.flatMap { it.second }.distinctBy { it.url } }
+        }.getOrNull()?.takeIf { it.size >= 5 }?.let { popular = it; return@withContext it }
         val yt = ServiceList.YouTube
         val kiosks = yt.kioskList
         val id = kiosks.availableKiosks.firstOrNull { it.contains("music", true) } ?: kiosks.defaultKioskId
@@ -63,10 +100,55 @@ object Music {
     }
 
     /** Suggestions from [track] (the last played song when the tab opens). */
+    /** YouTube Music's own Quick picks and Home shelves (yours when signed in to YouTube Music). */
+    var ytmQuick by mutableStateOf<List<Track>>(emptyList())
+        private set
+    var ytmShelves by mutableStateOf<List<io.github.sherazi5110.cloudstream.yt.YtMusic.Shelf>>(emptyList())
+        private set
+
+    suspend fun loadYtMusic() {
+        val home = runCatching { io.github.sherazi5110.cloudstream.yt.YtMusic.home() }
+            .onFailure { android.util.Log.w("music", "YouTube Music home: $it") }.getOrNull() ?: return
+        val quick = home.firstOrNull { it.title.contains("quick picks", true) && it.songs.isNotEmpty() } ?: home.firstOrNull { it.songs.size >= 4 }
+        if (quick != null) ytmQuick = quick.songs
+        ytmShelves = home.filter { it !== quick }
+    }
+
+    /** Signing in or out: suggestions and shelves come again from the new account. */
+    fun forgetAccountPicks() { suggestions = emptyList(); suggestionsFor = null; shelves = emptyList(); popular = emptyList(); ytmQuick = emptyList(); ytmShelves = emptyList() }
+
     suspend fun loadSuggestions(track: Track) = withContext(Dispatchers.IO) {
         if (suggestionsFor == track.url && suggestions.isNotEmpty()) return@withContext
+        // YouTube Music's radio first: songs only. The video's ordinary "Up next" (the engine's) mixes in any video.
+        videoId(track.url)?.let { id ->
+            val radio = runCatching { io.github.sherazi5110.cloudstream.yt.YtMusic.radio(id) }
+                .onFailure { android.util.Log.w("music", "YouTube Music radio: $it") }.getOrDefault(emptyList())
+            if (radio.isNotEmpty()) { suggestions = radio; suggestionsFor = track.url; return@withContext }
+        }
+        if (engineSuggestions(track.url)) return@withContext
         val info = StreamInfo.getInfo(ServiceList.YouTube, track.url)
         setSuggestions(track.url, info)
+    }
+
+    /** Songs like [url] from the YouTube engine ("Up next" of the video, your own when signed in). */
+    private suspend fun engineSuggestions(url: String): Boolean {
+        val id = videoId(url) ?: return false
+        val related = runCatching { io.github.sherazi5110.cloudstream.yt.Yt.related(id) }.getOrDefault(emptyList())
+            .filter { it.videoId != id && it.durationMs / 1000 in 60..900 }.map { it.track() }
+        if (related.isEmpty()) return false
+        suggestions = related; suggestionsFor = url
+        return true
+    }
+
+    /** A song's audio from the YouTube engine (deciphered, no ads). [m4a] prefers AAC. */
+    private fun engineAudio(url: String, m4a: Boolean): String? {
+        val id = videoId(url) ?: return null
+        io.github.sherazi5110.cloudstream.yt.Yt.init(App.context)
+        val info = io.github.sherazi5110.cloudstream.yt.Yt.service.mediaItemService.getFormatInfo(id) ?: return null
+        val audio = info.adaptiveFormats.orEmpty().filter { it.mimeType.orEmpty().startsWith("audio/") && !it.url.isNullOrBlank() }
+        fun kbps(f: com.liskovsoft.mediaserviceinterfaces.data.MediaFormat) = (f.bitrate?.toIntOrNull() ?: 0) / 1000
+        val fit = if (Settings.musicHighQuality) audio else audio.filter { kbps(it) in 1..170 }.ifEmpty { audio }
+        return ((if (m4a) fit.filter { "mp4" in it.mimeType.orEmpty() }.maxByOrNull(::kbps) else null) ?: fit.maxByOrNull(::kbps))?.url
     }
 
     private fun setSuggestions(from: String, info: StreamInfo) {
@@ -86,7 +168,18 @@ object Music {
                     MediaPlayer.Event.TimeChanged -> Music.position = e.timeChanged
                     MediaPlayer.Event.LengthChanged -> Music.length = e.lengthChanged
                     MediaPlayer.Event.EndReached -> App.scope.launch(Dispatchers.Main) { next() }
-                    MediaPlayer.Event.EncounteredError -> { loading = false; playing = false; error = "Couldn't play this song" }
+                    MediaPlayer.Event.EncounteredError -> {
+                        // The engine's address didn't play: once more through NewPipe / Piped before giving up.
+                        val t = current
+                        when {
+                            // YouTube refused the engine's link: fresh links from another client first (as MeeTube does).
+                            t != null && freshFor != t.url -> { freshFor = t.url; if (Music.position > 0) resumeAt = Music.position; App.scope.launch {
+                                withContext(Dispatchers.IO) { io.github.sherazi5110.cloudstream.yt.Yt.afterRefusedStream(videoId(t.url)) }
+                                start(t) } }
+                            t != null && retriedFor != t.url -> { retriedFor = t.url; if (Music.position > 0) resumeAt = Music.position; App.scope.launch { start(t, skipEngine = true) } }
+                            else -> { loading = false; playing = false; error = "Couldn't play this song" }
+                        }
+                    }
                 }
             }
         }
@@ -116,10 +209,15 @@ object Music {
      * The address of a song's audio: from YouTube directly (NewPipe), or, when YouTube refuses this connection, from
      * a Piped server. [m4a] prefers AAC (for downloads, which play everywhere). Also loads the song's suggestions.
      */
-    suspend fun audioUrl(link: String, m4a: Boolean = false): String = withContext(Dispatchers.IO) {
+    suspend fun audioUrl(link: String, m4a: Boolean = false, skipEngine: Boolean = false): String = withContext(Dispatchers.IO) {
         // A chart song ("ytsearch:name artist"): the first YouTube Music result for it.
         val url = if (link.startsWith("ytsearch:")) found[link] ?: search(link.removePrefix("ytsearch:")).firstOrNull()?.url?.also { found[link] = it }
             ?: error("Couldn't find this song on YouTube") else link
+        // The YouTube engine first (signed in or not), then NewPipe, then public Piped servers.
+        if (!skipEngine) runCatching { engineAudio(url, m4a) }.getOrNull()?.let { audio ->
+            App.scope.launch { runCatching { engineSuggestions(url) } }
+            return@withContext audio
+        }
         val direct = runCatching {
             val info = StreamInfo.getInfo(ServiceList.YouTube, url)
             runCatching { setSuggestions(url, info) }
@@ -148,6 +246,8 @@ object Music {
 
     /** Plays [track]; the rest of [list] after it plays next. */
     fun play(track: Track, list: List<Track> = listOf(track)) {
+        // One thing at a time: a YouTube video playing waits.
+        runCatching { io.github.sherazi5110.cloudstream.ui.YtSession.pause() }
         queue = list
         current = track; loading = true; error = null; position = 0; length = track.seconds * 1000
         WebHistory.songs.add(HistoryStore.Entry(track.url, track.title, track.artist, track.thumbnail))
@@ -158,22 +258,35 @@ object Music {
                 val m = Media(Vlc.lib, Uri.fromFile(f)).apply { addOption(":no-video") }
                 player.media = m; m.release(); player.play()
             }.onFailure { loading = false; error = "Couldn't play \"${track.title}\"" }
-            App.scope.launch { runCatching { withContext(Dispatchers.IO) { StreamInfo.getInfo(ServiceList.YouTube, track.url) }.let { setSuggestions(track.url, it) } } }
+            App.scope.launch { runCatching { loadSuggestions(track) } }
             return
         }
-        App.scope.launch {
-            val result = runCatching { audioUrl(track.url) }
-            if (current != track) return@launch
+        retriedFor = null; freshFor = null
+        App.scope.launch { start(track) }
+    }
+
+    /** The song the player retried without the YouTube engine (once per song). */
+    private var retriedFor: String? = null
+    private var freshFor: String? = null
+
+    private suspend fun start(track: Track, skipEngine: Boolean = false) {
+        run {
+            val result = runCatching { audioUrl(track.url, skipEngine = skipEngine) }
+            if (current != track) return
             val audio = result.getOrNull()
             if (audio == null) {
                 loading = false
                 error = "Couldn't play \"${track.title}\": " + (result.exceptionOrNull()?.message?.substringBefore('\n')?.take(120) ?: "no audio")
-                return@launch
+                return
             }
             withContext(Dispatchers.Main) {
                 runCatching {
                     player.stop()
-                    val m = Media(Vlc.lib, Uri.parse(audio)).apply { addOption(":no-video") }
+                    val m = Media(Vlc.lib, Uri.parse(audio)).apply {
+                        addOption(":no-video")
+                        // YouTube's servers expect the same browser the engine asked as.
+                        addOption(":http-user-agent=" + io.github.sherazi5110.cloudstream.yt.YouTubeApi.MEDIA_USER_AGENT)
+                    }
                     player.media = m
                     m.release()      // the player keeps its own reference
                     player.play()
@@ -194,7 +307,7 @@ object Music {
         when {
             player.isPlaying -> { player.pause(); savePlace() }
             current != null && (player.media == null || resumeAt > 0 && !loading && player.length <= 0) -> current?.let { play(it, queue.ifEmpty { listOf(it) }) }
-            current != null -> player.play()
+            current != null -> { runCatching { io.github.sherazi5110.cloudstream.ui.YtSession.pause() }; player.play() }
         }
     }
 

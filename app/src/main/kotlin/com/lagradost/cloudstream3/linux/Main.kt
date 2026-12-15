@@ -36,6 +36,7 @@ fun main(args: Array<String>) {
     if (args.isEmpty() || args[0] == "gui" || repoLink != null) {
         Logs.init()
         Glitch.install()
+        DevLog.start()
         Platform.init()
         Network.init()
         Thread { Os.registerLinkHandler() }.apply { isDaemon = true }.start()

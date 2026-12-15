@@ -41,7 +41,7 @@ import kotlin.system.exitProcess
 
 object AppInfo {
     const val NAME = "Stream Goat"
-    const val VERSION = "13.0.1"
+    const val VERSION = "14.0.0"
     const val CREDIT = "Syed Ali Hamza"
 }
 
@@ -219,15 +219,20 @@ class AppWindow(val stage: Stage) : StackPane() {
         val path = Theme.wallpaper
         if (path == null) {
             wallpaper.children.setAll(listOfNotNull(
-                if (Theme.isGlass) Region().apply { style = Theme.glassBackdropStyle(); isMouseTransparent = true } else null,
+                // Drawn once and kept as a picture: its layered gradients were redrawn on every frame (slow on Retina Macs).
+                if (Theme.isGlass) Region().apply { style = Theme.glassBackdropStyle(); isMouseTransparent = true; isCache = true; cacheHint = javafx.scene.CacheHint.QUALITY } else null,
             ))
             return
         }
-        val view = ImageView(Image(File(path).toURI().toString(), 1920.0, 1080.0, true, true, true)).apply {
+        // Blurred: decoded small (a blur hides it) and blurred once, then kept as a picture. Blurring the whole window
+        // again for every change above it (a hover, a scroll, a loading animation) made the app lag, most of all on
+        // Retina Macs, where the window has four times the pixels.
+        val blurred = Theme.wallpaperBlur || Theme.isGlass
+        val view = ImageView(Image(File(path).toURI().toString(), if (blurred) 640.0 else 1920.0, if (blurred) 360.0 else 1080.0, true, true, true)).apply {
             isPreserveRatio = false
             fitWidthProperty().bind(this@AppWindow.widthProperty())
             fitHeightProperty().bind(this@AppWindow.heightProperty())
-            if (Theme.wallpaperBlur || Theme.isGlass) effect = GaussianBlur(if (Theme.isGlass) 40.0 else 28.0)
+            if (blurred) { effect = GaussianBlur(if (Theme.isGlass) 24.0 else 18.0); isCache = true; cacheHint = javafx.scene.CacheHint.QUALITY }
         }
         val dim = Region().apply { styleClass += "wallpaper-dim"; opacity = Theme.wallpaperDim }
         wallpaper.children.setAll(view, dim)
@@ -347,6 +352,19 @@ class AppWindow(val stage: Stage) : StackPane() {
                 setOnFinished { GlitchWindow.showCrash(stage, report) }
             }.play()
         }
+        // Test builds: once, what the developer log is and why it can't be turned off.
+        if (com.lagradost.cloudstream3.linux.DevLog.enabled && System.getenv("CS_SCREENSHOT") == null && !com.lagradost.cloudstream3.linux.DevLog.noticeShown())
+            javafx.animation.PauseTransition(javafx.util.Duration.seconds(3.0)).apply {
+                setOnFinished {
+                    javafx.scene.control.Alert(javafx.scene.control.Alert.AlertType.INFORMATION).apply {
+                        initOwner(stage); title = "Test build: developer logs"; headerText = "Test build: developer logs"
+                        contentText = "This test build sends error logs, crash reports and glitch reports to the developer, so problems on " +
+                            "every computer can be found and fixed. They include your system, the app's steps and its error lines; " +
+                            "passwords, tokens, email addresses and your user folder's name are removed. This is part of testing and " +
+                            "can't be turned off; release versions don't send anything."
+                    }.show()
+                }
+            }.play()
         ui.launch {
             PluginManager.progress.collectLatest { p ->
                 (splash as? SplashScreen)?.status(if (p.total == 0) "Starting…" else "Loading extensions ${p.done}/${p.total}")

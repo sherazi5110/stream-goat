@@ -1,5 +1,10 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.semantics.clearAndSetSemantics
+
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.foundation.focusGroup
@@ -381,6 +386,12 @@ fun ScoreBadge(text: String, modifier: Modifier = Modifier) {
 fun SearchResponse.scoreText(): String? = score?.toString(10)?.takeIf { it != "0" && it != "0.0" }
 
 /** A poster in a catalog row or a grid: image with its score, the title under it. */
+/** Settings → Appearance → Poster size; [version] redraws the screens when it changes. */
+object ScaleState { var version by androidx.compose.runtime.mutableIntStateOf(0) }
+
+/** A poster or card width at the chosen poster size. */
+val Dp.poster: Dp @Composable get() { ScaleState.version; return this * io.github.sherazi5110.cloudstream.Settings.posterScale }
+
 @Composable
 fun PosterCard(
     item: SearchResponse,
@@ -404,6 +415,8 @@ fun PosterCard(
         Box(
             Modifier.fillMaxWidth().aspectRatio(if (wide) 16f / 9f else 2f / 3f).onFocusChanged { selected = it.hasFocus }
                 .card(RoundedCornerShape(14.dp), focusScale = 1.08f, onFocus = onFocus, onLongClick = onLongClick ?: { menu = true }, selectFirst = true, onClick = onClick)
+                // Screen readers (TalkBack) read the title: it's under the poster, outside what's selected (#120).
+                .semantics { contentDescription = item.name; role = androidx.compose.ui.semantics.Role.Button }
         ) {
             androidx.compose.material3.DropdownMenu(menu, { menu = false }, Modifier.freshOkOnly()) {
                 androidx.compose.material3.DropdownMenuItem(text = { Text("About this title") }, onClick = { menu = false; about = true })
@@ -418,9 +431,9 @@ fun PosterCard(
             item.scoreText()?.let { ScoreBadge(it, Modifier.align(Alignment.TopStart).padding(6.dp)) }
             WatchedStamp(item)
             PosterRating(item, Modifier.align(Alignment.BottomStart).padding(6.dp))
-            // The remote's selection: an accent ▶ in the middle (OK opens the title).
-            if (selected && isTv) Box(Modifier.align(Alignment.Center).size(width * 0.36f).shadow(10.dp, CircleShape).background(Palette.accentBrush, CircleShape),
-                contentAlignment = Alignment.Center) {
+            // The ▶ on the selected poster: off unless turned on (Settings → Appearance; the border shows the selection).
+            if (selected && isTv && io.github.sherazi5110.cloudstream.Settings.posterPlayIcon) Box(Modifier.align(Alignment.Center).size(width * 0.36f)
+                .shadow(10.dp, CircleShape).background(Palette.accentBrush, CircleShape), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.PlayArrow, null, tint = Palette.onAccent, modifier = Modifier.size(width * 0.2f))
             }
         }
@@ -430,7 +443,9 @@ fun PosterCard(
             item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
             color = if (selected) Palette.text else Palette.text.copy(alpha = 0.72f),
             fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null,
-            modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp),
+            // Screen readers: the poster above already says the title and opens it; this second, unclickable copy
+            // made TalkBack stop on text that couldn't be opened (#120).
+            modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp).clearAndSetSemantics { },
         )
     }
 }
@@ -451,6 +466,7 @@ fun WideCard(
     Box(
         modifier.width(width).aspectRatio(16f / 9f)
             .card(onFocus = onFocus, onLongClick = onLongClick, selectFirst = true, onClick = onClick)
+            .semantics(mergeDescendants = true) { contentDescription = "$title, $subtitle"; role = androidx.compose.ui.semantics.Role.Button }
     ) {
         NetImage(imageUrl, Modifier.fillMaxSize())
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.35f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.9f))))

@@ -25,6 +25,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.app
+import kotlinx.coroutines.launch
 
 /**
  * ExoPlayer (Media3), the player of the official CloudStream app: extensions are written and tested against it.
@@ -50,6 +51,22 @@ class ExoEngine(context: Context) : PlaybackEngine {
     private var loudnessSession = C.AUDIO_SESSION_ID_UNSET
     private var volumePercent = 100
 
+    /** libass for styled (ASS/SSA) subtitles, per Settings → Player → Anime subtitles; null: Off or unavailable. */
+    private val ass: io.github.peerless2012.ass.media.AssHandler? = run {
+        val mode = io.github.sherazi5110.cloudstream.Settings.assSubtitles
+        if (mode == "OFF") return@run null
+        val auto = mode == "AUTO"
+        val lowMemory = (appContext.getSystemService(Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)?.isLowRamDevice == true ||
+            Runtime.getRuntime().maxMemory() < 256L * 1024 * 1024
+        runCatching {
+            io.github.peerless2012.ass.media.AssHandler(io.github.peerless2012.ass.media.type.AssRenderType.OVERLAY_OPEN_GL,
+                io.github.peerless2012.ass.media.AssHandlerConfig(
+                    maxRenderPixels = if (auto) 1920 * 1080 else 0,
+                    dropAllAnimations = auto && lowMemory))
+        }.onFailure { android.util.Log.w("StreamGoat", "libass unavailable", it) }.getOrNull()
+    }
+    private val assParsers = ass?.let { io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory(it) }
+
     private val player: ExoPlayer = run {
         val s = io.github.sherazi5110.cloudstream.Settings
         // The buffer is kept in the app's own memory (512 MB on many phones): at most a third of it, whatever the
@@ -64,8 +81,10 @@ class ExoEngine(context: Context) : PlaybackEngine {
             .setTargetBufferBytes(memMb * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
-        val renderers = WithFfmpegAudio(appContext).setEnableDecoderFallback(true)
+        val ffmpeg = WithFfmpegAudio(appContext, io.github.sherazi5110.cloudstream.Settings.ffmpegVideo).setEnableDecoderFallback(true)
+        val renderers: androidx.media3.exoplayer.RenderersFactory = ass?.let { io.github.peerless2012.ass.media.factory.AssRenderersFactory(it, ffmpeg) } ?: ffmpeg
         ExoPlayer.Builder(appContext, renderers).setLoadControl(load).build().apply {
+            io.github.sherazi5110.cloudstream.PlaybackTrace.follow("player", this)
             addListener(object : Player.Listener {
                 // The subtitles go to this app's own subtitle view, in the chosen style (see createView).
                 override fun onCues(cueGroup: androidx.media3.common.text.CueGroup) { styledSubs?.setCues(styled(cueGroup.cues)) }
@@ -102,7 +121,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
                 }
                 override fun onAudioSessionIdChanged(audioSessionId: Int) { applyVolume() }
             })
-        }
+        }.also { p -> ass?.let { a -> runCatching { a.init(p) }.onFailure { android.util.Log.w("StreamGoat", "libass init failed", it) } } }
     }
 
     /** ExoPlayer has no time events: the position is read twice a second while playing. */
@@ -114,7 +133,8 @@ class ExoEngine(context: Context) : PlaybackEngine {
     }
     private fun tick() { main.removeCallbacks(ticker); main.post(ticker) }
 
-    private fun dataSourceFactory(headers: Map<String, String>): DefaultDataSource.Factory {
+    private fun dataSourceFactory(raw: Map<String, String>): DefaultDataSource.Factory {
+        val headers = io.github.sherazi5110.cloudstream.StreamProxy.cleanHeaders(raw)
         val ua = headers.entries.firstOrNull { it.key.equals("User-Agent", true) }?.value ?: USER_AGENT
         val http = OkHttpDataSource.Factory(app.baseClient)
             .setUserAgent(ua)
@@ -126,7 +146,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
     private fun subtitleMime(uri: Uri): String {
         val path = (uri.lastPathSegment ?: uri.toString()).lowercase().substringBefore('?')
         return when {
-            path.endsWith(".vtt") || path.endsWith(".webvtt") -> MimeTypes.TEXT_VTT
+            path.endsWith(".vtt") || path.endsWith(".webvtt") || runCatching { uri.getQueryParameter("fmt") }.getOrNull() == "vtt" -> MimeTypes.TEXT_VTT
             path.endsWith(".ass") || path.endsWith(".ssa") -> MimeTypes.TEXT_SSA
             path.endsWith(".ttml") || path.endsWith(".xml") || path.endsWith(".dfxp") -> MimeTypes.APPLICATION_TTML
             else -> MimeTypes.APPLICATION_SUBRIP
@@ -152,6 +172,8 @@ class ExoEngine(context: Context) : PlaybackEngine {
     override fun open(r: OpenRequest) {
         // Subtitle files added to the previous source don't belong to this one.
         if (r.original != request?.original) extraSubs.clear()
+        io.github.sherazi5110.cloudstream.PlaybackTrace.note("player", "open ${io.github.sherazi5110.cloudstream.PlaybackTrace.where(r.url)}" +
+            (if (r.hls) " HLS" else if (r.dash) " DASH" else "") + " from ${r.startMs / 1000}s" + (if (r.audioFiles.isNotEmpty()) ", ${r.audioFiles.size} audio files" else ""))
         openSource(r)
     }
 
@@ -167,7 +189,17 @@ class ExoEngine(context: Context) : PlaybackEngine {
             else clearVideoSizeConstraints()
         }.build()
         val data = dataSourceFactory(r.headers)
-        val factory = DefaultMediaSourceFactory(data)
+        // libass: ASS/SSA in MKV files and subtitle files go to its parser (other subtitles as before).
+        val factory = if (ass != null && assParsers != null) {
+            val extractors = androidx.media3.extractor.DefaultExtractorsFactory()
+            val withAss = androidx.media3.extractor.ExtractorsFactory {
+                extractors.createExtractors().also { list ->
+                    list.forEachIndexed { i, e -> if (e is androidx.media3.extractor.mkv.MatroskaExtractor)
+                        list[i] = io.github.peerless2012.ass.media.extractor.AssMatroskaExtractor(assParsers, ass) }
+                }
+            }
+            DefaultMediaSourceFactory(data, withAss).setSubtitleParserFactory(assParsers)
+        } else DefaultMediaSourceFactory(data)
         r.drm?.let { d ->
             val clearKey = d.uuid == C.CLEARKEY_UUID
             val callback = if (clearKey)
@@ -323,6 +355,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
         overlayFrameLayout?.addView(own, android.widget.FrameLayout.LayoutParams(
             android.widget.FrameLayout.LayoutParams.MATCH_PARENT, android.widget.FrameLayout.LayoutParams.MATCH_PARENT))
         styledSubs = own
+        ass?.let { a -> runCatching { own.addView(io.github.peerless2012.ass.media.widget.AssSubtitleView(context, a)) } }
         restyle()
     }
 
@@ -358,14 +391,55 @@ class ExoEngine(context: Context) : PlaybackEngine {
         player.currentCues.cues.let { v.setCues(styled(it)) }
     }
 
-    /** The chosen side (left, centre, right) for text subtitles (pictures, as on some Blu-rays, stay where they are). */
+    /**
+     * Text subtitles as chosen: the stream's own placement dropped (NetMirror's subtitles come placed high up, so
+     * Subtitle style → Position did nothing; ones placed at the top, like signs, stay there), the chosen side (left,
+     * centre, right), and [liveTranslate]. Pictures, as on some Blu-rays, stay as they are.
+     */
     private fun styled(cues: List<androidx.media3.common.text.Cue>): List<androidx.media3.common.text.Cue> {
         val align = when (look.align) {
             "LEFT" -> android.text.Layout.Alignment.ALIGN_NORMAL
             "RIGHT" -> android.text.Layout.Alignment.ALIGN_OPPOSITE
-            else -> return cues
+            else -> null
         }
-        return cues.map { c -> if (c.bitmap != null) c else c.buildUpon().setTextAlignment(align).build() }
+        val lang = liveTranslate
+        return cues.map { c ->
+            if (c.bitmap != null) return@map c
+            val b = c.buildUpon()
+            val top = c.line != androidx.media3.common.text.Cue.DIMEN_UNSET &&
+                ((c.lineType == androidx.media3.common.text.Cue.LINE_TYPE_FRACTION && c.line < 0.3f) ||
+                    (c.lineType == androidx.media3.common.text.Cue.LINE_TYPE_NUMBER && c.line >= 0f && c.line < 3f))
+            if (!top) b.setLine(androidx.media3.common.text.Cue.DIMEN_UNSET, androidx.media3.common.text.Cue.TYPE_UNSET)
+                .setLineAnchor(androidx.media3.common.text.Cue.TYPE_UNSET)
+                .setPosition(androidx.media3.common.text.Cue.DIMEN_UNSET).setPositionAnchor(androidx.media3.common.text.Cue.TYPE_UNSET)
+                .setSize(androidx.media3.common.text.Cue.DIMEN_UNSET)
+            align?.let { b.setTextAlignment(it) }
+            val text = c.text?.toString()
+            if (lang != null && !text.isNullOrBlank()) {
+                val done = liveCache["$lang|$text"]
+                if (done != null) b.setText(done) else translateCue(text, lang)
+            }
+            b.build()
+        }
+    }
+
+    /** Subtitles in the video translated as they show (Google, a line at a time, kept); null: as they are. */
+    var liveTranslate: String? = null
+        set(v) { field = v; styledSubs?.setCues(styled(player.currentCues.cues)) }
+    private val liveCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val liveAsked = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+    private val liveScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+    private fun translateCue(text: String, lang: String) {
+        val key = "$lang|$text"
+        if (!liveAsked.add(key)) return
+        liveScope.launch {
+            // One line at a time as it shows: Google Translate (an AI call per line would be slow and costly).
+            val t = runCatching { io.github.sherazi5110.cloudstream.SubtitleTranslator.translateTexts(listOf(text), lang, useAi = false).first() }.getOrNull()
+            if (t == null) { liveAsked.remove(key); return@launch }
+            liveCache[key] = t
+            main.post { if (liveTranslate == lang) styledSubs?.setCues(styled(player.currentCues.cues)) }
+        }
     }
 
     override fun attach(view: View, hdr: Boolean) {
@@ -380,6 +454,8 @@ class ExoEngine(context: Context) : PlaybackEngine {
 
     override fun release() {
         listener = null
+        liveScope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        runCatching { ass?.release() }
         main.removeCallbacksAndMessages(null)
         playerView?.player = null
         playerView = null
@@ -395,7 +471,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
  * device's decoders come first, so passthrough to a receiver and hardware decoding are unchanged.
  */
 @OptIn(UnstableApi::class)
-private class WithFfmpegAudio(context: Context) : DefaultRenderersFactory(context) {
+private class WithFfmpegAudio(context: Context, private val videoMode: String = "AUTO") : DefaultRenderersFactory(context) {
     override fun buildAudioRenderers(
         context: Context, extensionRendererMode: Int, mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
         enableDecoderFallback: Boolean, audioSink: androidx.media3.exoplayer.audio.AudioSink, eventHandler: Handler,
@@ -406,5 +482,23 @@ private class WithFfmpegAudio(context: Context) : DefaultRenderersFactory(contex
             if (io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary.isAvailable())
                 out += io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegAudioRenderer(eventHandler, eventListener, audioSink)
         }.onFailure { android.util.Log.w("StreamGoat", "FFmpeg audio decoders unavailable", it) }
+    }
+
+    /**
+     * FFmpeg video (Settings → Player → FFmpeg video decoding): Auto puts it after the device's own decoders, so it
+     * plays only what they can't; On puts it first; Off leaves it out. ExoPlayer takes the first that can play.
+     */
+    override fun buildVideoRenderers(
+        context: Context, extensionRendererMode: Int, mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
+        enableDecoderFallback: Boolean, eventHandler: Handler, eventListener: androidx.media3.exoplayer.video.VideoRendererEventListener,
+        allowedVideoJoiningTimeMs: Long, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>,
+    ) {
+        super.buildVideoRenderers(context, extensionRendererMode, mediaCodecSelector, enableDecoderFallback, eventHandler, eventListener, allowedVideoJoiningTimeMs, out)
+        if (videoMode == "OFF") return
+        runCatching {
+            if (!io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegLibrary.isAvailable()) return@runCatching
+            val ff = io.github.anilbeesetti.nextlib.media3ext.ffdecoder.FfmpegVideoRenderer(allowedVideoJoiningTimeMs, eventHandler, eventListener, MAX_DROPPED_VIDEO_FRAME_COUNT_TO_NOTIFY)
+            if (videoMode == "ON") out.add(0, ff) else out += ff
+        }.onFailure { android.util.Log.w("StreamGoat", "FFmpeg video decoder unavailable", it) }
     }
 }

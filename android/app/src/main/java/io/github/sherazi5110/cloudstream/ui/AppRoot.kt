@@ -4,6 +4,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Podcasts
 import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.SportsSoccer
 import dev.chrisbanes.haze.hazeSource
@@ -66,6 +67,7 @@ private fun Tab.icon(): ImageVector = when (this) {
     Tab.YOUTUBE -> Icons.Filled.SmartDisplay
     Tab.SPORTS -> Icons.Filled.SportsSoccer
     Tab.MUSIC -> Icons.Filled.MusicNote
+    Tab.PODCASTS -> Icons.Filled.Podcasts
     Tab.EXTENSIONS -> Icons.Filled.Extension
     Tab.MORE -> Icons.Filled.MoreHoriz
 }
@@ -95,9 +97,15 @@ fun AppRoot() {
     // above the player, so playing a video and coming back doesn't reset it (it used to: Downloads → My list).
     val saved = rememberSaveableStateHolder()
     BackHandler(enabled = Nav.stack.isNotEmpty() || Nav.tab != Tab.HOME) { Nav.back() }
-    // Leaving the Music section stops the music (it keeps playing with the screen off or the app in the background).
+    // The screen stays on while a player is open (the video player, the web player) or a YouTube video plays (watch
+    // page, full screen or the mini player; audio mode and a paused video let it sleep). One invisible view decides.
+    val awake = KeepAwake.holders.isNotEmpty() || (YtSession.playing && !YtSession.audioOnly)
+    androidx.compose.ui.viewinterop.AndroidView({ c -> android.view.View(c) }, Modifier.size(0.dp), update = { it.keepScreenOn = awake })
+    // Leaving a tab pauses what it plays: YouTube always, Music unless "Play in the background" is on.
     androidx.compose.runtime.LaunchedEffect(Nav.tab) {
-        if (Nav.tab != Tab.MUSIC && io.github.sherazi5110.cloudstream.Music.current != null && !io.github.sherazi5110.cloudstream.Settings.musicBackground)
+        if (Nav.tab != Tab.YOUTUBE) YtSession.pause()
+        if (Nav.tab != Tab.PODCASTS && !io.github.sherazi5110.cloudstream.Settings.musicBackground) io.github.sherazi5110.cloudstream.PodcastPlayer.pause()
+        if (Nav.tab != Tab.MUSIC && io.github.sherazi5110.cloudstream.Music.playing && !io.github.sherazi5110.cloudstream.Settings.musicBackground)
             io.github.sherazi5110.cloudstream.Music.pauseForLeaving()
     }
     FocusKeeperRoot { keeper ->
@@ -113,6 +121,7 @@ fun AppRoot() {
         @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
         val calm = if (isTv) arrayOf(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) else emptyArray()
         CompositionLocalProvider(LocalWide provides wide, Glass.LocalHaze provides (if (top is Screen.Player || top is Screen.WebPlayer) null else haze), *calm) {
+            RemoteHelpDialog()
             if (top is Screen.Player) {
                 PlayerScreen(top)
                 return@CompositionLocalProvider
@@ -131,6 +140,8 @@ fun AppRoot() {
                     TopNav(Modifier.align(Alignment.TopCenter))
                     MiniPlayer(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp).widthIn(max = 720.dp))
                 }
+                // The YouTube video away from its page: floating in the corner.
+                YtMiniPlayer(Modifier.align(Alignment.BottomEnd).padding(end = 20.dp, bottom = 20.dp))
             } else Column(Modifier.fillMaxSize()) {
                 // Phone: Live TV, Sports, Music and YouTube open with the section chips (Home draws its own, in its list).
                 val chips = top == null && Nav.tab in sectionTabs() && Nav.tab != Tab.HOME
@@ -138,6 +149,7 @@ fun AppRoot() {
                     if (chips) SectionChips(Modifier.statusBarsPadding())
                     Box(Modifier.weight(1f).hazeSource(haze, zIndex = 1f)) { Content(top, saved) }
                 }
+                YtMiniPlayer(Modifier.padding(top = 6.dp))
                 if (top == null) { MiniPlayer(Modifier.padding(top = 6.dp)); FloatingBar() }
             }
             ProfileOverlays()
@@ -145,6 +157,8 @@ fun AppRoot() {
             DownloadChooserDialog()
             ConfirmDialog()
             CrashDialog()
+            DonateBanner()
+            CommunityBanner()
             CloudDialogs()
         }
     }
@@ -162,6 +176,7 @@ private fun Content(top: Screen?, holder: androidx.compose.runtime.saveable.Save
                 Tab.SEARCH -> SearchScreen()
                 Tab.LIBRARY -> LibraryScreen()
                 Tab.MUSIC -> MusicScreen()
+                Tab.PODCASTS -> PodcastsScreen()
                 Tab.YOUTUBE -> YouTubeScreen()
                 Tab.SPORTS -> SportsScreen()
                 Tab.EXTENSIONS -> ExtensionsScreen()
@@ -173,8 +188,10 @@ private fun Content(top: Screen?, holder: androidx.compose.runtime.saveable.Save
         is Screen.Repository -> holder.SaveableStateProvider("repo|${top.url}") { RepositoryScreen(top) }
         is Screen.ProviderTests -> ProviderTestsScreen()
         is Screen.AddFromPhone -> AddFromPhoneScreen()
+        is Screen.WebSite -> WebSiteScreen(top)
         is Screen.SettingsPage -> holder.SaveableStateProvider("settings|${top.section}") { SettingsPageScreen(top) }
         Screen.Discover -> holder.SaveableStateProvider("discover") { DiscoverScreen() }
+        is Screen.YtWatch -> YtWatchScreen(top)
         is Screen.Player, is Screen.WebPlayer -> Unit
     }
 }
@@ -210,4 +227,22 @@ fun TopBar(modifier: Modifier = Modifier, start: @Composable () -> Unit = {}) {
 
 /** Space a page leaves at its end for a tab bar floating over it (liquid glass on phones). */
 val LocalBottomInset = androidx.compose.runtime.staticCompositionLocalOf { 0.dp }
+
+/**
+ * What keeps the screen on: each open player adds itself and removes itself when it closes. Before, players switched
+ * one shared setting on and off, so the next episode's player could be switched off by the last one closing after it.
+ */
+object KeepAwake {
+    val holders = androidx.compose.runtime.mutableStateListOf<Any>()
+
+    /** Keeps the screen on while the calling screen is shown. */
+    @Composable
+    fun While() {
+        androidx.compose.runtime.DisposableEffect(Unit) {
+            val me = Any()
+            holders += me
+            onDispose { holders -= me }
+        }
+    }
+}
 

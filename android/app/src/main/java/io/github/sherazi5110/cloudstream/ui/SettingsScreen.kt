@@ -260,6 +260,23 @@ private fun ProfilesSection() {
 private fun AppearanceSection() {
     var intro by remember { mutableStateOf(Settings.startupAnimation) }
     SwitchRow("Startup animation", "The short Stream Goat intro when the app opens (tap to skip).", intro) { intro = it; Settings.startupAnimation = it }
+    Heading("Poster size")
+    var posterSize by remember { mutableStateOf(Settings.posterSize) }
+    ChoiceChips(listOf("small", "medium", "large"), { it.replaceFirstChar { c -> c.uppercase() } }, { it == posterSize }) {
+        posterSize = it; Settings.posterSize = it; ScaleState.version++
+    }
+    Hint("Posters and cards on Home, Search, Discover and the other grids. Small fits more on the screen. Medium is the size from before 13.1.")
+    var compactEps by remember { mutableStateOf(Settings.compactEpisodes) }
+    SwitchRow("Compact episode cards", "Smaller episode cards on TVs and tablets, so more show at once. Off: the larger ones from before.", compactEps) {
+        compactEps = it; Settings.compactEpisodes = it }
+    if (isTv) {
+        var okKeyboard by remember { mutableStateOf(Settings.keyboardOnOk) }
+        SwitchRow("Keyboard opens on OK", "The keyboard opens when you press OK on a text box. Off: as soon as a text box is selected (restart the app).", okKeyboard) {
+            okKeyboard = it; Settings.keyboardOnOk = it }
+        var playIcon by remember { mutableStateOf(Settings.posterPlayIcon) }
+        SwitchRow("Play icon on the selected poster", "A ▶ in the middle of the poster the remote is on, as before 13.1.", playIcon) {
+            playIcon = it; Settings.posterPlayIcon = it }
+    }
     Heading("Language")
     ChoiceChips(io.github.sherazi5110.cloudstream.I18n.languages.keys.toList(), { io.github.sherazi5110.cloudstream.I18n.languages.getValue(it) },
         { it == Settings.appLanguage }) { io.github.sherazi5110.cloudstream.I18n.change(it) }
@@ -289,17 +306,17 @@ private fun AppearanceSection() {
         layout = it; Settings.layout = it
     }
     Hint("Phone/TV changes how the app reacts to touch and the remote; it applies when the app restarts. Landscape screens always get the side rail.")
-    Heading("Home")
-    var slider by remember { mutableStateOf(Settings.heroSlider) }
     Heading("Text size")
     ChoiceChips(listOf(0.85f, 1f, 1.15f, 1.3f), { when (it) { 0.85f -> "Small"; 1f -> "Default"; 1.15f -> "Large"; else -> "Largest" } },
         { it == TextSize.scale }) { TextSize.scale = it; Settings.textScale = it }
-    SwitchRow("Banner slides through the top titles", null, slider) { slider = it; Settings.heroSlider = it }
+    Heading("Home")
+    var slider by remember { mutableStateOf(Settings.heroSlider) }
+    SwitchRow("Banner slides through the top titles on its own", "Off: it stays put; you can still swipe it.", slider) { slider = it; Settings.heroSlider = it }
     var spoiler by remember { mutableStateOf(Settings.antiSpoiler) }
     SwitchRow("Anti-spoiler", "Hide pictures and descriptions of episodes you haven't watched.", spoiler) { spoiler = it; Settings.antiSpoiler = it }
     Heading("Tabs")
     var yt by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.showYouTube) }
-    SwitchRow("YouTube tab", "YouTube's TV app: made for Android TV and a remote, not for touch screens. Off hides the tab.", yt) {
+    SwitchRow("YouTube tab", "YouTube without ads, inside the app. Off hides the tab.", yt) {
         yt = it; io.github.sherazi5110.cloudstream.Settings.showYouTube = it
         if (!it && Nav.tab == Tab.YOUTUBE) Nav.select(Tab.HOME)
     }
@@ -312,6 +329,11 @@ private fun AppearanceSection() {
     SwitchRow("Music tab", "Off hides the tab (your playlists and liked songs stay).", music) {
         music = it; io.github.sherazi5110.cloudstream.Settings.showMusic = it
         if (!it && Nav.tab == Tab.MUSIC) Nav.select(Tab.HOME)
+    }
+    var podcasts by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.showPodcasts) }
+    SwitchRow("Podcasts tab", "Off hides the tab (the podcasts you follow stay).", podcasts) {
+        podcasts = it; io.github.sherazi5110.cloudstream.Settings.showPodcasts = it
+        if (!it && Nav.tab == Tab.PODCASTS) Nav.select(Tab.HOME)
     }
     var sports by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.showSports) }
     SwitchRow("Sports tab", "Off hides the tab (and stops its scores from loading).", sports) {
@@ -376,6 +398,25 @@ private fun PlayerSection() {
             pick = it; Settings.setEngineFor(src.key, it)
         }
     }
+    Heading("ExoPlayer add-ons")
+    val modes = listOf("AUTO", "ON", "OFF")
+    fun modeName(m: String) = when (m) { "AUTO" -> "Auto"; "ON" -> "On"; else -> "Off" }
+    var ffv by remember { mutableStateOf(Settings.ffmpegVideo) }
+    Text("FFmpeg video decoding", style = MaterialTheme.typography.bodyMedium)
+    ChoiceChips(modes, ::modeName, { it == ffv }) { ffv = it; Settings.ffmpegVideo = it }
+    Hint(when (ffv) {
+        "AUTO" -> "Videos the device can't play itself (MPEG-2, VC-1, DivX/Xvid, HEVC or AV1 on older devices) play through FFmpeg."
+        "ON" -> "FFmpeg plays every video (decoded by the processor): for a device whose own decoder glitches. Uses more battery."
+        else -> "Only the device's own decoders: videos it can't decode don't play in ExoPlayer (VLC still can)."
+    })
+    var ass by remember { mutableStateOf(Settings.assSubtitles) }
+    Text("Anime subtitles (ASS/SSA, drawn by libass)", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
+    ChoiceChips(modes, ::modeName, { it == ass }) { ass = it; Settings.assSubtitles = it }
+    Hint(when (ass) {
+        "AUTO" -> "Styled subtitles keep their fonts, colours, positions and effects, as in mpv and VLC; drawn at up to 1080p, and without animations on low-memory devices."
+        "ON" -> "Styled subtitles keep their fonts, colours, positions and effects, at full resolution with all animations."
+        else -> "Styled subtitles show as plain text in your Subtitle style."
+    } + " Takes effect from the next video.")
     Heading("Buffering")
     var start by remember { mutableStateOf(Settings.startBufferMs) }
     Text("Load before playing (and after a jump)", style = MaterialTheme.typography.bodyMedium)
@@ -474,7 +515,7 @@ internal fun MusicSettings() {
     MusicChoices()
     Heading("Playing")
     var bg by remember { mutableStateOf(Settings.musicBackground) }
-    SwitchRow("Play in the background", "Music keeps playing after you leave Music (it always does with the screen off). Its notification controls it.", bg) {
+    SwitchRow("Play in the background", "Music keeps playing after you leave the Music tab (it always does with the screen off). Its notification controls it. Off: leaving Music pauses it.", bg) {
         bg = it; Settings.musicBackground = it
     }
     var hq by remember { mutableStateOf(Settings.musicHighQuality) }
@@ -509,20 +550,31 @@ internal fun MusicChoices() {
     Hint("Music's Home shows the top songs in your country, in each language and worldwide, from free public charts (Apple Music, Deezer). They play from YouTube.")
 }
 
-/** Settings → YouTube: its look on phones and tablets. */
+/** Settings → YouTube. */
 @Composable
 internal fun YouTubeSettings() {
-    var look by remember { mutableStateOf(Settings.youtubeLook) }
-    Heading("Look")
-    ChoiceChips(listOf("auto", "phone", "tv"), { when (it) { "phone" -> "Phone"; "tv" -> "TV"; else -> "Automatic" } }, { it == look }) {
-        look = it; Settings.youtubeLook = it
-    }
-    Hint("Automatic: YouTube's phone site on phones and tablets (touch), its TV app on TVs (remote). Both without ads.")
     var yt by remember { mutableStateOf(Settings.showYouTube) }
     SwitchRow("YouTube tab", "Off hides the tab.", yt) {
         yt = it; Settings.showYouTube = it
         if (!it && Nav.tab == Tab.YOUTUBE) Nav.select(Tab.HOME)
     }
+    val qualities = listOf(0, 2160, 1440, 1080, 720, 480, 360, 240)
+    val qName: (Int) -> String = { if (it == 0) "Auto" else "${it}p" }
+    Heading("Quality on Wi-Fi")
+    var wifi by remember { mutableStateOf(Settings.ytQualityWifi) }
+    ChoiceChips(qualities, qName, { it == wifi }) { wifi = it; Settings.ytQualityWifi = it }
+    Heading("Quality on mobile data")
+    var data by remember { mutableStateOf(Settings.ytQualityData) }
+    ChoiceChips(qualities, qName, { it == data }) { data = it; Settings.ytQualityData = it }
+    Hint("The highest quality videos start at. Auto picks what your connection handles. You can still change it in the player.")
+    Heading("Playing")
+    var cc by remember { mutableStateOf(Settings.ytCaptions) }
+    SwitchRow("Captions", "Turn captions on when a video has them.", cc) { cc = it; Settings.ytCaptions = it }
+    var auto by remember { mutableStateOf(Settings.ytAutoplay) }
+    SwitchRow("Autoplay", "Play the next video when one ends.", auto) { auto = it; Settings.ytAutoplay = it }
+    Heading("Speed")
+    var speed by remember { mutableStateOf(Settings.ytSpeed) }
+    ChoiceChips(listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f), { if (it == 1f) "Normal" else "${it}x" }, { it == speed }) { speed = it; Settings.ytSpeed = it }
 }
 
 @Composable
@@ -531,6 +583,13 @@ private fun LiveTvSection() {
     var version by remember { mutableIntStateOf(0) }
     DisposableEffect(Unit) { val off = LiveTv.onChange { version++ }; onDispose { off() } }
     val sources = remember(version) { LiveTv.sources() }
+    run {
+        Heading("Layout")
+        var layout by remember { mutableStateOf(Settings.liveLayout) }
+        ChoiceChips(listOf("list", "cards"), { if (it == "cards") "Cards" else "Channel list" }, { it == layout || (it == "list" && layout == "guide") }) { layout = it; Settings.liveLayout = it }
+        PillButton("Remote and mouse guide", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) { RemoteHelp.show = true }
+        Hint("Channel list: filters, channels, and the selected channel's guide for the next 24 hours. Cards: the channel cards and guide rows.")
+    }
     if (sources.isEmpty()) Hint("No sources yet. Add an M3U playlist (with an optional XMLTV guide), an Xtream Codes login, or a Stremio add-on with TV channels.")
     sources.forEach { src ->
         Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Palette.surface, RoundedCornerShape(10.dp)).padding(10.dp),
@@ -675,6 +734,7 @@ private fun LiveTvSection() {
 
 @Composable
 private fun MetadataSection() {
+    AiTranslationSettings()
     Heading("MDBList")
     var mdbKey by remember { mutableStateOf(Settings.mdblistKey) }
     androidx.compose.material3.OutlinedTextField(mdbKey, { mdbKey = it.trim(); Settings.mdblistKey = it.trim() }, singleLine = true,
@@ -814,6 +874,11 @@ private fun AboutSection() {
     }
     PillButton("Source code on GitHub", null, primary = false, compact = true) {
         com.lagradost.cloudstream3.CloudStreamApp.openBrowser("https://github.com/sherazi5110/stream-goat", context.findActivity())
+    }
+    PillButton("Join us on Reddit (${Community.NAME})", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) { Community.forced = true }
+    var community by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.communityBanner) }
+    SwitchRow("Reddit community banner", "Shows \"Join our Reddit community\" once after each update", community) {
+        community = it; io.github.sherazi5110.cloudstream.Settings.communityBanner = it
     }
     // A problem without a crash: GitHub's new-issue page with the device and version filled in (a QR code on TVs).
     PillButton("Report a glitch or problem", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
@@ -1081,4 +1146,82 @@ private fun MdbBrowse(onClose: () -> Unit, onToggle: (String) -> Unit) {
             }
         }
     }
+}
+
+/** Settings → Metadata & integrations → AI subtitle translation: the service, your API key and the model. */
+@Composable
+internal fun AiTranslationSettings() {
+    val ai = io.github.sherazi5110.cloudstream.AiTranslator
+    Heading("AI subtitle translation")
+    var provider by remember { mutableStateOf(ai.provider) }
+    ChoiceChips(io.github.sherazi5110.cloudstream.AiTranslator.Provider.entries.toList(), { it.label }, { it == provider }) { p ->
+        provider = p; ai.provider = p
+    }
+    if (provider == io.github.sherazi5110.cloudstream.AiTranslator.Provider.OFF) {
+        Hint("Translate subtitles with an AI on your own API key (Claude, OpenAI, OpenRouter, Groq, DeepSeek, Gemini or a local server). " +
+            "It reads many lines at once, so names, jokes and tone come through better than with Google Translate, which is used when this is off.")
+        return
+    }
+    var key by remember(provider) { mutableStateOf(ai.apiKey) }
+    var model by remember(provider) { mutableStateOf(ai.model) }
+    var base by remember(provider) { mutableStateOf(ai.baseUrl) }
+    val field = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp)
+    androidx.compose.material3.OutlinedTextField(key, { key = it.trim(); ai.apiKey = it }, singleLine = true, modifier = field,
+        label = { Text("API key (paste it here)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+    androidx.compose.material3.OutlinedTextField(model, { model = it; ai.model = it }, singleLine = true, modifier = field,
+        label = { Text("Model") }, placeholder = { Text(ai.defaultModel(provider).ifBlank { if (provider == io.github.sherazi5110.cloudstream.AiTranslator.Provider.GEMINI) "a Gemini model name" else "the service's model name" }) })
+    if (provider == io.github.sherazi5110.cloudstream.AiTranslator.Provider.OPENAI) androidx.compose.material3.OutlinedTextField(base, { base = it; ai.baseUrl = it }, singleLine = true, modifier = field,
+        label = { Text("Service address") }, placeholder = { Text(ai.defaultBase(provider)) })
+    Hint(when (provider) {
+        io.github.sherazi5110.cloudstream.AiTranslator.Provider.CLAUDE -> "Your key from the Claude Console (console.anthropic.com → API keys). The model is ${ai.defaultModel(provider)} unless you type another."
+        io.github.sherazi5110.cloudstream.AiTranslator.Provider.OPENAI -> "OpenAI or any service with the same API: OpenRouter (https://openrouter.ai/api/v1), Groq (https://api.groq.com/openai/v1), " +
+            "DeepSeek (https://api.deepseek.com/v1), or LM Studio / Ollama on your network (no key needed). Type the model name the service uses."
+        else -> "Your key from Google AI Studio. Type the Gemini model to use."
+    } + " The key stays on this device: backups and cloud sync leave it out, and it's sent only to this service. The service's own prices apply.")
+    var testing by remember { mutableStateOf(false) }
+    var result by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    PillButton(if (testing) "Testing…" else "Test", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
+        if (testing) return@PillButton
+        if (!ai.ready) { result = "Add an API key and a model first"; return@PillButton }
+        testing = true; result = null
+        scope.launch {
+            result = withContext(Dispatchers.IO) {
+                runCatching { ai.translate(listOf("Where are you going?", "I'll be right back."), "Spanish").joinToString("  /  ") }
+                    .fold({ "Works: $it" }, { "Didn't work: ${it.message}" })
+            }
+            testing = false
+        }
+    }
+    result?.let { Hint(it) }
+    SpeechToTextSettings()
+}
+
+/** Speech to text for live podcast subtitles: Whisper (OpenAI-compatible) or Gemini, on your own key. */
+@Composable
+internal fun SpeechToTextSettings() {
+    val stt = io.github.sherazi5110.cloudstream.SpeechToText
+    Heading("Live subtitles (speech to text)")
+    var provider by remember { mutableStateOf(stt.provider) }
+    ChoiceChips(io.github.sherazi5110.cloudstream.SpeechToText.Provider.entries.toList(), { it.label }, { it == provider }) { p -> provider = p; stt.provider = p }
+    if (provider == io.github.sherazi5110.cloudstream.SpeechToText.Provider.OFF) {
+        Hint("Podcasts can show live subtitles of what's said, also translated: the audio goes to a speech-to-text service on your own key " +
+            "(OpenAI's Whisper, Groq's Whisper, or Gemini). Claude doesn't take audio, but can still translate the lines (above).")
+        return
+    }
+    var key by remember(provider) { mutableStateOf(stt.apiKey) }
+    var model by remember(provider) { mutableStateOf(stt.model) }
+    var base by remember(provider) { mutableStateOf(stt.baseUrl) }
+    val field = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp)
+    androidx.compose.material3.OutlinedTextField(key, { key = it.trim(); stt.apiKey = it }, singleLine = true, modifier = field,
+        label = { Text("API key (paste it here)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+    androidx.compose.material3.OutlinedTextField(model, { model = it; stt.model = it }, singleLine = true, modifier = field,
+        label = { Text("Model") }, placeholder = { Text(stt.defaultModel(provider).ifBlank { "a Gemini model name" }) })
+    if (provider == io.github.sherazi5110.cloudstream.SpeechToText.Provider.OPENAI)
+        androidx.compose.material3.OutlinedTextField(base, { base = it; stt.baseUrl = it }, singleLine = true, modifier = field,
+            label = { Text("Service address") }, placeholder = { Text("https://api.openai.com/v1") })
+    Hint(if (provider == io.github.sherazi5110.cloudstream.SpeechToText.Provider.OPENAI)
+        "OpenAI: model whisper-1. Groq (faster, cheaper): address https://api.groq.com/openai/v1, model whisper-large-v3-turbo. " +
+            "Uses the translation key above when it's the same service and this box is empty."
+    else "Your key from Google AI Studio and a Gemini model that understands audio.")
 }

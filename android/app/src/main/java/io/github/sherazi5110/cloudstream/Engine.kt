@@ -88,7 +88,8 @@ object Engine {
     /** Every loaded extension and add-on, whatever the profile. */
     fun allProviders(): List<MainAPI> = (loadedExtensions() + StremioAddons.apis() + ListSources.apis())
         .onEach { SiteOverrides.apply(it) }
-        .sortedBy { it.name.lowercase() }
+        // By name, ignoring leading flags and symbols ("🇮🇳 ⚡Cricify Live Events" goes under C, not after Z).
+        .sortedBy { a -> a.name.dropWhile { !it.isLetterOrDigit() }.lowercase() }
 
     /**
      * A copy of the loaded extensions. Extensions register themselves from their own threads while others read the

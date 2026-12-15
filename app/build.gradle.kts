@@ -248,4 +248,17 @@ val updateConfig = tasks.register("updateConfig") {
         cert.get().takeIf { it.isNotBlank() }?.let(::file)?.takeIf { it.isFile }?.copyTo(dir.resolve("stream-goat-update.pem"))
     }
 }
-sourceSets.main { resources.srcDir(cloudConfig); resources.srcDir(updateConfig) }
+// Test builds send developer logs to Sentry (DevLog): the project's DSN (public; GitHub variable SENTRY_DSN) and
+// whether this is a test build (STREAMGOAT_TEST_BUILD=true on the picture-keys branch).
+val devLogConfig = tasks.register("devLogConfig") {
+    val out = layout.buildDirectory.dir("generated/devlog")
+    val dsn = providers.environmentVariable("SENTRY_DSN").orElse("")
+    val test = providers.environmentVariable("STREAMGOAT_TEST_BUILD").orElse("false")
+    inputs.property("dsn", dsn)
+    inputs.property("test", test)
+    outputs.dir(out)
+    doLast {
+        out.get().file("stream-goat-devlog.properties").asFile.apply { parentFile.mkdirs() }.writeText("dsn=${dsn.get()}\ntest=${test.get()}\n")
+    }
+}
+sourceSets.main { resources.srcDir(cloudConfig); resources.srcDir(updateConfig); resources.srcDir(devLogConfig) }

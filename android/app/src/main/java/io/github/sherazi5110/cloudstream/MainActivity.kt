@@ -37,6 +37,15 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         // settings up and down (it shook) while it opened.
         if (App.isTv) window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
         handle(intent)
+        // Test builds: once, what the developer log is and why it can't be turned off.
+        if (DevLog.enabled && !DevLog.noticeShown()) runCatching {
+            android.app.AlertDialog.Builder(this).setTitle("Test build: developer logs")
+                .setMessage("This test build sends error logs, crash reports and glitch reports to the developer, so problems on " +
+                    "every device can be found and fixed. They include your device model, the app's steps and its error lines; " +
+                    "passwords, tokens and email addresses are removed. This is part of testing and can't be turned off; " +
+                    "release versions don't send anything.")
+                .setPositiveButton("OK", null).show()
+        }
         // The intro plays once per launch (not after rotation or returning to the app). It must never hold the
         // app up: besides its own clocks, this timer ends it and redraws the window, whatever the animation does.
         intro.value = savedInstanceState == null && Settings.startupAnimation
@@ -44,7 +53,7 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         setContent {
             io.github.sherazi5110.cloudstream.ui.TvScale {
                 CloudStreamTheme {
-                    AppRoot()
+                    io.github.sherazi5110.cloudstream.ui.TvKeyboard.Provide { AppRoot() }
                     // Over every screen, the player included.
                     io.github.sherazi5110.cloudstream.ui.GlitchDialog()
                     io.github.sherazi5110.cloudstream.ui.GitHubReportQr()
@@ -66,10 +75,19 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         val ok = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == android.view.KeyEvent.KEYCODE_ENTER ||
             event.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER || event.keyCode == android.view.KeyEvent.KEYCODE_BUTTON_A
         if (ok && event.action == android.view.KeyEvent.ACTION_DOWN && event.repeatCount > 0) return true
+        // A text box selected with the remote opens the keyboard only now (TvKeyboard).
+        if (ok && event.action == android.view.KeyEvent.ACTION_DOWN) io.github.sherazi5110.cloudstream.ui.TvKeyboard.okPressed()
         val arrow = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN ||
             event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_LEFT || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_RIGHT
         if (arrow && event.action == android.view.KeyEvent.ACTION_DOWN &&
             runCatching { io.github.sherazi5110.cloudstream.ui.FocusKeeper.arrowWithoutSelection() }.getOrDefault(false)) return true
+        // A text box with the selection (keyboard closed): ▲/▼ leave it (#118).
+        val vertical = event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_UP || event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN
+        if (vertical && App.isTv && io.github.sherazi5110.cloudstream.ui.TvKeyboard.fieldFocused) {
+            if (event.action == android.view.KeyEvent.ACTION_DOWN &&
+                io.github.sherazi5110.cloudstream.ui.TvKeyboard.moveOut(event.keyCode == android.view.KeyEvent.KEYCODE_DPAD_DOWN)) return true
+            if (event.action == android.view.KeyEvent.ACTION_UP) return true
+        }
         return super.dispatchKeyEvent(event)
     }
 
@@ -98,6 +116,8 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         endIntro()
         // Google Drive backup: save what changed before the app is put away.
         CloudBackup.soon(always = true)
+        // Test builds: this run's errors go to the developer.
+        DevLog.session()
         super.onStop()
     }
 

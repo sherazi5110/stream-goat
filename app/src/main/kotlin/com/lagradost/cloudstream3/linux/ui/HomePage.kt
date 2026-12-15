@@ -35,6 +35,9 @@ fun backdrop(url: String?, headers: Map<String, String>? = null, darkness: Doubl
     view.isPreserveRatio = false
     view.effect = GaussianBlur(18.0)
     view.opacity = 1.0 - darkness
+    // Blurred once and kept as a picture, not again on every frame.
+    view.isCache = true
+    view.cacheHint = javafx.scene.CacheHint.QUALITY
     val holder = StackPane(view).apply { isMouseTransparent = true; minWidth = 0.0; minHeight = 0.0 }
     view.fitWidthProperty().bind(holder.widthProperty().add(80))
     view.fitHeightProperty().bind(holder.heightProperty().add(80))

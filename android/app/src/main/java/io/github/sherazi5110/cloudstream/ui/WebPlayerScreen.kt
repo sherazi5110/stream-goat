@@ -73,12 +73,10 @@ fun WebPlayerScreen(screen: Screen.WebPlayer) {
         val bars = window?.let { androidx.core.view.WindowCompat.getInsetsController(it, view) }
         bars?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         bars?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-        view.keepScreenOn = true
-        onDispose {
-            bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
-            view.keepScreenOn = false
-        }
+        onDispose { bars?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars()) }
     }
+    // The screen stays on while the web player is open (AppRoot's KeepAwake).
+    KeepAwake.While()
 
     fun openOutside() {
         runCatching {

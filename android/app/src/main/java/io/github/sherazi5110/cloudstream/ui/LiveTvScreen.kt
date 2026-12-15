@@ -1,5 +1,7 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.border
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.NetworkCheck
@@ -97,7 +100,7 @@ object LivePlayback {
                     val addon = StremioAddons.all().first { "stremio:" + it.manifest.id == c.source }
                     val api = StremioApi(addon)
                     api to (Engine.load(api, c.url) ?: error("The add-on returned nothing for ${c.name}"))
-                } else LiveApi to LiveApi.load(LiveApi.data(c))!!
+                } else LiveApi to LiveApi.load(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { LiveApi.data(c) })!!
                 val playable = Engine.playables(r).firstOrNull() ?: error("Nothing to play")
                 val screen = Screen.Player(api, r, playable, chooseSource = chooseSource, channels = list, channel = c)
                 if (replace) Nav.replace(screen) else Nav.open(screen)
@@ -137,7 +140,9 @@ private fun rememberLogo(c: LiveTv.Channel): String? =
 private fun LogoImage(url: String, name: String, modifier: Modifier, shape: androidx.compose.ui.graphics.Shape, pad: androidx.compose.ui.unit.Dp) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
     var dark by remember(url) { mutableStateOf(LogoTone.known[url]) }
-    val request = remember(url) { coil3.request.ImageRequest.Builder(ctx).data(url).allowHardware(false).build() }
+    // Decoded at most 192 px: some lists point at logos thousands of pixels wide, and scrolling a long channel list
+    // ran the app out of memory (#122).
+    val request = remember(url) { coil3.request.ImageRequest.Builder(ctx).data(url).allowHardware(false).size(192, 192).build() }
     val bg = when (dark) { true -> Color(0xFFEDEDF2); false -> Color(0xFF1B1B22); null -> Color.Transparent }
     AsyncImage(request, name, contentScale = ContentScale.Fit,
         onSuccess = { st -> if (dark == null) dark = LogoTone.isDark(url, st.result.image) },
@@ -151,8 +156,10 @@ internal object LogoTone {
     fun isDark(url: String, image: coil3.Image): Boolean = known.getOrPut(url) {
         runCatching {
             val bmp = (image as? coil3.BitmapImage)?.bitmap ?: return@runCatching false
-            val small = android.graphics.Bitmap.createScaledBitmap(bmp.copy(android.graphics.Bitmap.Config.ARGB_8888, false), 24, 24, true)
+            // Scaled straight down (a full-size copy first doubled the memory of every logo).
+            val small = android.graphics.Bitmap.createScaledBitmap(bmp, 24, 24, true)
             val px = IntArray(24 * 24).also { small.getPixels(it, 0, 24, 0, 0, 24, 24) }
+            if (small !== bmp) small.recycle()
             darkPixels(px)
         }.getOrDefault(false)
     }
@@ -302,12 +309,11 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
             .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.key == home }.thenByDescending { it.value }).map { it.key to it.value }
     }
     // The country picked last stays picked (playing a channel and coming back, or restarting the app); until one is
-    // picked, your own country.
+    // picked, the whole list (starting on your own country showed 12 channels of a 2,000-channel playlist).
     val saved = io.github.sherazi5110.cloudstream.Settings.liveCountry
     var country by remember(all) { mutableStateOf(when {
         saved == "ALL" -> null
         saved != null && countries.any { it.first.equals(saved, true) } -> saved
-        countries.size >= 5 && countries.any { it.first == home } -> home
         else -> null
     }) }
     fun pickCountry(code: String?) { country = code; io.github.sherazi5110.cloudstream.Settings.liveCountry = code ?: "ALL" }
@@ -340,47 +346,10 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
     var selected by remember { mutableStateOf<LiveTv.Channel?>(null) }
     val banner = selected ?: recent.firstOrNull() ?: shown.firstOrNull()
     val edge = if (wide) 40.dp else 16.dp
-    val toolbar: @Composable () -> Unit = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("$sourceName ▾", style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier
-                    .padding(end = 10.dp).widthIn(max = 220.dp).card(RoundedCornerShape(50)) { onSources() }
-                    .background(Palette.surfaceHigh, RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 11.dp))
-                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search channels") },
-                    leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(50),
-                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface, focusedContainerColor = Palette.surface,
-                        unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
-                    modifier = Modifier.weight(1f).widthIn(max = 420.dp))
-                Spacer(Modifier.weight(0.01f))
-                IconAction(Icons.Filled.NetworkCheck, "Check channels") {
-                    if (checkJob?.isActive == true) return@IconAction
-                    // The channels showing (one country of a big list checks in minutes).
-                    val list = shown
-                    checkTotal = list.size
-                    checkJob = scope.launch {
-                        checking = 0 to 0
-                        val ok = runCatching { LiveTv.check(list) { done, working -> checking = done to working } }.getOrNull()
-                        checking = null
-                        healthVersion++
-                        if (ok != null) App.toast("$ok of ${list.size} channels work" + if (ok < list.size) ". \"Hide not working\" leaves the others out." else "")
-                    }
-                }
-                IconAction(Icons.Filled.Refresh, "Refresh") { onRefresh() }
-                IconAction(Icons.Filled.Settings, "Live TV sources") {
-                    ProfileUi.guarded { if (wide) Nav.select(Tab.MORE) else Nav.open(Screen.SettingsPage(Section.LIVETV.name)) }
-                }
-            }
-    }
-    val chipRow: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            checking?.let { (done, working) ->
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("Checking channels… $done of $checkTotal · $working work", style = MaterialTheme.typography.labelLarge, color = Palette.accent)
-                    Text("Stop", style = MaterialTheme.typography.labelMedium, modifier = Modifier.card(RoundedCornerShape(50)) { checkJob?.cancel(); checking = null; healthVersion++ }
-                        .background(Palette.surfaceHigh, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp))
-                }
-            }
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
-                if (countries.size >= 2) item {
-                    Box {
+    // The country the list shows (your own at first): in the channel list too, where it was missing and the
+    // list looked like it held only your country's channels.
+    val countryPicker: @Composable () -> Unit = {
+        Box {
                         Chip("🌍 " + (country?.let { LiveTv.countryName(it) } ?: "All countries") + " ▾", country != null, compact = true) { countryMenu = true }
                         androidx.compose.material3.DropdownMenu(countryMenu, { countryMenu = false }, Modifier.heightIn(max = 420.dp)) {
                             androidx.compose.material3.DropdownMenuItem(text = { Text("All countries (${all.size})") }, onClick = { pickCountry(null); countryMenu = false })
@@ -391,7 +360,72 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                             }
                         }
                     }
+    }
+    val glass = RoundedCornerShape(50)
+    fun Modifier.glassPill() = this.background(Palette.surface.copy(alpha = 0.72f), glass).border(1.dp, Color.White.copy(alpha = 0.11f), glass)
+    val verified = remember(all, healthVersion) { all.count { LiveTv.health(it)?.ok == true } }
+    fun startCheck() {
+        if (checkJob?.isActive == true) return
+        // The channels showing (one country of a big list checks in minutes).
+        val list = shown
+        checkTotal = list.size
+        checkJob = scope.launch {
+            checking = 0 to 0
+            val ok = runCatching { LiveTv.check(list) { done, working -> checking = done to working } }.getOrNull()
+            checking = null
+            healthVersion++
+            if (ok != null) App.toast("$ok of ${list.size} channels work" + if (ok < list.size) ". \"Hide not working\" leaves the others out." else "")
+        }
+    }
+    val searchBox: @Composable (Modifier) -> Unit = { m ->
+                OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text(if (wide) "Search live channels" else "Search") },
+                    leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = glass,
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface.copy(alpha = 0.72f), focusedContainerColor = Palette.surface,
+                        unfocusedBorderColor = Color.White.copy(alpha = 0.11f), focusedBorderColor = Palette.accent),
+                    modifier = m.dpadLeaves())
+    }
+    val toolbar: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // The playlist, the search and the checker as glass pills (the Live TV design).
+                Row(Modifier.widthIn(max = if (wide) 220.dp else 190.dp).card(glass) { onSources() }.glassPill().padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(Color(0xFF34D399), androidx.compose.foundation.shape.CircleShape))
+                    Text("$sourceName ▾", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(start = 8.dp))
                 }
+                if (wide) searchBox(Modifier.weight(1f).widthIn(max = 520.dp))
+                val run = checking
+                Row(Modifier.glassPill().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(if (run != null) Color(0xFFFBBF24) else Color(0xFF34D399), androidx.compose.foundation.shape.CircleShape))
+                    if (wide) Text(if (run != null) "Checking… ${run.first} / $checkTotal" else "$verified of ${all.size} verified",
+                        style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 8.dp))
+                    Text(if (run != null) "Stop" else "Scan", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.padding(start = 8.dp).card(glass) {
+                            if (run != null) { checkJob?.cancel(); checking = null; healthVersion++ } else startCheck()
+                        }.background(Color.White.copy(alpha = 0.10f), glass).padding(horizontal = 12.dp, vertical = 6.dp))
+                }
+                if (!wide) Spacer(Modifier.weight(1f))
+                if (wide) IconAction(Icons.Filled.SettingsRemote, "Remote and mouse guide") { RemoteHelp.show = true }
+                IconAction(Icons.Filled.Refresh, "Refresh") { onRefresh() }
+                if (wide) IconAction(Icons.Filled.Settings, "Live TV sources") {
+                    ProfileUi.guarded { if (wide) Nav.select(Tab.MORE) else Nav.open(Screen.SettingsPage(Section.LIVETV.name)) }
+                }
+            }
+    if (!wide) searchBox(Modifier.fillMaxWidth())
+    } }
+
+    // withGroups: the category chips (the channel list and guide have them down the side instead).
+    val chipRowOf: @Composable (Boolean) -> Unit = { withGroups -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            checking?.let { (done, working) ->
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text("Checking channels… $done of $checkTotal · $working work", style = MaterialTheme.typography.labelLarge, color = Palette.accent)
+                    Text("Stop", style = MaterialTheme.typography.labelMedium, modifier = Modifier.card(RoundedCornerShape(50)) { checkJob?.cancel(); checking = null; healthVersion++ }
+                        .background(Palette.surfaceHigh, RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp))
+                }
+            }
+            // The channel list and guide: no filter row (countries are down the side; the hide settings stay as set).
+            if (withGroups) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 4.dp)) {
+                if (countries.size >= 2) item { countryPicker() }
                 if (lockedCount > 0) item {
                     Chip(if (hideLocked) "✓ Hiding $lockedCount region-locked" else "Show $lockedCount region-locked", hideLocked, compact = true) {
                         hideLocked = !hideLocked; LiveTv.hideRegionLocked = hideLocked
@@ -402,7 +436,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                         hideDead = !hideDead; LiveTv.hideNotWorking = hideDead
                     }
                 }
-                val chips = listOf("All", "★ Favourites") + groups
+                val chips = if (withGroups) listOf("All", "★ Favourites") + groups else emptyList()
                 items(chips) { g ->
                     val on = g == filter
                     val count = when (g) { "All" -> all.size; "★ Favourites" -> favourites.size; else -> null }
@@ -410,8 +444,29 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                 }
             }
     } }
+    val chipRow: @Composable () -> Unit = { chipRowOf(true) }
 
     // On now, Starting soon and Tonight: programmes from the guide on the channels showing.
+    // TVs and tablets: the compact channel list (categories · channels · preview), unless Cards is picked in Settings.
+    // The channel list (filters · channels · channel panel; on phones the list with a panel from the bottom), unless
+    // Cards is picked in Settings.
+    if (io.github.sherazi5110.cloudstream.Settings.liveLayout != "cards") {
+        val numbers = remember(all) { all.withIndex().associate { (i, c) -> c.key to (c.number.takeIf { it > 0 } ?: (i + 1)) } }
+        val filters = remember(groups, favourites) { listOf("All") + (if (favourites.isNotEmpty()) listOf("★ Favourites") else emptyList()) + groups }
+        // The counts beside the filters are of the country showing, so they match the list.
+        val merged = remember(all, country) { LiveTv.mergeSame(all.filter { country == null || it.country.equals(country, true) }) }
+        val counts = remember(merged, favourites) {
+            merged.flatMap { c -> c.groups.ifEmpty { listOf("Other") } }.groupingBy { it }.eachCount() +
+                mapOf("All" to merged.size, "★ Favourites" to merged.count { it.key in favourites })
+        }
+        // Only the categories with channels in the country showing (Italy's 431 under Australia showed none).
+        val shownFilters = remember(filters, counts, filter) { filters.filter { it == "All" || it == filter || (counts[it] ?: 0) > 0 } }
+        LiveChannelList(remember(shown) { LiveTv.mergeSame(shown) }, shownFilters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, { toolbar() }, countryPicker = if (countries.size >= 2) countryPicker else null,
+            onPlay = { c -> LivePlayback.play(scope, c, shown) }, onMenu = { c -> holdFavourite(c) },
+            onFavourite = { c -> val adding = c.key !in favourites; LiveTv.toggleFavourite(c); favVersion++
+                App.toast(if (adding) "★ ${c.name} added to favourites" else "${c.name} removed from favourites") }, phone = !wide)
+        return
+    }
     val listings = remember(shown, now, guideVersion) { LiveListings.of(shown, now) }
 
     LazyVerticalGrid(

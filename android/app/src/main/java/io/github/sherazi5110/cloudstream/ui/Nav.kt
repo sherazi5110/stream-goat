@@ -9,7 +9,7 @@ import com.lagradost.cloudstream3.MainAPI
 import io.github.sherazi5110.cloudstream.Playable
 
 /** The bottom bar (phone) / icon rail (TV) destinations. */
-enum class Tab(val label: String) { HOME("Home"), LIVE("Live TV"), SPORTS("Sports"), SEARCH("Search"), LIBRARY("My list"), MUSIC("Music"), YOUTUBE("YouTube"), EXTENSIONS("Extensions"), MORE("Settings") }
+enum class Tab(val label: String) { HOME("Home"), LIVE("Live TV"), SPORTS("Sports"), SEARCH("Search"), LIBRARY("My list"), MUSIC("Music"), PODCASTS("Podcasts"), YOUTUBE("YouTube"), EXTENSIONS("Extensions"), MORE("Settings") }
 
 /** Screens opened on top of a tab. */
 sealed interface Screen {
@@ -21,6 +21,8 @@ sealed interface Screen {
         val channels: List<io.github.sherazi5110.cloudstream.LiveTv.Channel>? = null,
         val channel: io.github.sherazi5110.cloudstream.LiveTv.Channel? = null,
     ) : Screen
+    /** A YouTube video's watch page (the video, its channel, Up next and comments). */
+    data class YtWatch(val item: io.github.sherazi5110.cloudstream.yt.Yt.Item) : Screen
     /** A Live TV channel that's a YouTube, Twitch or Dailymotion channel: plays in that service's embed player. */
     data class WebPlayer(
         val channel: io.github.sherazi5110.cloudstream.LiveTv.Channel,
@@ -35,6 +37,8 @@ sealed interface Screen {
     data class Repository(val url: String, val name: String) : Screen
     /** Extensions → Add from phone: a QR code; links sent from a phone are added here. */
     data object AddFromPhone : Screen
+    /** One of "Your websites" (a site the person added), open inside the app. */
+    data class WebSite(val url: String, val name: String) : Screen
     /** Settings → Providers → Test all extensions. */
     data object ProviderTests : Screen
 }

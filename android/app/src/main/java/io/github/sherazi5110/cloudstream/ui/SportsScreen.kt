@@ -29,6 +29,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stadium
@@ -61,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.sherazi5110.cloudstream.I18n
 import io.github.sherazi5110.cloudstream.Sports
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -220,7 +223,7 @@ private fun SportCard(group: String, live: Int, selected: Boolean, onClick: () -
         .then(if (selected) Modifier.border(3.dp, Color.White, shape) else Modifier)) {
         Text(sportEmoji[group] ?: "🏟️", fontSize = if (isWide) 44.sp else 36.sp, modifier = Modifier.align(Alignment.TopEnd).padding(10.dp))
         if (live > 0) LivePill("$live live", Modifier.align(Alignment.TopStart).padding(10.dp), small = true)
-        Text(group.uppercase(), fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = if (isWide) 20.sp else 17.sp, color = Color.White,
+        Text(I18n.tr(group).uppercase(), fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = if (isWide) 20.sp else 17.sp, color = Color.White,
             lineHeight = 20.sp, maxLines = 2, modifier = Modifier.align(Alignment.BottomStart).padding(12.dp))
     }
 }
@@ -256,7 +259,8 @@ private fun ScoreCard(m: Sports.Match, modifier: Modifier, events: List<Sports.E
         .clip(shape).background(Brush.linearGradient(sportColors(m.group)), shape).grain().padding(horizontal = 18.dp, vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
         when {
-            m.live -> LivePill("Live " + (m.minute?.let { "$it'" } ?: m.status))
+            // Cricket's status is just "Live": it was shown twice ("Live Live").
+            m.live -> LivePill((m.minute?.let { "$it'" } ?: m.status.takeUnless { it.isBlank() || it.equals("live", true) })?.let { "Live $it" } ?: "Live")
             m.upcoming -> LivePill(startText(m.start))
             else -> Text(m.status, fontWeight = FontWeight.Bold, color = Color.White)
         }
@@ -329,7 +333,7 @@ private fun WeekStrip(day: java.time.LocalDate, onPick: (java.time.LocalDate) ->
         .border(1.dp, Palette.outline.copy(alpha = 0.6f), shape).padding(14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RoundButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Last week", size = 40.dp) { onPick(day.minusWeeks(1)) }
-            Text(day.format(java.time.format.DateTimeFormatter.ofPattern("MMMM yyyy")), style = MaterialTheme.typography.titleMedium,
+            Text(day.format(java.time.format.DateTimeFormatter.ofPattern("LLLL yyyy", I18n.locale)), style = MaterialTheme.typography.titleMedium,
                 textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
             RoundButton(Icons.AutoMirrored.Filled.KeyboardArrowRight, "Next week", size = 40.dp) { onPick(day.plusWeeks(1)) }
         }
@@ -342,7 +346,7 @@ private fun WeekStrip(day: java.time.LocalDate, onPick: (java.time.LocalDate) ->
                 Column(Modifier.weight(1f).card(RoundedCornerShape(50), focusScale = 1.08f) { onPick(d) }
                     .then(if (on) Modifier.background(Color.White, RoundedCornerShape(50)) else Modifier).padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(d.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW, java.util.Locale.getDefault()),
+                    Text(d.dayOfWeek.getDisplayName(java.time.format.TextStyle.NARROW_STANDALONE, I18n.locale),
                         style = MaterialTheme.typography.labelMedium, color = if (on) Color(0xFF1A1A1A) else Palette.muted)
                     Text("${d.dayOfMonth}", style = MaterialTheme.typography.titleMedium, color = if (on) Color(0xFF1A1A1A) else Palette.text)
                 }
@@ -405,14 +409,12 @@ private fun NewsRow(n: Sports.News, modifier: Modifier) {
 private fun MatchDialog(m: Sports.Match, onClose: () -> Unit) {
     val events by androidx.compose.runtime.produceState<List<Sports.Event>>(emptyList(), m.eventId) { value = Sports.events(m) }
     val channels by androidx.compose.runtime.produceState<List<String>>(listOfNotNull(m.broadcast), m.eventId) { value = Sports.channels(m) }
+    var watching by remember { mutableStateOf(false) }
+    if (watching) { WatchDialog(m, channels, onClose = { watching = false }, onDone = onClose); return }
     SimpleDialog(m.league, onClose, confirm = if (m.link != null) "Match center" else null, onConfirm = {
         onClose(); m.link?.let { SportsState.reading = "${m.league}: ${m.title}" to it }
     }, extra = {
-        PillButton("Watch on Live TV", Icons.Filled.LiveTv, primary = false, compact = true) {
-            onClose()
-            LiveTvSearch.pending = channels.firstOrNull() ?: m.league
-            Nav.select(Tab.LIVE)
-        }
+        PillButton("Watch", Icons.Filled.LiveTv, primary = false, compact = true) { watching = true }
     }) {
         Text(m.title, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
         Spacer(Modifier.height(12.dp))
@@ -494,7 +496,7 @@ private fun startText(t: Long): String {
         today -> time
         today.plusDays(1) -> "Tomorrow $time"
         today.minusDays(1) -> "Yesterday $time"
-        else -> d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")) + " $time"
+        else -> d.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM", I18n.locale)) + " $time"
     }
 }
 
@@ -520,5 +522,64 @@ internal fun SportsShowcase(matches: List<Sports.Match>, events: List<Sports.Eve
         ScoreCard(matches.first(), Modifier.fillMaxWidth(), events)
         WeekStrip(java.time.LocalDate.of(2026, 3, 13)) {}
         LeagueList(matches.first().league, matches, Modifier)
+    }
+}
+
+/**
+ * Where to watch [m]: the Live TV channels showing it (by the channels ESPN names) and the live sports extensions'
+ * streams of it (by the teams' names). Tap one to watch.
+ */
+@Composable
+private fun WatchDialog(m: Sports.Match, broadcasts: List<String>, onClose: () -> Unit, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val found by androidx.compose.runtime.produceState<io.github.sherazi5110.cloudstream.SportsWatch.Found?>(null, m.id) {
+        value = runCatching { io.github.sherazi5110.cloudstream.SportsWatch.find(m, broadcasts) }
+            .getOrDefault(io.github.sherazi5110.cloudstream.SportsWatch.Found(emptyList(), emptyList()))
+    }
+    SimpleDialog("Watch ${m.sides.joinToString(" vs ") { it.name }.ifBlank { m.title }}", onClose, extra = {
+        PillButton("Search Live TV", androidx.compose.material.icons.Icons.Filled.Search, primary = false, compact = true) {
+            onDone(); LiveTvSearch.pending = broadcasts.firstOrNull() ?: m.sides.firstOrNull()?.name ?: m.league; Nav.select(Tab.LIVE)
+        }
+    }) {
+        if (broadcasts.isNotEmpty()) Text("Showing on: " + broadcasts.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+        val f = found
+        if (f == null) {
+            Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spinner(Modifier.size(22.dp)); Spacer(Modifier.width(12.dp))
+                Text("Looking in Live TV and your live sports extensions…", color = Palette.muted)
+            }
+            return@SimpleDialog
+        }
+        if (f.channels.isEmpty() && f.streams.isEmpty()) {
+            Text("No channel or stream found for this match. Live sports extensions (like Cricify or SKTech) list matches " +
+                "shortly before they start; their own settings choose which sources they show.",
+                color = Palette.muted, modifier = Modifier.padding(vertical = 12.dp))
+            return@SimpleDialog
+        }
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 380.dp).padding(top = 8.dp)) {
+            if (f.channels.isNotEmpty()) item { Text("LIVE TV", style = MaterialTheme.typography.labelMedium, color = Palette.muted, modifier = Modifier.padding(vertical = 6.dp)) }
+            items(f.channels.size) { i ->
+                val c = f.channels[i]
+                WatchRow(c.name, listOfNotNull(c.group, c.country).joinToString(" · ")) { onDone(); LivePlayback.play(scope, c, f.channels) }
+            }
+            if (f.streams.isNotEmpty()) item { Text("EXTENSIONS", style = MaterialTheme.typography.labelMedium, color = Palette.muted, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)) }
+            items(f.streams.size) { i ->
+                val s = f.streams[i]
+                WatchRow(s.item.name, s.api.name) { onDone(); Nav.open(Screen.Details(s.api.name, s.item.url, s.item.name, s.item.posterUrl)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).card(RoundedCornerShape(10.dp)) { onClick() }
+        .background(Palette.surfaceHigh, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.PlayArrow, null, tint = Palette.accent, modifier = Modifier.size(20.dp))
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1)
+        }
     }
 }

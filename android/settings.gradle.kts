@@ -31,3 +31,9 @@ dependencyResolutionManagement {
 
 rootProject.name = "cloudstream-android"
 include(":cs-library", ":app")
+
+// The YouTube engine of the YouTube and Music tabs (MeeTube's MediaServiceCore, MIT): run scripts/fetch-ytengine.sh first.
+listOf("j2v8", "sharedutils", "interfaces", "youtubeapi").forEach {
+    include(":yt-$it")
+    project(":yt-$it").projectDir = file("ytengine/$it")
+}

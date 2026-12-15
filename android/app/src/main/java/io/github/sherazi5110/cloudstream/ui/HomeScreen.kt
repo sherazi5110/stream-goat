@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -163,11 +164,11 @@ internal fun PhoneHome(state: HomeState) {
         }
         item(key = "hero") { PhoneHero(state) }
         if (state.continueWatching.isNotEmpty()) item(key = "continue") {
-            ContinueRow(state.continueWatching, cardWidth = 200.dp)
+            ContinueRow(state.continueWatching, cardWidth = 200.dp.poster)
         }
-        item(key = "upnext") { UpNextRow(200.dp) }
+        item(key = "upnext") { UpNextRow(200.dp.poster) }
         uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
-            CatalogRow(section, posterWidth = 112.dp)
+            CatalogRow(section, posterWidth = 112.dp.poster)
         }
         if (state.loading && state.sections.isEmpty()) item { Spinner(Modifier.fillMaxWidth().height(200.dp)) }
         if (state.offline && state.sections.isEmpty()) item { OfflineState(Modifier.fillMaxWidth()) { state.catalogVersion++ } }
@@ -249,8 +250,12 @@ fun SourcePicker(state: HomeState, modifier: Modifier = Modifier, plain: Boolean
 @Composable
 private fun SourceList(state: HomeState, onClose: () -> Unit) {
     var filter by remember { mutableStateOf("") }
+    // A media type to show (as the official app's chips: Movies, TV series, Anime, Livestreams…); null = all.
+    var kind by remember { mutableStateOf<com.lagradost.cloudstream3.TvType?>(null) }
     val pins = io.github.sherazi5110.cloudstream.Settings.pinnedProviders
-    val shown = state.providers.filter { filter.isBlank() || it.name.contains(filter.trim(), ignoreCase = true) }
+    val kinds = remember(state.providers) { pickerKinds.filter { k -> state.providers.any { k in it.supportedTypes } } }
+    val shown = state.providers.filter { (filter.isBlank() || it.name.contains(filter.trim(), ignoreCase = true)) && (kind == null || kind in it.supportedTypes) }
+    val ctx = androidx.compose.ui.platform.LocalContext.current
     val start = state.providers.indexOfFirst { it == state.api }.coerceAtLeast(0)
     val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (start - 2).coerceAtLeast(0))
     val current = remember { androidx.compose.ui.focus.FocusRequester() }
@@ -260,21 +265,41 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
             Text("Extensions", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
             if (state.providers.size > 8) androidx.compose.material3.OutlinedTextField(filter, { filter = it }, singleLine = true,
                 placeholder = { Text("Find an extension") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).remoteStop())
+            if (kinds.size > 1) androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) {
+                item { Chip("All", kind == null, compact = true) { kind = null } }
+                items(kinds.size) { i -> val k = kinds[i]; Chip(kindLabel(k), kind == k, compact = true) { kind = if (kind == k) null else k } }
+            }
             androidx.compose.foundation.lazy.LazyColumn(Modifier.weight(1f, fill = false), state = list) {
                 // Two installed extensions can share a name (the same site from two repositories): the key also has the place (#110, #111).
                 items(shown.size, key = { "${shown[it].name}|$it" }) { i ->
                     val api = shown[i]
                     val pinned = api.name in pins
-                    Row(Modifier.fillMaxWidth().then(if (api == state.api) Modifier.focusRequester(current) else Modifier)
-                        .card(RoundedCornerShape(8.dp), focusScale = 1f, onLongClick = { state.togglePin(api) }) { onClose(); state.choose(api) }
-                        .padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    // The row and its settings button side by side (ActionRow), so ▶ reaches the button: inside the
+                    // row's own selection the remote couldn't get to it.
+                    val settings = remember(api) { settingsOf(api) }
+                    ActionRow(onClick = { onClose(); state.choose(api) },
+                        modifier = Modifier.fillMaxWidth().then(if (api == state.api) Modifier.focusRequester(current) else Modifier),
+                        shape = RoundedCornerShape(8.dp), focusScale = 1f, onLongClick = { state.togglePin(api) },
+                        padding = PaddingValues(start = 18.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+                        actions = {
+                            // The extension's own settings (its sources, which channels…), as the official app's button.
+                            if (settings != null) IconAction(Icons.Filled.Tune, "${api.name} settings") {
+                                runCatching { settings(ctx.findActivity() ?: ctx) }.onFailure { io.github.sherazi5110.cloudstream.App.toast("Couldn't open its settings: ${it.message ?: it}") }
+                            }
+                        }) {
                         Box(Modifier.size(22.dp)) { if (api == state.api) Icon(Icons.Filled.Check, null, tint = Palette.accent) }
+                        // The name takes the row, so the buttons line up on the right whatever its length.
                         Text(api.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false))
+                            modifier = Modifier.padding(start = 10.dp).weight(1f).heightIn(min = 44.dp).wrapContentHeight(Alignment.CenterVertically))
                         if (pinned) Icon(Icons.Filled.Star, "Pinned", tint = Palette.accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
                     }
                 }
             }
+            // Installed extensions that aren't in this list, and why (one was installed but missing, with no reason given).
+            val missing = remember(state.providers) { missingFromHome() }
+            if (missing.isNotEmpty()) Text("Not here: " + missing.joinToString("; "), style = MaterialTheme.typography.bodySmall, color = Palette.muted,
+                maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
             Text("Hold an extension to pin it to the top", style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp))
         }
     }
@@ -304,8 +329,12 @@ fun UpNextRow(cardWidth: androidx.compose.ui.unit.Dp) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             uniqueItems(items, key = { "up|${it.api.name}|${it.response.url}" }) { u ->
                 val ep = listOfNotNull(u.next.season?.let { "S$it" }, u.next.episode?.let { "E$it" }).joinToString("").ifBlank { u.next.label }
+                // OK opens the show's page (its episodes, More like this); holding marks this episode watched.
                 WideCard(u.response.name, listOfNotNull(ep, u.next.name).joinToString(" · "), u.next.posterUrl ?: u.response.backgroundPosterUrl ?: u.response.posterUrl,
-                    0f, cardWidth) { Playback.play(u.api, u.response, u.next) }
+                    0f, cardWidth, onLongClick = {
+                        Library.markWatched(u.api.name, u.entry.url, u.entry.name, u.entry.posterUrl, listOf(u.next.data to u.next.label))
+                        io.github.sherazi5110.cloudstream.App.toast("${u.response.name} ${ep.ifBlank { u.next.label }} marked watched")
+                    }) { Nav.open(Screen.Details(u.api.name, u.entry.url, u.entry.name, u.entry.posterUrl ?: u.response.posterUrl)) }
             }
         } }
     }
@@ -442,11 +471,14 @@ fun CatalogRow(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal fun WideHome(state: HomeState) {
     val list = state.wideList
-    val featured = if (io.github.sherazi5110.cloudstream.Settings.heroSlider && !io.github.sherazi5110.cloudstream.Memory.saver) state.featured else state.featured.take(1)
+    // Every top title can be swiped to (as on phones); the setting and memory saver only stop the automatic sliding.
+    // Before, they cut the banner to one title, so tablets and TVs couldn't swipe it at all.
+    val featured = state.featured
+    val autoSlide = io.github.sherazi5110.cloudstream.Settings.heroSlider && !io.github.sherazi5110.cloudstream.Memory.saver
     val pager = rememberPagerState { featured.size.coerceAtLeast(1) }
     var holding by remember { mutableStateOf(false) }
-    LaunchedEffect(featured.size, holding) {
-        while (featured.size > 1 && !holding) {
+    LaunchedEffect(featured.size, holding, autoSlide) {
+        while (autoSlide && featured.size > 1 && !holding) {
             delay(9_000)
             pager.animateScrollToPage((pager.currentPage + 1) % featured.size)
         }
@@ -477,10 +509,10 @@ internal fun WideHome(state: HomeState) {
                     if (f.hasFocus && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)) scope.launch { list.animateScrollToItem(0) }
                 }) { HeroInfo(state, featured, pager, heroHeight) }
             }
-            if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp, onFocus = { browsing = null }) }
-            item(key = "upnext") { UpNextRow(280.dp) }
+            if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp.poster, onFocus = { browsing = null }) }
+            item(key = "upnext") { UpNextRow(280.dp.poster) }
             uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
-                CatalogRow(section, 140.dp, onFocus = null)
+                CatalogRow(section, 140.dp.poster, onFocus = null)
             }
             if (state.loading && state.sections.isEmpty()) item { Spinner(Modifier.fillMaxWidth().height(200.dp)) }
             if (state.offline && state.sections.isEmpty()) item { OfflineState(Modifier.fillMaxWidth()) { state.catalogVersion++ } }
@@ -631,7 +663,7 @@ private fun HomeSearchButton(compact: Boolean = false) {
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(Icons.Filled.Search, null, modifier = Modifier.size(18.dp))
+        Icon(Icons.Filled.Search, "Search here", tint = Palette.text, modifier = Modifier.size(18.dp))
         if (!compact) Text("Search here", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
     }
 }
@@ -744,3 +776,36 @@ private fun NothingCame(state: HomeState) {
         }
     }
 }
+
+/** Each installed extension with nothing in Home's list, with the reason: failed to load, hidden, or no Home page. */
+private fun missingFromHome(): List<String> {
+    val pm = io.github.sherazi5110.cloudstream.PluginManager
+    return pm.installed().mapNotNull { data ->
+        val name = data.name ?: data.internalName
+        pm.failures[data.internalName]?.let { return@mapNotNull "$name couldn't load (${(it.message ?: it.javaClass.simpleName).take(80)})" }
+        val plugin = pm.loaded.values.firstOrNull { it.data.internalName == data.internalName } ?: return@mapNotNull null
+        val apis = plugin.providers
+        when {
+            apis.isEmpty() -> "$name added no source (open its settings in Extensions)"
+            apis.none { it.hasMainPage } -> null // search-only extensions are expected here
+            apis.none { it.hasMainPage && io.github.sherazi5110.cloudstream.ContentFilter.allows(it) } ->
+                "$name is hidden by Settings → Providers (preferred media or languages) or this profile"
+            else -> null
+        }
+    }
+}
+
+private val pickerKinds: List<com.lagradost.cloudstream3.TvType> = listOf("Movie", "TvSeries", "Anime", "AsianDrama", "Cartoon", "Documentary", "Live", "Others")
+    .map { com.lagradost.cloudstream3.TvType.valueOf(it) }
+
+private fun kindLabel(t: com.lagradost.cloudstream3.TvType) = when (t) {
+    com.lagradost.cloudstream3.TvType.Movie -> "Movies"; com.lagradost.cloudstream3.TvType.TvSeries -> "TV series"
+    com.lagradost.cloudstream3.TvType.AsianDrama -> "Asian drama"; com.lagradost.cloudstream3.TvType.Cartoon -> "Cartoons"
+    com.lagradost.cloudstream3.TvType.Documentary -> "Documentaries"; com.lagradost.cloudstream3.TvType.Live -> "Livestreams"
+    else -> t.name
+}
+
+/** The settings screen of the extension that added [api], if it has one. */
+private fun settingsOf(api: com.lagradost.cloudstream3.MainAPI): ((android.content.Context) -> Unit)? =
+    io.github.sherazi5110.cloudstream.PluginManager.loaded.values.firstOrNull { it.instance.filename == api.sourcePlugin }
+        ?.let { (it.instance as? com.lagradost.cloudstream3.plugins.Plugin)?.openSettings }

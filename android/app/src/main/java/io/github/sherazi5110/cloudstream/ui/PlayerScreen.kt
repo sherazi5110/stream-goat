@@ -36,6 +36,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.SettingsRemote
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.SwapHoriz
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.CalendarViewWeek
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
@@ -166,15 +176,17 @@ fun PlayerScreen(screen: Screen.Player) {
         insets?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         insets?.hide(WindowInsetsCompat.Type.systemBars())
         val orientation = activity?.requestedOrientation
-        view.keepScreenOn = true
         io.github.sherazi5110.cloudstream.Music.pauseForVideo()
+        YtSession.pause()
         onDispose {
             insets?.show(WindowInsetsCompat.Type.systemBars())
             if (!isTv) activity?.requestedOrientation = orientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-            view.keepScreenOn = false
             window?.attributes = window?.attributes?.apply { screenBrightness = -1f }
         }
     }
+
+    // The screen stays on while the player is open (AppRoot's KeepAwake).
+    KeepAwake.While()
 
     // Pause when the app goes to the background.
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -287,7 +299,10 @@ fun PlayerScreen(screen: Screen.Player) {
                     KeyEvent.KEYCODE_MEDIA_NEXT -> { c.next?.let { Nav.replace(Screen.Player(c.api, c.response, it)) }; true }
                     KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> zap(-1)
                     KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> zap(1)
-                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (!controls && sheet == null && countdownLeft > 0) { playNext(); true }
+                    KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (liveList || liveMenu) false
+                        // Live TV: OK shows the same controls as films (no pause).
+                        else if (liveChannel != null && !controls && sheet == null && c.started) { controls = true; true }
+                        else if (!controls && sheet == null && countdownLeft > 0) { playNext(); true }
                         else if (!controls && sheet == null && c.activeSegment != null) { c.skipSegment(); true }
                         else if (!controls && c.started && sheet == null) { c.togglePause(); controls = true; true } else false
                     // Live TV with the picture alone on screen: the channel keys of a TV remote.
@@ -370,7 +385,7 @@ fun PlayerScreen(screen: Screen.Player) {
                     RoundIcon(Icons.Filled.Lock, "Unlock", Modifier.padding(24.dp)) { locked = false; poke++ }
                 }
             } else AnimatedVisibility(controls && !inPip(), enter = fadeIn(), exit = fadeOut()) {
-                Controls(c, sheetOpen = sheet != null, onSheet = { sheet = it }, onLock = { locked = true; poke++ }, poke = { poke++ })
+                Controls(c, liveChannel, sheetOpen = sheet != null, onSheet = { sheet = it }, onLock = { locked = true; poke++ }, poke = { poke++ })
             }
             val seg = c.activeSegment
             if (countdownLeft > 0) {
@@ -387,8 +402,13 @@ fun PlayerScreen(screen: Screen.Player) {
 
         if (liveChannel != null) {
             bannerTick.let { }
-            if (!controls && sheet == null && !liveList && System.currentTimeMillis() < bannerUntil)
-                ChannelBanner(liveChannel, liveChannels, c.measured, Modifier.align(Alignment.BottomCenter))
+            if (!controls && sheet == null && !liveList && !liveMenu && System.currentTimeMillis() < bannerUntil)
+                // After a channel change: the channel's info in the top corner, where the player shows it too.
+                Column(Modifier.align(Alignment.TopStart).widthIn(max = 620.dp), horizontalAlignment = Alignment.Start) {
+                    ChannelBanner(liveChannel, liveChannels, c.measured, Modifier)
+                    if (isTv) Text("OK  controls     ◀  channels     ▲ ▼  change channel", style = MaterialTheme.typography.labelMedium,
+                        color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(start = 28.dp))
+                }
             if (liveList && liveChannels != null) LiveChannelList(liveChannels, liveChannel, Modifier.align(Alignment.CenterStart),
                 onPick = { ch -> liveList = false; if (ch.key != liveChannel.key) LivePlayback.play(scope, ch, liveChannels, replace = true) },
                 onClose = { liveList = false })
@@ -442,7 +462,7 @@ private fun NextEpisodeCard(c: PlayerController, left: Int, modifier: Modifier, 
 
 /** Swipes, taps and pinch on phones (and a mouse): left side brightness, right side volume, double-tap ±10 s; a mouse wheel: volume. */
 @Composable
-private fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit, onPinch: (Float) -> Unit) {
+internal fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit, onPinch: (Float) -> Unit, swipes: Boolean = true) {
     val context = LocalContext.current
     val activity = remember { context.findActivity() }
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
@@ -458,8 +478,8 @@ private fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit,
                 onDoubleTap = { p -> if (!locked) { val ms = if (p.x < size.width / 2) -10_000L else 10_000L; onSeek(ms); seekFlash = ms } },
             )
         }
-        .pointerInput(locked) {
-            if (locked) return@pointerInput
+        .pointerInput(locked, swipes) {
+            if (locked || !swipes) return@pointerInput
             // The mouse wheel: one volume step per notch, up for louder.
             awaitPointerEventScope {
                 while (true) {
@@ -473,11 +493,14 @@ private fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit,
                 }
             }
         }
-        .pointerInput(locked) {
-            if (locked) return@pointerInput
+        .pointerInput(locked, swipes) {
+            if (locked || !swipes) return@pointerInput
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val left = down.position.x < size.width / 2
+                // Started at the screen's edge: the system's back or notification swipe, not brightness or volume (#114).
+                val edge = 32.dp.toPx()
+                val fromEdge = down.position.x < edge || down.position.x > size.width - edge || down.position.y < edge
                 var mode = 0 // 0 undecided, 1 swipe, 2 pinch
                 var total = 0f
                 var level = if (left) activity?.window?.attributes?.screenBrightness?.takeIf { it >= 0 } ?: 0.5f
@@ -492,7 +515,7 @@ private fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit,
                         val ch = event.changes.first()
                         val dy = ch.position.y - ch.previousPosition.y
                         total += dy
-                        if (mode == 0 && abs(total) > viewConfiguration.touchSlop * 2) mode = 1
+                        if (mode == 0 && !fromEdge && abs(total) > viewConfiguration.touchSlop * 2) mode = 1
                         if (mode == 1) {
                             level = (level - dy / (size.height * 0.8f)).coerceIn(0f, 1f)
                             if (left) activity?.window?.let { w -> w.attributes = w.attributes.apply { screenBrightness = level.coerceAtLeast(0.01f) } }
@@ -535,7 +558,7 @@ private fun RoundIcon(icon: ImageVector, label: String, modifier: Modifier = Mod
 }
 
 @Composable
-private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (Sheet) -> Unit, onLock: () -> Unit, poke: () -> Unit) {
+private fun Controls(c: PlayerController, live: io.github.sherazi5110.cloudstream.LiveTv.Channel? = null, sheetOpen: Boolean = false, onSheet: (Sheet) -> Unit, onLock: () -> Unit, poke: () -> Unit) {
     val playFocus = remember { FocusRequester() }
     val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current.inputMode
     // When the controls appear the remote's selection goes to Play/pause (it used to bounce to the back button or
@@ -556,9 +579,16 @@ private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (
         // Top: back, title, lock, clock.
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back") { Nav.back() }
+            live?.let { Spacer(Modifier.width(12.dp)); ChannelLogo(it, 40.dp) }
             Column(Modifier.weight(1f).padding(start = 12.dp)) {
                 Text(c.response.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                val sub = (if (c.playables.size > 1) c.playable.label else c.current?.name)?.let { s ->
+                // Live TV: what's on now and up next in the same line (the rest of the player is the films' one).
+                val liveLine = live?.let { ch ->
+                    val (cur, nxt) = remember(ch, now / 60_000) { io.github.sherazi5110.cloudstream.LiveTv.nowNext(ch, now) }
+                    listOfNotNull("Live", cur?.let { "Now: ${it.title} (${timeFormat.format(Date(it.start))}–${timeFormat.format(Date(it.stop))})" },
+                        nxt?.let { "Up next ${timeFormat.format(Date(it.start))} ${it.title}" }, c.measured).joinToString(" · ")
+                }
+                val sub = if (liveLine != null) liveLine else (if (c.playables.size > 1) c.playable.label else c.current?.name)?.let { s ->
                     c.measured?.let { m -> "$s · actual $m" + if (m.substringBefore('×').toIntOrNull()?.let { it >= 3200 } == true) " (4K)" else "" } ?: s
                 }
                 sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
@@ -591,7 +621,7 @@ private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (
                 Spacer(Modifier.width(8.dp))
                 RoundIcon(Icons.Filled.LockOpen, "Lock") { onLock() }
             }
-            val ends = if (c.length > 0) " · ends ${timeFormat.format(Date(now + ((c.length - c.time) / c.speed).toLong()))}" else ""
+            val ends = if (c.length > 0 && !c.isLive) " · ends ${timeFormat.format(Date(now + ((c.length - c.time) / c.speed).toLong()))}" else ""
             Text(timeFormat.format(Date(now)) + ends, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 12.dp))
         }
         // Middle: −10 · play/pause · +10
@@ -654,8 +684,8 @@ private fun Controls(c: PlayerController, sheetOpen: Boolean = false, onSheet: (
 }
 
 @Composable
-private fun BarButton(icon: ImageVector, label: String, onClick: () -> Unit) {
-    Row(Modifier.card(RoundedCornerShape(8.dp), onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun BarButton(icon: ImageVector, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    Row(modifier.card(RoundedCornerShape(8.dp), onClick = onClick).padding(horizontal = 10.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Color.White, modifier = Modifier.size(20.dp))
         Spacer(Modifier.width(8.dp))
         Text(label, style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
@@ -740,7 +770,8 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
                 val spu = c.spuTracks()
                 val currentSpu = c.spuTrack()
                 add(Option("Off", null, currentSpu == -1 && c.selectedSubtitle == null) { c.pickSpu(-1); onClose() })
-                spu.filter { it.id != -1 }.forEach { t -> add(Option(t.name, "In the video", t.id == currentSpu && c.selectedSubtitle == null) { c.pickSpu(t.id); onClose() }) }
+                spu.filter { it.id != -1 }.forEach { t -> add(Option(t.name, "In the video", t.id == currentSpu && c.selectedSubtitle == null && c.liveTranslation == null) { c.pickSpu(t.id); onClose() }) }
+                c.liveTranslation?.let { add(Option(it, "Translated as it shows", true) { onClose() }) }
                 c.subtitles.forEach { s -> add(Option(s.lang, "From ${c.api.name}", s.url == c.selectedSubtitle) { c.pickSubtitle(s); onClose() }) }
                 c.addedFiles.forEach { (f, name) -> add(Option(name, if ("→" in name) "Translated" else "Online", f.absolutePath == c.selectedSubtitle) { c.selectFile(f); onClose() }) }
                 add(Option("Sync subtitles", if (c.subtitleDelay == 0L) "Earlier or later, to match the voices" else delayText(c.subtitleDelay), false) { onOpen(Sheet.SUB_SYNC) })

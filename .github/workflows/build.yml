@@ -9,6 +9,10 @@ on:
 jobs:
   build:
     runs-on: ubuntu-24.04
+    env:
+      # Test builds (the picture-keys branch) send developer logs to Sentry; the DSN is the repository variable SENTRY_DSN.
+      STREAMGOAT_TEST_BUILD: ${{ github.ref == 'refs/heads/picture-keys' || github.head_ref == 'picture-keys' }}
+      SENTRY_DSN: ${{ vars.SENTRY_DSN }}
     permissions:
       contents: write
     steps:
@@ -119,6 +123,10 @@ jobs:
     # After `build`, so the release (with its notes) exists before the APKs are attached.
     needs: build
     runs-on: ubuntu-24.04
+    env:
+      # Test builds (the picture-keys branch) send developer logs to Sentry; the DSN is the repository variable SENTRY_DSN.
+      STREAMGOAT_TEST_BUILD: ${{ github.ref == 'refs/heads/picture-keys' || github.head_ref == 'picture-keys' }}
+      SENTRY_DSN: ${{ vars.SENTRY_DSN }}
     permissions:
       contents: write
     steps:
@@ -132,7 +140,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Fetch pinned upstream sources
-        run: ./scripts/fetch-upstream.sh
+        run: ./scripts/fetch-upstream.sh && ./scripts/fetch-ytengine.sh
 
       - name: Release key
         # From repository secrets (see android/README.md); without them the APKs use a throwaway debug key.

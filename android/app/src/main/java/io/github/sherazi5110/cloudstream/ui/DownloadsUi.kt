@@ -84,7 +84,8 @@ object DownloadsUi {
         State.RUNNING -> (if (i.progress >= 0) "${(i.progress * 100).toInt()}%" + amounts(i) else "Starting…") +
             (if (i.speed > 0) " · ${human(i.speed)}/s" else "") + (i.secondsLeft.takeIf { it >= 0 }?.let { " · ${eta(it)} to go" } ?: "")
         State.PAUSED -> "Paused" + (if (i.progress > 0) " at ${(i.progress * 100).toInt()}%" + amounts(i) else "")
-        State.DONE -> "Downloaded" + (if (i.total > 0) " · ${human(i.total)}" else "")
+        State.DONE -> Downloads.converting(i.id)?.let { "Converting ${(it * 100).toInt()}% · keep the app open" }
+            ?: ("Downloaded" + (if (i.total > 0) " · ${human(i.total)}" else "") + (i.convertNote?.let { " · $it" } ?: ""))
         State.FAILED -> "Failed: ${i.error ?: "unknown error"}"
     }
 
@@ -153,6 +154,23 @@ object DownloadsUi {
         State.FAILED -> "Download failed"
     }
 
+    /** Rebuilds downloads as plain MP4s that VLC, MX Player, a TV or a computer can play (see [Downloads.convert]). */
+    fun convert(list: List<Downloads.Item>) {
+        val todo = list.filter { Downloads.converting(it.id) == null }
+        if (todo.isEmpty()) { io.github.sherazi5110.cloudstream.App.toast("Already converting"); return }
+        io.github.sherazi5110.cloudstream.App.toast(if (todo.size == 1) "Converting… the progress shows on the download" else "Converting ${todo.size} downloads one by one…")
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            var ok = 0
+            todo.forEach { if (runCatching { Downloads.convert(it.id) }.getOrDefault(false)) ok++ }
+            io.github.sherazi5110.cloudstream.App.toast(when {
+                ok == todo.size -> if (ok == 1) "Converted: it plays in any player now" else "All $ok converted: they play in any player now"
+                ok == 0 -> "Couldn't convert" + (if (todo.size == 1) " this video" else " these videos") +
+                    (io.github.sherazi5110.cloudstream.Remux.lastError?.let { " ($it)" } ?: "") + ": the original is kept"
+                else -> "$ok of ${todo.size} converted (the others are kept as they were)"
+            })
+        }
+    }
+
     /** Asks first: a tap by mistake shouldn't lose a download. */
     fun askDelete(item: Downloads.Item) {
         val what = item.title + (listOfNotNull(item.season?.let { "S$it" }, item.episode?.let { "E$it" }).joinToString("").takeIf { it.isNotEmpty() }?.let { " $it" } ?: "")
@@ -174,6 +192,18 @@ object DownloadsUi {
                 State.RUNNING, State.QUEUED -> DropdownMenuItem(text = { Text("Pause") }, leadingIcon = { Icon(Icons.Filled.Pause, null) }, onClick = { onDismiss(); Downloads.pause(item.id) })
                 State.PAUSED, State.FAILED -> DropdownMenuItem(text = { Text(if (item.state == State.FAILED) "Try again" else "Resume") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) },
                     onClick = { onDismiss(); Downloads.resume(item.id) })
+            }
+            if (item.state == State.DONE && Downloads.converting(item.id) == null) {
+                DropdownMenuItem(text = { Text("Convert for any player") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) }, onClick = {
+                    onDismiss(); convert(listOf(item))
+                })
+                DropdownMenuItem(text = { Text("Convert all downloads") }, leadingIcon = { Icon(Icons.Filled.Refresh, null) }, onClick = {
+                    onDismiss(); convert(Downloads.all().filter { it.state == State.DONE })
+                })
+                DropdownMenuItem(text = { Text("Download again") }, leadingIcon = { Icon(Icons.Filled.Download, null) }, onClick = {
+                    onDismiss()
+                    Confirm.ask("Download again?", "The saved copy is deleted and downloaded again. Use this when it won't play.", "Download again") { Downloads.redownload(item.id) }
+                })
             }
             DropdownMenuItem(text = { Text(if (item.state == State.DONE) "Delete download" else "Cancel and delete") }, leadingIcon = { Icon(Icons.Filled.Delete, null) },
                 onClick = { onDismiss(); askDelete(item) })
@@ -336,6 +366,10 @@ fun DownloadChooserDialog() {
     var finished by remember(req) { mutableStateOf(false) }
     var stream by remember(req) { mutableStateOf<com.lagradost.cloudstream3.utils.ExtractorLink?>(null) }
     var heights by remember(req) { mutableStateOf<List<Int>?>(null) }
+    // The stream's audio languages, and (once a source and quality are picked) the audio step.
+    var streamAudios by remember(req) { mutableStateOf<List<Downloads.AudioOption>>(emptyList()) }
+    var pending by remember(req) { mutableStateOf<Downloads.Choice?>(null) }
+    var audios by remember(req) { mutableStateOf<List<Downloads.AudioOption>>(emptyList()) }
     androidx.compose.runtime.LaunchedEffect(req) {
         Engine.links(req.api, req.p.data).collect { e ->
             if (e is io.github.sherazi5110.cloudstream.LinkEvent.Link) {
@@ -351,10 +385,18 @@ fun DownloadChooserDialog() {
         val s = stream ?: return@LaunchedEffect
         heights = null
         val h = Downloads.qualities(s)
-        if (h.size <= 1) { DownloadsUi.request = null; DownloadsUi.begin(req.api, req.r, req.p, Downloads.Choice(s.name, s.source, h.firstOrNull() ?: 0)) }
-        else heights = h
+        streamAudios = Downloads.audioOptions(s)
+        if (h.size <= 1) {
+            val c = Downloads.Choice(s.name, s.source, h.firstOrNull() ?: 0)
+            if (streamAudios.size > 1) { audios = streamAudios; pending = c }
+            else { DownloadsUi.request = null; DownloadsUi.begin(req.api, req.r, req.p, c) }
+        } else heights = h
     }
     fun pick(choice: Downloads.Choice?) { DownloadsUi.request = null; DownloadsUi.begin(req.api, req.r, req.p, choice) }
+    /** A source and quality picked: the audio next when there's more than one (NetMirror's Hindi, English, …). */
+    fun then(choice: Downloads.Choice, options: List<Downloads.AudioOption>) {
+        if (options.size > 1) { audios = options; pending = choice } else pick(choice)
+    }
     // As in the player's Sources: whole names, a search box and language / quality chips.
     var query by remember(req) { mutableStateOf("") }
     var picked by remember(req) { mutableStateOf(emptySet<String>()) }
@@ -362,11 +404,12 @@ fun DownloadChooserDialog() {
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         DialogGlass()
         Column(Modifier.fillMaxWidth(0.92f).then(Modifier.widthIn(max = 980.dp)).fillMaxHeight(0.88f).glassPanel(RoundedCornerShape(22.dp), blur = false).padding(18.dp)) {
-            Text(if (stream == null) "Download: choose a source" else "Download: choose a quality", style = MaterialTheme.typography.titleLarge)
+            Text(if (pending != null) "Download: choose the audio" else if (stream == null) "Download: choose a source" else "Download: choose a quality", style = MaterialTheme.typography.titleLarge)
             Text(if (Engine.playables(req.r).size > 1) "${req.r.name} · ${req.p.label}" else req.r.name, style = MaterialTheme.typography.bodySmall,
                 color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val sorted = Engine.rank(links.toList())
             Text(when {
+                pending != null -> "${audios.size} audio languages · the video is saved with the one you pick"
                 stream != null && heights == null -> "Reading ${stream!!.name}'s qualities…"
                 stream != null -> "${stream!!.name} · ${heights!!.size} qualities"
                 !finished && sorted.isEmpty() -> "Looking for sources…"
@@ -375,7 +418,7 @@ fun DownloadChooserDialog() {
                 else -> "${sorted.size} source(s) · ${io.github.sherazi5110.cloudstream.Settings.downloadConnections} connections at once"
             }, style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
             val tagsOf = remember(sorted.size) { sorted.associate { it.url to SourceFilters.tags(it.name + " " + it.source, it.quality) } }
-            if (stream == null && sorted.isNotEmpty()) {
+            if (stream == null && pending == null && sorted.isNotEmpty()) {
                 androidx.compose.material3.OutlinedTextField(query, { query = it }, singleLine = true,
                     placeholder = { Text("Search: hindi, english, 1080p, a server's name…") },
                     leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.Search, null) }, shape = RoundedCornerShape(50),
@@ -394,7 +437,19 @@ fun DownloadChooserDialog() {
             val shown = sorted.filter { l -> picked.all { it in tagsOf[l.url].orEmpty() } && SourceFilters.matches("${l.name} ${l.source}", query) }
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 val s = stream
-                if (s == null) {
+                val waiting = pending
+                if (waiting != null) {
+                    // Settings' audio language first marked, as the download would pick it on its own.
+                    val wanted = io.github.sherazi5110.cloudstream.Settings.audioLanguage.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }
+                    val usual = audios.indexOfFirst { a -> wanted.any { a.key.contains(it) || a.label.lowercase().contains(it) } }.takeIf { it >= 0 } ?: 0
+                    items(audios.size) { i ->
+                        val a = audios[i]
+                        ChooserRow("♪", a.label, if (i == usual) "Your audio language (Settings)" .takeIf { wanted.isNotEmpty() } ?: "The stream's first audio" else null, i == usual) {
+                            pick(waiting.copy(audio = a.key))
+                        }
+                    }
+                    item { ChooserRow("↩", "Back", null, false) { pending = null; audios = emptyList(); if (heights == null) stream = null } }
+                } else if (s == null) {
                     if (query.isBlank() && picked.isEmpty()) item { ChooserRow("AUTO", "Best (automatic)", "The best source at your preferred quality", true) { pick(null) } }
                     if (shown.isEmpty() && sorted.isNotEmpty()) item {
                         Text("No source matches. Clear the search or a chip.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.padding(12.dp))
@@ -404,11 +459,12 @@ fun DownloadChooserDialog() {
                         val tags = tagsOf[l.url].orEmpty().filterNot { it.endsWith("p") || it == "4K" }
                         ChooserRow(com.lagradost.cloudstream3.utils.Qualities.getStringByInt(l.quality).ifEmpty { "AUTO" }, l.name,
                             (tags + listOf(l.source, if (isStream) "Stream · choose its quality next" else "File")).distinct().joinToString(" · "), false) {
-                            if (isStream) stream = l else pick(Downloads.Choice(l.name, l.source))
+                            if (isStream) stream = l
+                            else then(Downloads.Choice(l.name, l.source), l.audioTracks.mapIndexed { i, _ -> Downloads.AudioOption("#$i", "Audio ${i + 1}") })
                         }
                     }
                 } else heights?.let { hs ->
-                    items(hs) { h -> ChooserRow("${h}p", "${h}p", if (h == hs.first()) "Best in this source" else "Smaller file", h == hs.first()) { pick(Downloads.Choice(s.name, s.source, h)) } }
+                    items(hs) { h -> ChooserRow("${h}p", "${h}p", if (h == hs.first()) "Best in this source" else "Smaller file", h == hs.first()) { then(Downloads.Choice(s.name, s.source, h), streamAudios) } }
                     item { ChooserRow("↩", "Back to sources", null, false) { stream = null; heights = null } }
                 }
             }

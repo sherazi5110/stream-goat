@@ -87,12 +87,15 @@ object GlitchWindow {
                 return
             }
             var saved: String? = null
+            var savedFile: java.io.File? = null
             if (shot != null && keep.isSelected) runCatching {
                 val file = Glitch.screenshotFile()
+                savedFile = file
                 javax.imageio.ImageIO.write(toBuffered(shot), "png", file)
                 Clipboard.getSystemClipboard().setContent(ClipboardContent().apply { putImage(shot); putFiles(listOf(file)) })
                 saved = "Downloads/Stream Goat/${file.name}"
             }.onFailure { Toasts.show("Couldn't save the screenshot: ${it.message}") }
+            com.lagradost.cloudstream3.linux.DevLog.glitch(what.text.trim(), report(saved), savedFile)
             openUrl(Glitch.issueUrl(what.text.trim(), report(saved), saved != null, crash = crash != null))
             stage.close()
         }

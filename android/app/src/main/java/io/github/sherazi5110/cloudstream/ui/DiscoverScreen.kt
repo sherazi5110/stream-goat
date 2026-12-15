@@ -110,7 +110,7 @@ fun DiscoverScreen() {
     fun pickGenre(id: String?, name: String) { genre = id; genreName = name }
 
     val edge = if (isWide) 40.dp else 16.dp
-    val poster = if (isWide) 150.dp else 110.dp
+    val poster = if (isWide) 150.dp.poster else 110.dp.poster
     LazyVerticalGrid(GridCells.Adaptive(poster), Modifier.fillMaxSize(), state = DiscoverMemory.grid, contentPadding = PaddingValues(start = edge, end = edge, bottom = 32.dp + LocalBottomInset.current),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "head") {

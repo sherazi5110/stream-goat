@@ -55,6 +55,9 @@ object GlitchReport {
         Screen.AddFromPhone -> "Add from phone"
         Screen.ProviderTests -> "Test all extensions"
         Screen.Discover -> "Discover"
+        is Screen.YtWatch -> "YouTube: ${screen.item.title} (${screen.item.videoId})"
+        // Which site isn't put in a public report: it's the person's own.
+        is Screen.WebSite -> "One of Your websites"
     }
 
     /** Starts a report about what [activity] shows now: takes the picture first, then opens the form. */
@@ -139,6 +142,12 @@ object GlitchReport {
             appendLine()
             appendLine("Last steps:")
             d.steps.takeLast(12).forEach { appendLine("  $it") }
+        }
+        // What the players did lately (streams, stops to load, errors with the server's answer): usually the cause.
+        PlaybackTrace.tail(25).takeIf { it.isNotBlank() }?.let {
+            appendLine()
+            appendLine("Playback (latest):")
+            appendLine(it)
         }
         if (log.isNotBlank()) {
             appendLine()

@@ -14,6 +14,7 @@ import org.junit.Test
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.graphics.asImageBitmap
 import io.github.sherazi5110.cloudstream.ui.GoatArt
@@ -524,4 +525,191 @@ internal fun WithActivityResults(content: @androidx.compose.runtime.Composable (
         }
     }
     androidx.compose.runtime.CompositionLocalProvider(androidx.activity.compose.LocalActivityResultRegistryOwner provides owner) { content() }
+}
+
+/** The "Join our Reddit community" banner on a phone and on a 1080p TV. */
+class CommunityBannerTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, maxPercentDifference = 0.1)
+
+    @Test fun phone() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        paparazzi.snapshot("community-phone") {
+            CloudStreamTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xCC000000)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    io.github.sherazi5110.cloudstream.ui.CommunityCard(false, {}, {}, {})
+                }
+            }
+        }
+    }
+}
+
+class TvCommunityBannerTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 1920, screenHeight = 1080,
+        density = com.android.resources.Density.XHIGH, orientation = com.android.resources.ScreenOrientation.LANDSCAPE), maxPercentDifference = 0.1)
+
+    @Test fun tv() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        paparazzi.snapshot("community-tv") {
+            CloudStreamTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xCC000000)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    io.github.sherazi5110.cloudstream.ui.CommunityCard(true, {}, {}, {})
+                }
+            }
+        }
+    }
+}
+
+/** Live TV's channel list on a tablet (categories with counts, compact rows, preview and channel info). */
+class LiveListLayoutTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.NEXUS_10.copy(orientation = com.android.resources.ScreenOrientation.LANDSCAPE), maxPercentDifference = 0.1)
+
+    @Test fun tablet() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        io.github.sherazi5110.cloudstream.ui.tvForTests = false
+        val names = listOf("Cricket Gold", "Crime 360", "Crime 360", "Crime Scene TV", "Crime Scene TV", "Crimen Y Historia", "Crímenes Reales", "Curro Jimenez", "Daystar Español", "Daystar Español", "Dateline 24/7", "Deal or No Deal")
+        val list = names.mapIndexed { i, n -> LiveTv.Channel("k$i", "s", n, null, if (i % 2 == 0) "United States" else "Canada", "http://x/$i.m3u8", number = 1778 + i) }
+        val merged = LiveTv.mergeSame(list)
+        try {
+            paparazzi.snapshot("live-list-tablet") {
+                CloudStreamTheme {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                        io.github.sherazi5110.cloudstream.ui.LiveChannelList(merged, listOf("All", "★ Favourites", "United States", "Canada"),
+                            mapOf("All" to merged.size, "★ Favourites" to 1, "United States" to 6, "Canada" to 4), "All", {}, setOf("k3"),
+                            { it.number }, System.currentTimeMillis(), 0, { androidx.compose.material3.Text("  [search row]") }, {}, {})
+                    }
+                }
+            }
+        } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
+    }
+}
+
+/** Live TV's channel list on a phone (filter chips, the list; a tap opens the channel's panel from the bottom). */
+class LiveListPhoneTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, maxPercentDifference = 0.1)
+
+    @Test fun phone() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        io.github.sherazi5110.cloudstream.ui.tvForTests = false
+        val list = listOf("00s Replay", "48 Hours", "5 Cops", "5 Emergency Rescue", "80s Rewind", "Crime 360").mapIndexed { i, n ->
+            LiveTv.Channel("k$i", "s", n, null, "United States", "http://x/$i.m3u8", number = 160 + i) }
+        try {
+            paparazzi.snapshot("live-list-phone") {
+                CloudStreamTheme {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                        io.github.sherazi5110.cloudstream.ui.LiveChannelList(list, listOf("All", "★ Favourites", "United States"),
+                            mapOf("All" to list.size, "★ Favourites" to 1, "United States" to 6), "All", {}, setOf("k4"),
+                            { it.number }, System.currentTimeMillis(), 0, { androidx.compose.material3.Text("  [search row]") }, {}, {}, phone = true)
+                    }
+                }
+            }
+        } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
+    }
+}
+
+/** The donation pop-up shown at every start, on a TV and on a phone. */
+class DonateBannerTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 1920, screenHeight = 1080,
+        density = com.android.resources.Density.XHIGH, orientation = com.android.resources.ScreenOrientation.LANDSCAPE), maxPercentDifference = 0.1)
+
+    @Test fun tv() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        paparazzi.snapshot("donate-tv") {
+            CloudStreamTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xCC000000)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    io.github.sherazi5110.cloudstream.ui.DonateCard(true, {}, {})
+                }
+            }
+        }
+    }
+}
+
+class DonateBannerPhoneTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, maxPercentDifference = 0.1)
+
+    @Test fun phone() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        paparazzi.snapshot("donate-phone") {
+            CloudStreamTheme {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Color(0xCC000000)),
+                    contentAlignment = androidx.compose.ui.Alignment.Center) {
+                    io.github.sherazi5110.cloudstream.ui.DonateCard(false, {}, {})
+                }
+            }
+        }
+    }
+}
+
+class PodcastsTabTest {
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.NEXUS_10.copy(screenWidth = 2360, screenHeight = 1490,
+        density = com.android.resources.Density.XHIGH, orientation = com.android.resources.ScreenOrientation.LANDSCAPE), maxPercentDifference = 0.1)
+
+    @Test fun tablet() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        // As the app does at start (Yt.init): the YouTube row's request fails here, with no network.
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setErrorHandler { }
+        io.github.sherazi5110.cloudstream.ui.tvForTests = false
+        try {
+            paparazzi.snapshot("podcasts-tablet") {
+                CloudStreamTheme {
+                    androidx.compose.runtime.CompositionLocalProvider(io.github.sherazi5110.cloudstream.ui.LocalWide provides true) {
+                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                            io.github.sherazi5110.cloudstream.ui.PodcastsScreen()
+                        }
+                    }
+                }
+            }
+        } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null }
+    }
+}
+
+/** The phone podcast player open on half the screen (a phone-sized window): tabs, room for subtitles, every control. */
+class PodcastsPhoneTest {
+    // A small phone-sized window (a tablet's floating window, about 280 × 560 dp): everything must still fit.
+    @get:Rule
+    val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5.copy(screenWidth = 560, screenHeight = 1120,
+        density = com.android.resources.Density.XHIGH), maxPercentDifference = 0.1)
+
+    @Suppress("UNCHECKED_CAST")
+    private fun setState(owner: Any, name: String, value: Any?) {
+        val f = owner.javaClass.getDeclaredField("$name\$delegate").apply { isAccessible = true }
+        (f.get(owner) as androidx.compose.runtime.MutableState<Any?>).value = value
+    }
+
+    @Test fun phonePlayer() {
+        App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
+        ThemeState.load()
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setErrorHandler { }
+        io.github.sherazi5110.cloudstream.ui.tvForTests = false
+        val show = Podcasts.Show(1, "Casefile True Crime", "Casefile Presents", null, null, "True Crime")
+        setState(PodcastPlayer, "show", show)
+        setState(PodcastPlayer, "episode", Podcasts.Episode("g", "Case 360: Lieth Von Stein", "Notes", 0, 4843, "https://example.invalid/a.mp3", null, null))
+        val ui = Class.forName("io.github.sherazi5110.cloudstream.ui.PodcastUi").getDeclaredField("INSTANCE").apply { isAccessible = true }.get(null)!!
+        setState(ui, "sheet", true)
+        try {
+            paparazzi.snapshot("podcasts-phone-player") {
+                CloudStreamTheme {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize().background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+                        io.github.sherazi5110.cloudstream.ui.PodcastsScreen()
+                    }
+                }
+            }
+        } finally { io.github.sherazi5110.cloudstream.ui.tvForTests = null; setState(PodcastPlayer, "episode", null); setState(ui, "sheet", false) }
+    }
 }

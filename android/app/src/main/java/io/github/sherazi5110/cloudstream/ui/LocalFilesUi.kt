@@ -67,7 +67,7 @@ fun LocalFilesTab() {
     }
     val shows = titles.filter { it.series }
     val movies = titles.filter { !it.series }
-    val poster = if (isWide) 140.dp else 108.dp
+    val poster = if (isWide) 140.dp.poster else 108.dp.poster
     val edge = if (isWide) 40.dp else 16.dp
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + LocalBottomInset.current)) {

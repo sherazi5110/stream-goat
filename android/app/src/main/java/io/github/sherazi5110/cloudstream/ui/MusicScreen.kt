@@ -34,6 +34,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.automirrored.filled.QueueMusic
@@ -118,6 +120,21 @@ object MusicUi {
     /** Which playlist the menu was opened from (for "Remove from …"). */
     var menuPlaylist: String? = null
     var saveFor by mutableStateOf<Music.Track?>(null)
+    /** Your playlists on YouTube (signed in), and the songs of the ones opened. */
+    var ytLists by mutableStateOf<List<io.github.sherazi5110.cloudstream.yt.Yt.Item>>(emptyList())
+    val ytTracks = androidx.compose.runtime.mutableStateMapOf<String, List<Music.Track>>()
+    /** YouTube Music playlists in Library (signed in on the web), and names of opened YouTube Music lists. */
+    var ytmLists by mutableStateOf<List<io.github.sherazi5110.cloudstream.yt.YtMusic.Card>>(emptyList())
+    val ytmNames = androidx.compose.runtime.mutableStateMapOf<String, String>()
+    fun openYtm(c: io.github.sherazi5110.cloudstream.yt.YtMusic.Card) {
+        val id = c.browseId ?: return
+        ytmNames["ytm:$id"] = c.title
+        openList = "ytm:$id"
+    }
+    /** The account version Music's shelves were loaded for. */
+    var loadedFor = -1
+    /** The player panel shows Up next or the lyrics. */
+    var dockLyrics by mutableStateOf(false)
     var newPlaylist by mutableStateOf(false)
 
     val moods = listOf("Energize", "Relax", "Feel good", "Party", "Commute", "Workout", "Romance", "Sad", "Focus", "Sleep")
@@ -133,9 +150,17 @@ object MusicUi {
         "fav" -> tracks(MusicLibrary.favourites.items)
         "dl" -> tracks(MusicLibrary.downloads.items)
         "recent" -> tracks(WebHistory.songs.items.take(100))
-        else -> MusicLibrary.playlists[id].orEmpty()
+        else -> if (id.startsWith("yt:") || id.startsWith("ytm:")) ytTracks[id].orEmpty() else MusicLibrary.playlists[id].orEmpty()
     }
-    fun listName(id: String) = when (id) { "fav" -> "Liked songs"; "dl" -> "Downloaded"; "recent" -> "Recently played"; else -> id }
+    fun listName(id: String) = when {
+        id == "fav" -> "Liked songs"; id == "dl" -> "Downloaded"; id == "recent" -> "Recently played"
+        id.startsWith("yt:") -> ytLists.firstOrNull { "yt:" + it.playlistId == id }?.title ?: "YouTube playlist"
+        id.startsWith("ytm:") -> ytmNames[id] ?: "YouTube Music"
+        else -> id
+    }
+
+    fun ytTrack(i: io.github.sherazi5110.cloudstream.yt.Yt.Item) = Music.Track("https://www.youtube.com/watch?v=${i.videoId}", i.title,
+        i.subtitle.substringBefore('•').trim().removeSuffix(" - Topic"), i.thumbnail, i.durationMs / 1000)
 }
 
 private val PageSide @Composable get() = if (isWide) 40.dp else 16.dp
@@ -148,9 +173,14 @@ fun MusicScreen() {
     if (setup) SimpleDialog("Set up Music", { setup = false; io.github.sherazi5110.cloudstream.Settings.musicSetupDone = true }, confirm = "Done",
         onConfirm = { setup = false; io.github.sherazi5110.cloudstream.Settings.musicSetupDone = true }) { MusicChoices() }
     // Home's shelves load once when the tab opens (suggestions follow the last song played).
-    LaunchedEffect(Unit) {
+    // Also again after signing in or out: your own shelves and suggestions.
+    val account = io.github.sherazi5110.cloudstream.yt.Yt.accountVersion
+    LaunchedEffect(account) {
+        if (MusicUi.loadedFor != account) { if (MusicUi.loadedFor >= 0) { Music.forgetAccountPicks(); MusicUi.quickPicks = emptyList(); MusicUi.ytLists = emptyList(); MusicUi.ytTracks.clear() }; MusicUi.loadedFor = account }
         // Nothing playing: the last song is ready to continue where it stopped.
         Music.restoreLast()
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { io.github.sherazi5110.cloudstream.yt.Yt.refreshWebAccount() }
+        if (Music.ytmQuick.isEmpty()) Music.loadYtMusic()
         runCatching { if (Music.popular.isEmpty()) Music.loadPopular() }
         (Music.current ?: WebHistory.songs.items.firstOrNull()?.let { Music.Track(it.id, it.title, it.subtitle, it.image, 0) })
             ?.let { runCatching { Music.loadSuggestions(it) } }
@@ -191,14 +221,24 @@ fun MusicScreen() {
         Column(Modifier.weight(1f).fillMaxHeight().statusBarsPadding()) {
             val mood = MusicUi.mood
             val open = MusicUi.openList
+            // A YouTube playlist: its songs load when it's opened.
+            LaunchedEffect(open) {
+                if (open != null && open.startsWith("ytm:") && MusicUi.ytTracks[open] == null)
+                    MusicUi.ytTracks[open] = runCatching { io.github.sherazi5110.cloudstream.yt.YtMusic.songs(open.removePrefix("ytm:")) }.getOrDefault(emptyList())
+                if (open != null && open.startsWith("yt:") && MusicUi.ytTracks[open] == null) {
+                    val item = MusicUi.ytLists.firstOrNull { "yt:" + it.playlistId == open } ?: return@LaunchedEffect
+                    MusicUi.ytTracks[open] = runCatching { io.github.sherazi5110.cloudstream.yt.Yt.open(item).items.filter { it.isVideo }.map(MusicUi::ytTrack) }
+                        .getOrDefault(emptyList())
+                }
+            }
             // Home · Explore · Library and Search (it went missing in 12.0.0's first builds).
             if (!MusicUi.searching && mood == null && open == null) TopBar()
             when {
                 MusicUi.searching -> SearchPage(::search)
                 mood != null -> TrackListPage(mood.first, mood.second, onBack = { MusicUi.mood = null })
                 open != null -> TrackListPage(MusicUi.listName(open), MusicUi.listTracks(open), onBack = { MusicUi.openList = null },
-                    playlist = open.takeIf { it !in setOf("fav", "dl", "recent") },
-                    action = when (open) {
+                    playlist = open.takeIf { it !in setOf("fav", "dl", "recent") && !it.startsWith("yt:") && !it.startsWith("ytm:") },
+                    action = if (open.startsWith("yt:") || open.startsWith("ytm:")) null else when (open) {
                         "recent" -> "Clear" to { Confirm.ask("Clear recently played?", null, "Clear") { WebHistory.songs.clear() } }
                         "fav", "dl" -> null
                         else -> "Delete" to { Confirm.ask("Delete ${MusicUi.listName(open)}?", "The playlist is removed. The songs themselves aren't affected.") { MusicLibrary.deletePlaylist(open); MusicUi.openList = null } }
@@ -233,13 +273,37 @@ private fun TopBar() {
             Icon(Icons.Filled.PlayArrow, null, tint = Palette.onAccent, modifier = Modifier.size(20.dp))
         }
         Text("Music", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 8.dp))
-        Spacer(Modifier.width(20.dp))
+        Spacer(Modifier.width(if (isWide) 20.dp else 10.dp))
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("home" to "Home", "explore" to "Explore", "library" to "Library").forEach { (id, label) ->
                 Chip(label, MusicUi.page == id) { MusicUi.page = id }
             }
         }
         IconAction(Icons.Filled.Search, "Search") { MusicUi.searching = true }
+        Spacer(Modifier.width(8.dp))
+        // Refresh: YouTube Music's Home again (Quick picks, shelves, suggestions).
+        val refreshScope = androidx.compose.runtime.rememberCoroutineScope()
+        IconAction(Icons.Filled.Refresh, "Refresh") {
+            refreshScope.launch { Music.forgetAccountPicks(); MusicUi.quickPicks = emptyList(); MusicUi.ytmLists = emptyList(); MusicUi.ytTracks.clear()
+                Music.loadYtMusic(); runCatching { Music.loadPopular() } }
+        }
+        Spacer(Modifier.width(8.dp))
+        // YouTube Music's sign-in (Google's own page, as in MeeTube): Home, Quick picks and the library become yours.
+        var signIn by remember { mutableStateOf(false) }
+        var accountMenu by remember { mutableStateOf(false) }
+        val web = io.github.sherazi5110.cloudstream.yt.Yt.webSignedIn
+        val onAccount = { if (web) accountMenu = true else signIn = true }
+        Box {
+            if (isWide) Chip(if (web) "YouTube Music ✓" else "Sign in", false) { onAccount() }
+            else IconAction(Icons.Filled.AccountCircle, if (web) "Your account" else "Sign in to YouTube Music") { onAccount() }
+            androidx.compose.material3.DropdownMenu(accountMenu, { accountMenu = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Your library") }, onClick = { accountMenu = false; MusicUi.page = "library" })
+                androidx.compose.material3.DropdownMenuItem(text = { Text("Sign out of YouTube Music") }, onClick = {
+                    accountMenu = false; io.github.sherazi5110.cloudstream.yt.Yt.webSignOut(); MusicUi.ytmLists = emptyList()
+                })
+            }
+        }
+        if (signIn) YtWebSignIn { signIn = false }
     }
     }
 }
@@ -258,7 +322,8 @@ private fun HomePage(openMood: (String) -> Unit) {
     // Taken once (and again when you come back to Music), not every time a song starts or is picked.
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { MusicUi.quickPicks = emptyList() } }
     if (MusicUi.quickPicks.isEmpty() && live.isNotEmpty()) MusicUi.quickPicks = live
-    val quick = MusicUi.quickPicks.ifEmpty { live }
+    // YouTube Music's own Quick picks; they stay put while songs play (they used to vanish until one was picked).
+    val quick = Music.ytmQuick.ifEmpty { MusicUi.quickPicks.ifEmpty { live } }
     // The charts for your country, languages and the world (Settings → Music), once a day.
     // Kept in [MusicUi] between visits: coming back to Music shows them at once, at the same place (they loaded again
     // and the page jumped back up).
@@ -272,25 +337,31 @@ private fun HomePage(openMood: (String) -> Unit) {
     val liked = MusicUi.tracks(MusicLibrary.favourites.items.take(20))
     val downloads = MusicUi.tracks(MusicLibrary.downloads.items.take(20))
     val side = PageSide
-    val rowWidth = if (isWide) 440.dp else 300.dp
+    val cols = if (isWide) 2 else 1
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + LocalBottomInset.current)) {
         item {
             Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = side, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MusicUi.moods.forEach { m -> Chip(m, false) { openMood(m) } }
             }
         }
-        if (quick.isNotEmpty()) item {
-            val grid = androidx.compose.foundation.lazy.grid.rememberLazyGridState()
-            ShelfTitle("Quick picks", "Play all") { Music.play(quick.first(), quick) }
-            // Four rows of songs that scroll sideways, like YouTube Music.
-            // With a mouse: ‹ › at its ends and dragging move it, like the other rows.
-            MouseScrollArrows(grid) {
-                LazyHorizontalGrid(GridCells.Fixed(4), Modifier.fillMaxWidth().height(280.dp), state = grid,
-                    contentPadding = PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    items(quick.take(24).size, key = { "q" + quick[it].url }) { i -> SongRow(quick[i], quick, Modifier.width(rowWidth)) }
+        if (quick.isNotEmpty()) {
+            item { ShelfTitle("Quick picks", "Play all") { Music.play(quick.first(), quick) } }
+            // Two columns beside the player panel (one on phones), so no song is cut off at the edge.
+            quick.take(12).chunked(cols).forEachIndexed { r, pair ->
+                item(key = "q$r") {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = side), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        pair.forEach { t -> SongRow(t, quick, Modifier.weight(1f)) }
+                        repeat(cols - pair.size) { Spacer(Modifier.weight(1f)) }
+                    }
                 }
             }
         }
+        // YouTube Music's Home shelves (Listen again, your mixes, most played… when signed in).
+        Music.ytmShelves.forEachIndexed { i, sh ->
+            if (sh.songs.size >= 2) item(key = "ytm|$i|${sh.title}") { Shelf(sh.title, sh.songs) }
+            else if (sh.cards.isNotEmpty()) item(key = "ytmc|$i|${sh.title}") { CardShelf(sh.title, sh.cards) }
+        }
+        if (Music.ytmShelves.isEmpty()) Music.shelves.forEachIndexed { i, (title, tracks) -> item(key = "yt|$i|$title") { Shelf(title, tracks) } }
         charts.forEach { c -> item(key = "chart|" + c.key) { Shelf(c.title, c.tracks) } }
         if (recent.isNotEmpty()) item { Shelf("Listen again", recent) }
         if (liked.isNotEmpty()) item { Shelf("Your liked songs", liked) }
@@ -347,6 +418,19 @@ private fun LibraryPage() {
         }
         if (filter in setOf("all", "downloads") && MusicLibrary.downloads.items.isNotEmpty()) add(Triple("dl", "Downloaded", "${MusicLibrary.downloads.items.size} songs · plays without internet"))
         if (filter in setOf("all", "recent")) add(Triple("recent", "Recently played", "${WebHistory.songs.items.size} songs"))
+        if (filter in setOf("all", "playlists")) {
+            MusicUi.ytmLists.forEach { add(Triple("ytm:" + it.browseId, it.title, it.subtitle.ifBlank { "Your YouTube Music playlist" })) }
+            if (MusicUi.ytmLists.isEmpty()) MusicUi.ytLists.forEach { add(Triple("yt:" + it.playlistId, it.title, "Your YouTube playlist")) }
+        }
+    }
+    LaunchedEffect(io.github.sherazi5110.cloudstream.yt.Yt.webSignedIn) {
+        if (io.github.sherazi5110.cloudstream.yt.Yt.webSignedIn && MusicUi.ytmLists.isEmpty())
+            MusicUi.ytmLists = runCatching { io.github.sherazi5110.cloudstream.yt.YtMusic.playlists() }.getOrDefault(emptyList())
+                .also { l -> l.forEach { MusicUi.ytmNames["ytm:" + it.browseId] = it.title } }
+    }
+    LaunchedEffect(io.github.sherazi5110.cloudstream.yt.Yt.signedIn) {
+        if (io.github.sherazi5110.cloudstream.yt.Yt.signedIn && MusicUi.ytLists.isEmpty())
+            MusicUi.ytLists = runCatching { io.github.sherazi5110.cloudstream.yt.Yt.playlists().items.filter { it.playlistId != null } }.getOrDefault(emptyList())
     }
     Box(Modifier.fillMaxSize()) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + LocalBottomInset.current)) {
@@ -370,6 +454,8 @@ private fun LibraryPage() {
                             id == "fav" -> Icon(Icons.Filled.Favorite, null, tint = Color.White, modifier = Modifier.size(30.dp))
                             id == "dl" -> Icon(Icons.Filled.DownloadDone, null, tint = Color.White, modifier = Modifier.size(30.dp))
                             cover != null -> NetImage(cover, Modifier.fillMaxSize())
+                            id.startsWith("yt:") -> NetImage(MusicUi.ytLists.firstOrNull { "yt:" + it.playlistId == id }?.thumbnail, Modifier.fillMaxSize())
+                            id.startsWith("ytm:") -> NetImage(MusicUi.ytmLists.firstOrNull { "ytm:" + it.browseId == id }?.thumbnail, Modifier.fillMaxSize())
                             else -> Icon(Icons.AutoMirrored.Filled.QueueMusic, null, tint = Color.White)
                         }
                     }
@@ -405,7 +491,7 @@ private fun SearchPage(search: (String) -> Unit) {
                 placeholder = { Text("Search songs, artists, albums") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
                 trailingIcon = { if (MusicUi.query.isNotEmpty()) IconAction(Icons.Filled.Close, "Clear") { MusicUi.query = "" } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search(MusicUi.query.trim()) }),
-                modifier = Modifier.weight(1f).padding(start = 8.dp).focusRequester(box))
+                modifier = Modifier.weight(1f).padding(start = 8.dp).focusRequester(box).dpadLeaves())
         }
         if (MusicUi.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         MusicUi.error?.let { Text(it, color = Palette.muted, modifier = Modifier.padding(horizontal = side, vertical = 8.dp)) }
@@ -489,6 +575,27 @@ private fun Shelf(title: String, tracks: List<Music.Track>) {
                     }
                     Text(t.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                     Text(t.artist, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+        }
+    }
+}
+
+/** A YouTube Music shelf of playlists, albums and mixes: tap one for its songs. */
+@Composable
+private fun CardShelf(title: String, cards: List<io.github.sherazi5110.cloudstream.yt.YtMusic.Card>) {
+    val w = if (isWide) 190.dp else 150.dp
+    ShelfTitle(title)
+    TvRowScroll { rowState ->
+        LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = PageSide), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(cards, key = { title + (it.browseId ?: it.videoId) }) { c ->
+                Column(Modifier.width(w).card(RoundedCornerShape(8.dp)) {
+                    if (c.browseId != null) MusicUi.openYtm(c)
+                    else c.videoId?.let { Music.play(Music.Track("https://www.youtube.com/watch?v=$it", c.title, c.subtitle, c.thumbnail, 0)) }
+                }) {
+                    NetImage(c.thumbnail, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)))
+                    Text(c.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+                    Text(c.subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
@@ -649,8 +756,16 @@ private fun DockedPlayer(modifier: Modifier) {
         .then(if (Palette.isGlass) Modifier.glassPanel(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.18f), Color.Transparent)))
             else Modifier.clip(RoundedCornerShape(22.dp)).background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.surface, Palette.accent, 0.22f), Palette.surface))))
         .padding(18.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 12.dp).background(Color.White.copy(alpha = 0.08f), RoundedCornerShape(50)).padding(4.dp)) {
+            listOf(false to "Up next", true to "Lyrics").forEach { (lyrics, label) ->
+                val on = MusicUi.dockLyrics == lyrics
+                Text(label, style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, color = if (on) Color.Black else Color.White,
+                    modifier = Modifier.weight(1f).card(RoundedCornerShape(50)) { MusicUi.dockLyrics = lyrics }
+                        .background(if (on) Color.White else Color.Transparent, RoundedCornerShape(50)).padding(vertical = 8.dp))
+            }
+        }
         PlayerMain(t, Modifier.weight(0.85f), docked = true)
-        UpNext(Modifier.weight(1f).fillMaxWidth())
+        if (MusicUi.dockLyrics) LyricsView(t, Modifier.weight(1f).fillMaxWidth()) else UpNext(Modifier.weight(1f).fillMaxWidth())
     }
 }
 
@@ -718,6 +833,31 @@ private fun ActionPill(icon: ImageVector, label: String, onClick: () -> Unit) {
 }
 
 /** What plays after this song, then similar songs (YouTube's suggestions). */
+/** Synced lyrics: the line being sung is bright and kept in view. */
+@Composable
+private fun LyricsView(t: Music.Track, modifier: Modifier) {
+    var lines by remember(t.url) { mutableStateOf<List<io.github.sherazi5110.cloudstream.Lyrics.Line>?>(null) }
+    LaunchedEffect(t.url) { lines = runCatching { io.github.sherazi5110.cloudstream.Lyrics.find(t) }.getOrDefault(emptyList()) }
+    val list = lines
+    val now = list?.indexOfLast { it.ms <= Music.position } ?: -1
+    val state = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(now) { if (now > 2) state.animateScrollToItem(now - 2) }
+    when {
+        list == null -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+        list.isEmpty() -> Box(modifier, contentAlignment = Alignment.Center) {
+            Text("No synced lyrics found for this song", color = Palette.muted, textAlign = TextAlign.Center)
+        }
+        else -> LazyColumn(modifier, state = state, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 12.dp)) {
+            items(list.size) { i ->
+                Text(list[i].text.ifBlank { "♪" }, style = MaterialTheme.typography.titleMedium,
+                    fontWeight = if (i == now) FontWeight.Bold else FontWeight.Normal,
+                    color = if (i == now) Color.White else Color.White.copy(alpha = 0.45f),
+                    modifier = Modifier.fillMaxWidth().card(RoundedCornerShape(8.dp)) { Music.seekTo(list[i].ms) })
+            }
+        }
+    }
+}
+
 @Composable
 private fun UpNext(modifier: Modifier) {
     val next = Music.upNext
@@ -739,9 +879,8 @@ private fun UpNext(modifier: Modifier) {
 @Composable
 fun MiniPlayer(modifier: Modifier = Modifier) {
     val t = Music.current ?: return
-    // Music lives in its own section: its player shows only there (and it stops when you leave, see AppRoot).
-    // Tablet and TV have the docked player instead; phones get this bar.
-    if (Nav.tab != Tab.MUSIC || MusicUi.playerOpen || isWide) return
+    // Only in the Music tab on phones (tablets and TVs have the docked player there; TVs never get a mini player).
+    if (isTv || Nav.tab != Tab.MUSIC || MusicUi.playerOpen || isWide || Nav.top is Screen.Player) return
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Palette.surface)) {
         // The buttons sit beside the song (→ from it), not inside the bar's selectable area.
         ActionRow(onClick = { Nav.tab = Tab.MUSIC; MusicUi.playerOpen = true }, modifier = Modifier.fillMaxWidth().padding(4.dp),
