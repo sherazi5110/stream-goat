@@ -37,8 +37,6 @@ sealed interface Screen {
     data class Repository(val url: String, val name: String) : Screen
     /** Extensions → Add from phone: a QR code; links sent from a phone are added here. */
     data object AddFromPhone : Screen
-    /** One of "Your websites" (a site the person added), open inside the app. */
-    data class WebSite(val url: String, val name: String) : Screen
     /** Settings → Providers → Test all extensions. */
     data object ProviderTests : Screen
 }

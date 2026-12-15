@@ -86,7 +86,7 @@ object Engine {
     fun providers(): List<MainAPI> = allProviders().filter { ContentFilter.allows(it) }
 
     /** Every loaded extension and add-on, whatever the profile. */
-    fun allProviders(): List<MainAPI> = (loadedExtensions() + StremioAddons.apis() + ListSources.apis())
+    fun allProviders(): List<MainAPI> = (loadedExtensions() + StremioAddons.apis() + ListSources.apis() + WebSites.apis())
         .onEach { SiteOverrides.apply(it) }
         // By name, ignoring leading flags and symbols ("🇮🇳 ⚡Cricify Live Events" goes under C, not after Z).
         .sortedBy { a -> a.name.dropWhile { !it.isLetterOrDigit() }.lowercase() }

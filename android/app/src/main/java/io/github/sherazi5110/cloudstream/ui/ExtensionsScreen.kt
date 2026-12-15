@@ -135,12 +135,13 @@ fun ExtensionsScreen() {
             // Sites the person adds themselves, opened like an extension (the app ships none and doesn't check them).
             item { SectionTitle("Your websites", Modifier.padding(top = 20.dp, bottom = 4.dp)) }
             if (sites.isEmpty()) item {
-                Text("Add a site you use to watch: it opens here with pop-ups and jumps to other sites blocked, and a video it plays " +
-                    "can be watched in Stream Goat's player. You add it yourself; Stream Goat doesn't provide or check any site.",
+                Text("Add a site you use to watch and it works like an extension: its titles on Home, Search, show pages with episodes, " +
+                    "and Play in Stream Goat's player. You add it yourself; Stream Goat doesn't provide or check any site.",
                     style = MaterialTheme.typography.bodyMedium)
             }
             uniqueItems(sites, key = { "site|${it.url}" }) { site ->
-                ListRow(site.name, site.url, null, onClick = { Nav.open(Screen.WebSite(site.url, site.name)) }) {
+                // Opens as the extension it is: Home with the site's rows (it's also in Home's extension list).
+                ListRow(site.name, site.url, null, onClick = { openSiteOnHome(site) }) {
                     IconAction(Icons.Filled.Delete, "Remove ${site.name}") {
                         Confirm.ask("Remove ${site.name}?", "It's removed from Your websites.", "Remove") { io.github.sherazi5110.cloudstream.WebSites.remove(site); sites = io.github.sherazi5110.cloudstream.WebSites.all() }
                     }
@@ -448,20 +449,20 @@ private fun AddWebsiteDialog(onClose: () -> Unit, onAdded: () -> Unit) {
         return
     }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    SimpleDialog("Add or open a link", onClose, confirm = "Save", onConfirm = {
+    SimpleDialog("Add a website", onClose, confirm = "Save", onConfirm = {
         val site = io.github.sherazi5110.cloudstream.WebSites.add(name, url)
-        if (site == null) App.toast("That isn't a web address") else { App.toast("Added ${site.name}"); onAdded() }
+        if (site == null) App.toast("That isn't a web address")
+        else { App.toast("Added ${site.name}: it's in Home's extension list"); onAdded(); openSiteOnHome(site) }
     }, extra = {
-        // Open it now without saving: a video's own link plays at once, a page opens.
-        PillButton("Open now", Icons.Filled.PlayArrow, primary = false, compact = true) {
-            if (openPastedLink(scope, url, name)) onClose() else App.toast("That isn't a web address")
-        }
+        // A video's own link plays at once (it isn't a site to add).
+        if (io.github.sherazi5110.cloudstream.WebSites.mediaKind(url.trim()) != null)
+            PillButton("Play", Icons.Filled.PlayArrow, primary = false, compact = true) { if (playVideoLink(scope, url, name)) onClose() }
     }) {
-        androidx.compose.material3.OutlinedTextField(url, { url = it }, singleLine = true, label = { Text("Paste a site, a page or a video link") },
+        androidx.compose.material3.OutlinedTextField(url, { url = it }, singleLine = true, label = { Text("The site's address (or a video link to play)") },
             modifier = Modifier.fillMaxWidth().remoteStop())
         androidx.compose.material3.OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name (optional)") },
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp).remoteStop())
-        Text("Save keeps it in Your websites. A video's own link (.m3u8, .mp4…) plays at once with Open now. Not checked by Stream Goat.", style = MaterialTheme.typography.bodySmall,
+        Text("Save adds it to Home's extension list. A video's own link (.m3u8, .mp4…) plays at once with Play. Not checked by Stream Goat.", style = MaterialTheme.typography.bodySmall,
             color = Palette.muted, modifier = Modifier.padding(top = 8.dp))
     }
 }

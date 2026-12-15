@@ -9,6 +9,9 @@ package io.github.sherazi5110.cloudstream
 internal object WebSniffScript {
     const val CHANNEL = "StreamGoatSniff"
 
+    /** Runs first in the background browser: the reader then also starts the page's player (see JS). */
+    const val AUTO = "window.__sgAuto = 1;"
+
     val JS = """
 (function () {
   if (window.__sgSniff) return; window.__sgSniff = 1;
@@ -95,6 +98,18 @@ internal object WebSniffScript {
   if (ch.addEventListener) ch.addEventListener('message', function (e) {
     if (e.data === 'pause') try { document.querySelectorAll('video, audio').forEach(function (v) { v.pause(); }); } catch (x) {}
   });
+  // In the background (finding a title's videos for the player): start the page's player, muted, so it loads its
+  // stream; its big play button is pressed once, as a person would.
+  if (window.__sgAuto) {
+    var tries = 0, auto = setInterval(function () {
+      try {
+        document.querySelectorAll('video').forEach(function (v) { v.muted = true; var p = v.play && v.play(); if (p && p.catch) p.catch(function () {}); });
+        var b = document.querySelector('.jw-icon-display, .jw-display-icon-container, .vjs-big-play-button, .plyr__control--overlaid, .play-button, .btn-play, [class*=play-btn], [aria-label="Play"], [title="Play"]');
+        if (b && !b.__sg) { b.__sg = 1; b.click(); }
+      } catch (e) {}
+      if (++tries > 12) clearInterval(auto);
+    }, 1500);
+  }
   document.addEventListener('play', function () { setTimeout(scan, 600); }, true);
   document.addEventListener('loadedmetadata', function () { setTimeout(scan, 300); }, true);
   window.addEventListener('load', function () { hook(); setTimeout(scan, 1500); });
