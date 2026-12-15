@@ -73,6 +73,10 @@ object Downloads {
         val audio: String? = null,
         /** The audio kept as its own file when it couldn't go into the video's (played alongside it). */
         val audioFile: String? = null,
+        /** The audio picked in the chooser (an [AudioOption.key]; null: Settings' audio language, then the default). */
+        val prefAudio: String? = null,
+        /** The last conversion: "Converted to MP4" or why it couldn't (shown under the download). */
+        val convertNote: String? = null,
     ) {
         /** 0..1, or -1 when the size isn't known yet. */
         val progress: Double get() = when {
@@ -96,7 +100,10 @@ object Downloads {
     }
 
     /** The viewer's choice in the download chooser: a source (by name and server) and the highest quality. */
-    data class Choice(val name: String? = null, val source: String? = null, val maxHeight: Int = 0)
+    data class Choice(val name: String? = null, val source: String? = null, val maxHeight: Int = 0, val audio: String? = null)
+
+    /** One audio a source offers (a language of a stream, or a separate audio file): [key] is what's saved. */
+    data class AudioOption(val key: String, val label: String)
 
     /** Multi-connection downloads: piece size, and the smallest file worth splitting. */
     private val CHUNK get() = System.getProperty("cs.download.chunk")?.toLongOrNull() ?: (4L * 1024 * 1024)
@@ -230,7 +237,7 @@ object Downloads {
         val item = Item(
             id, Profiles.current.id, api.name, response.url, response.name, response.posterUrl, response.type.name,
             playable.data, playable.label.takeIf { Engine.playables(response).size > 1 }, playable.season, playable.episode,
-            playable.name, prefName = choice?.name, prefSource = choice?.source, maxHeight = choice?.maxHeight ?: 0,
+            playable.name, prefName = choice?.name, prefSource = choice?.source, maxHeight = choice?.maxHeight ?: 0, prefAudio = choice?.audio,
         )
         items[id] = item
         save(); changed()
@@ -375,7 +382,11 @@ object Downloads {
                 converting[id] = p
                 if (p - lastShown >= 0.01f) { lastShown = p; changed() }
             }
-            if (!ok) { out.delete(); return@withContext false }
+            if (!ok) {
+                out.delete()
+                update(id) { it.copy(convertNote = "Couldn't convert: ${Remux.lastError ?: "Android can't read this video"} (the original is kept)") }
+                return@withContext false
+            }
             val target = File(video.parentFile, video.nameWithoutExtension + ".mp4")
             // Swap safely: keep the original aside until the new file is in place.
             val old = File(video.parentFile, video.name + ".old")
@@ -387,7 +398,7 @@ object Downloads {
             }
             old.delete()
             audio?.delete()
-            update(id) { it.copy(file = target.path, audioFile = null, total = target.length(), bytes = target.length()) }
+            update(id) { it.copy(file = target.path, audioFile = null, total = target.length(), bytes = target.length(), convertNote = "Converted to MP4: plays in VLC and other players") }
             true
         } finally {
             converting.remove(id)
@@ -413,7 +424,7 @@ object Downloads {
     }
 
     /** The audio of the chosen picture quality in a master playlist, when it's kept apart (EXT-X-MEDIA). */
-    internal fun audioFor(master: String, base: String, variant: String): String? {
+    internal fun audioFor(master: String, base: String, variant: String, prefer: String? = null): String? {
         val lines = master.lines().map { it.trim() }
         val inf = lines.indices.firstOrNull { i ->
             lines[i].startsWith("#EXT-X-STREAM-INF") &&
@@ -426,11 +437,38 @@ object Downloads {
             A(resolveUrl(base, uri), (Regex("LANGUAGE=\"([^\"]+)\"").find(l)?.groupValues?.get(1).orEmpty() + " " +
                 Regex("NAME=\"([^\"]+)\"").find(l)?.groupValues?.get(1).orEmpty()).lowercase(), l.contains("DEFAULT=YES"))
         }
+        // The audio picked in the chooser: in this quality's group, or (a source that keeps each language apart) any.
+        if (prefer != null) {
+            options.firstOrNull { it.lang.trim() == prefer }?.let { return it.uri }
+            lines.filter { it.startsWith("#EXT-X-MEDIA") && it.contains("TYPE=AUDIO") }.firstOrNull { audioKey(it) == prefer }
+                ?.let { l -> Regex("URI=\"([^\"]+)\"").find(l)?.groupValues?.get(1)?.let { return resolveUrl(base, it) } }
+        }
         if (options.isEmpty()) return null
         val wanted = runCatching { Settings.audioLanguage }.getOrDefault("").split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }
         return (wanted.firstNotNullOfOrNull { w -> options.firstOrNull { it.lang.contains(w) } }
             ?: options.firstOrNull { it.default } ?: options.first()).uri
     }
+
+    /** The key of an EXT-X-MEDIA audio line: its language and name, as [audioFor] compares them. */
+    private fun audioKey(line: String) = (Regex("LANGUAGE=\"([^\"]+)\"").find(line)?.groupValues?.get(1).orEmpty() + " " +
+        Regex("NAME=\"([^\"]+)\"").find(line)?.groupValues?.get(1).orEmpty()).lowercase().trim()
+
+    /** The audio languages a stream offers (its master playlist's own audio), or a file source's separate audio files. */
+    suspend fun audioOptions(link: ExtractorLink): List<AudioOption> = kotlinx.coroutines.withContext(Dispatchers.IO) {
+        val hls = link.type == ExtractorLinkType.M3U8 || link.url.substringBefore('?').endsWith(".m3u8") || link.url.startsWith("data:", true)
+        if (!hls) return@withContext link.audioTracks.mapIndexed { i, _ -> AudioOption("#$i", "Audio ${i + 1}") }.takeIf { it.size > 1 }.orEmpty()
+        val headers = link.getAllHeaders().toMutableMap().apply { if (keys.none { it.equals("user-agent", true) }) put("User-Agent", USER_AGENT) }
+        val master = runCatching { text(link.url, headers) }.getOrNull() ?: return@withContext emptyList()
+        audioOptionsOf(master)
+    }
+
+    internal fun audioOptionsOf(master: String): List<AudioOption> =
+        master.lines().map { it.trim() }.filter { it.startsWith("#EXT-X-MEDIA") && it.contains("TYPE=AUDIO") && it.contains("URI=") }.map { l ->
+            val name = Regex("NAME=\"([^\"]+)\"").find(l)?.groupValues?.get(1).orEmpty()
+            val lang = Regex("LANGUAGE=\"([^\"]+)\"").find(l)?.groupValues?.get(1).orEmpty()
+            val label = name.ifBlank { lang.ifBlank { "Audio" } } + if (lang.isNotBlank() && !name.contains(lang, true)) " ($lang)" else ""
+            AudioOption(audioKey(l), label)
+        }.distinctBy { it.key }
 
     /** Asks the extension for sources and picks the best one that can be saved. */
     private suspend fun resolve(item: Item): Item {
@@ -457,7 +495,7 @@ object Downloads {
         val subtitleFiles = saveSubtitles(subs, base, headers)
         return update(item.id) {
             it.copy(source = link.url, headers = headers, hls = hls, file = File(folder(), "$base.$ext").path, subtitles = subtitleFiles,
-                audio = link.audioTracks.firstOrNull()?.url)
+                audio = (item.prefAudio?.removePrefix("#")?.toIntOrNull()?.let { link.audioTracks.getOrNull(it) } ?: link.audioTracks.firstOrNull())?.url)
         } ?: throw CancellationException()
     }
 
@@ -814,9 +852,10 @@ object Downloads {
         var audioUrl: String? = null
         if (playlist.contains("#EXT-X-STREAM-INF")) {
             val master = playlist
-            url = pickVariant(master, item.source) ?: throw IOException("Empty HLS playlist")
+            // The quality picked in the chooser (before, Settings' preferred quality was used whatever was picked).
+            url = pickVariant(master, item.source, item.maxHeight.takeIf { it > 0 } ?: Settings.preferredQuality) ?: throw IOException("Empty HLS playlist")
             // Many sources keep the sound in its own playlist: without it the download had no audio.
-            audioUrl = audioFor(master, item.source, url)
+            audioUrl = audioFor(master, item.source, url, item.prefAudio)
             playlist = text(url, headers)
         }
         if (!playlist.contains("#EXT-X-ENDLIST") && playlist.contains("#EXTINF")) throw IOException("This is a live stream; it can't be downloaded")
@@ -916,7 +955,7 @@ object Downloads {
     // ---------- JSON ----------
 
     private fun toJson(i: Item) = JSONObject().apply {
-        put("prefName", i.prefName ?: ""); put("prefSource", i.prefSource ?: ""); put("maxHeight", i.maxHeight)
+        put("prefName", i.prefName ?: ""); put("prefSource", i.prefSource ?: ""); put("maxHeight", i.maxHeight); put("prefAudio", i.prefAudio ?: ""); put("convertNote", i.convertNote ?: "")
         put("chunks", i.chunks); put("chunksDone", i.chunksDone)
         put("id", i.id); put("profile", i.profile); put("apiName", i.apiName); put("url", i.url); put("title", i.title)
         put("poster", i.poster ?: ""); put("type", i.type); put("data", i.data); put("label", i.label ?: "")
@@ -940,7 +979,7 @@ object Downloads {
             s("source"), h?.keys()?.asSequence()?.associateWith { h.getString(it) }.orEmpty(), o.optBoolean("hls"),
             subs?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty(), o.optBoolean("retried"),
             s("prefName"), s("prefSource"), o.optInt("maxHeight"), o.optInt("chunks"), o.optString("chunksDone"),
-            audio = s("audio"), audioFile = s("audioFile"),
+            audio = s("audio"), audioFile = s("audioFile"), prefAudio = s("prefAudio"), convertNote = s("convertNote"),
         )
     }
 }
