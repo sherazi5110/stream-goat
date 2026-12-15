@@ -1,5 +1,17 @@
 # Third-party notices
 
+Stream Goat is a GPL-3.0 project built on others' free software. Their licences and credits:
+
+## CloudStream
+
+Stream Goat compiles CloudStream's library sources (https://github.com/recloudstream/cloudstream), under the GPL-3.0,
+and runs CloudStream extensions unchanged. Stream Goat is its own app, not made by or affiliated with the CloudStream team.
+
+## MeeTube
+
+The Android app's live YouTube playback ports MeeTube's `LiveDashManifestParser` (https://github.com/yashoncode/meetube,
+GPL-3.0), itself from SmartTube's (https://github.com/yuliskov/SmartTube), in `android/.../yt/LiveDashParser.kt`.
+
 ## YouTube engine (Android app: YouTube and Music tabs)
 
 Stream Goat's Android app compiles MeeTube's forks of **MediaServiceCore** and **SharedModules**
@@ -25,3 +37,12 @@ The bundled J2V8 library (V8 for Android, used to read YouTube's player code) is
 (see `upstream/SharedModules/j2v8/LICENSE.txt`).
 
 Synced lyrics come from LRCLIB (https://lrclib.net).
+
+## Other libraries
+
+- **NewPipe Extractor** (https://github.com/TeamNewPipe/NewPipeExtractor), GPL-3.0: YouTube stream fallback.
+- **libVLC** (https://www.videolan.org/vlc/libvlc.html), LGPL-2.1: the VLC player on Android, Windows, Mac and Linux.
+- **AndroidX Media3 / ExoPlayer** (https://github.com/androidx/media), Apache-2.0: the ExoPlayer player.
+- Podcast search and charts use Apple's public iTunes Search API; podcasts belong to their creators and play from their
+  own feeds.
+
