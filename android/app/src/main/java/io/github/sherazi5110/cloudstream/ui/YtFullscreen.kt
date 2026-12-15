@@ -76,6 +76,9 @@ internal fun YtFullscreen(
     var muted by remember { mutableStateOf(player.volume == 0f) }
     var tracksVersion by remember { mutableIntStateOf(0) }
     var quality by remember { mutableIntStateOf(0) }           // 0 = Auto
+    val window = androidx.compose.ui.platform.LocalContext.current.findActivity()?.window
+    // A brightness swipe lasts only while full screen.
+    DisposableEffect(Unit) { onDispose { window?.attributes = window?.attributes?.apply { screenBrightness = -1f } } }
     DisposableEffect(player) {
         val l = object : Player.Listener { override fun onTracksChanged(tracks: Tracks) { tracksVersion++ } }
         player.addListener(l); onDispose { player.removeListener(l) }
@@ -106,9 +109,12 @@ internal fun YtFullscreen(
                 }
             } else { poke++; false }
         }.focusable()
-        .pointerInput(Unit) { detectTapGestures(onTap = { if (sheet != null) sheet = null else hud = !hud }) }) {
+) {
         AndroidView({ c -> PlayerView(c).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; this.player = player } },
             Modifier.fillMaxSize(), onRelease = { it.player = null })
+        // As in the extension player: double-tap left/right 10 s back/forward, swipe left side brightness, right side volume.
+        Gestures(locked = false, onTap = { if (sheet != null) sheet = null else hud = !hud },
+            onSeek = { player.seekTo((player.currentPosition + it).coerceAtLeast(0)); poke++ }, onPinch = {})
 
         AnimatedVisibility(hud, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xC7040305), 0.26f to Color(0x1F040305),

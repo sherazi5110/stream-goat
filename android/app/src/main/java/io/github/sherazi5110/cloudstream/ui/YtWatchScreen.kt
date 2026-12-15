@@ -246,9 +246,13 @@ private fun VideoStage(
     Column(modifier.then(if (full) Modifier else Modifier.background(Palette.surface.copy(alpha = 0.72f), shape).border(1.dp, Color.White.copy(alpha = 0.11f), shape))
         .padding(if (full) 0.dp else 12.dp)) {
         Box((if (full) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().aspectRatio(16f / 9f)).clip(RoundedCornerShape(if (full) 0.dp else 14.dp))
-            .background(Color.Black).pointerInput(full) { detectTapGestures(onTap = { showControls = !showControls }, onDoubleTap = { onFull() }) }) {
+            .background(Color.Black)) {
             AndroidView({ c -> PlayerView(c).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; this.player = player } },
                 Modifier.fillMaxSize(), onRelease = { it.player = null })
+            // Tap: controls. Double-tap left or right: 10 s back or forward (no longer full screen; the Full screen
+            // button does that). Brightness and volume swipes only in full screen, so swiping here still scrolls the page.
+            Gestures(locked = false, onTap = { showControls = !showControls }, onSeek = { onSeek((player.currentPosition + it).coerceAtLeast(0)) },
+                onPinch = {}, swipes = full)
             if (audioOnly) Box(Modifier.fillMaxSize()) {
                 NetImage(item.thumbnail, Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)))

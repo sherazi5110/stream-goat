@@ -461,7 +461,7 @@ private fun NextEpisodeCard(c: PlayerController, left: Int, modifier: Modifier, 
 
 /** Swipes, taps and pinch on phones (and a mouse): left side brightness, right side volume, double-tap ±10 s; a mouse wheel: volume. */
 @Composable
-private fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit, onPinch: (Float) -> Unit) {
+internal fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit, onPinch: (Float) -> Unit, swipes: Boolean = true) {
     val context = LocalContext.current
     val activity = remember { context.findActivity() }
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
@@ -477,8 +477,8 @@ private fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit,
                 onDoubleTap = { p -> if (!locked) { val ms = if (p.x < size.width / 2) -10_000L else 10_000L; onSeek(ms); seekFlash = ms } },
             )
         }
-        .pointerInput(locked) {
-            if (locked) return@pointerInput
+        .pointerInput(locked, swipes) {
+            if (locked || !swipes) return@pointerInput
             // The mouse wheel: one volume step per notch, up for louder.
             awaitPointerEventScope {
                 while (true) {
@@ -492,8 +492,8 @@ private fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit,
                 }
             }
         }
-        .pointerInput(locked) {
-            if (locked) return@pointerInput
+        .pointerInput(locked, swipes) {
+            if (locked || !swipes) return@pointerInput
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false)
                 val left = down.position.x < size.width / 2
