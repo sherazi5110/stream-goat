@@ -325,8 +325,12 @@ fun UpNextRow(cardWidth: androidx.compose.ui.unit.Dp) {
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             uniqueItems(items, key = { "up|${it.api.name}|${it.response.url}" }) { u ->
                 val ep = listOfNotNull(u.next.season?.let { "S$it" }, u.next.episode?.let { "E$it" }).joinToString("").ifBlank { u.next.label }
+                // OK opens the show's page (its episodes, More like this); holding marks this episode watched.
                 WideCard(u.response.name, listOfNotNull(ep, u.next.name).joinToString(" · "), u.next.posterUrl ?: u.response.backgroundPosterUrl ?: u.response.posterUrl,
-                    0f, cardWidth) { Playback.play(u.api, u.response, u.next) }
+                    0f, cardWidth, onLongClick = {
+                        Library.markWatched(u.api.name, u.entry.url, u.entry.name, u.entry.posterUrl, listOf(u.next.data to u.next.label))
+                        io.github.sherazi5110.cloudstream.App.toast("${u.response.name} ${ep.ifBlank { u.next.label }} marked watched")
+                    }) { Nav.open(Screen.Details(u.api.name, u.entry.url, u.entry.name, u.entry.posterUrl ?: u.response.posterUrl)) }
             }
         } }
     }

@@ -29,11 +29,14 @@ object UpNext {
         val latest = Library.history().filter { it.updatedAt >= since }
             .groupBy { showKey(it.name) }.values.map { it.first() }   // history is newest first
         val shows = latest.filter { it.finished && it.episodeLabel != null }.take(limit * 2)
-        coroutineScope { shows.map { e -> async { runCatching { find(e) }.getOrNull() } }.awaitAll() }.filterNotNull().take(limit)
+        // One card per show, also when two extensions name it differently ("Dark Matter" and "Dark Matter 2024").
+        coroutineScope { shows.map { e -> async { runCatching { find(e) }.getOrNull() } }.awaitAll() }.filterNotNull()
+            .distinctBy { showKey(it.response.name) }.take(limit)
     }
 
     /** The same show in any extension: the name without case, punctuation or a year in brackets. */
     internal fun showKey(name: String) = name.lowercase().replace(Regex("\\(\\d{4}\\)"), "").filter { it.isLetterOrDigit() }
+        .replace(Regex("(?<=.)(19|20)\\d{2}$"), "")
 
     private suspend fun find(e: WatchEntry): Item? {
         val api = Engine.provider(e.apiName) ?: return null
@@ -51,6 +54,8 @@ object UpNext {
                 WeTrakrSync.episodeWatched(ids.first, ids.second, p.season, p.episode))
         }
         val next = nextAfter(list, e.episodeData, e.episodeLabel, unreleased, watched) ?: return null
+        // A placeholder for an episode that isn't out yet ("TBA"), often with no date to tell.
+        if (next.name?.trim()?.matches(Regex("(?i)tba|tbd|to be announced|coming soon")) == true) return null
         return Item(e, api, response, next)
     }
 

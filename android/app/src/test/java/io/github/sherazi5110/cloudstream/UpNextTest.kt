@@ -35,4 +35,10 @@ class UpNextTest {
     @Test fun `one show across extensions`() {
         assertEquals(UpNext.showKey("All of Us Are Dead"), UpNext.showKey("All Of Us Are Dead (2022)"))
     }
+
+    @org.junit.Test fun sameShowWithOrWithoutYear() {
+        org.junit.Assert.assertEquals(UpNext.showKey("Dark Matter"), UpNext.showKey("Dark Matter 2024"))
+        org.junit.Assert.assertEquals(UpNext.showKey("Dark Matter"), UpNext.showKey("Dark Matter (2024)"))
+        org.junit.Assert.assertEquals("1923", UpNext.showKey("1923"))
+    }
 }
