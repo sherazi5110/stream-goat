@@ -142,10 +142,7 @@ object YtSession {
                     }
                 }.onFailure { if (item?.videoId == id && it !is kotlinx.coroutines.CancellationException && !playing) error = it.message ?: "Couldn't play this video" }
             }
-            launch {
-                val m = withContext(Dispatchers.IO) { runCatching { Yt.service.mediaItemService.getMetadata(id) }.getOrNull() }
-                if (item?.videoId == id) meta = m
-            }
+            launch { loadMeta(id) }
         }
         if (ticker?.isActive != true) ticker = App.scope.launch(Dispatchers.Main) {
             while (true) {
@@ -167,6 +164,24 @@ object YtSession {
     private fun metered(): Boolean = runCatching {
         (App.context.getSystemService(android.content.Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager).isActiveNetworkMetered
     }.getOrDefault(false)
+
+    /** Up next, the channel and Subscribe couldn't be loaded (after three tries): the watch page offers Retry. */
+    var metaFailed by mutableStateOf(false)
+        private set
+
+    /** The video's details (Up next, channel, Subscribe): YouTube sometimes doesn't answer at once, so it's tried three times. */
+    private suspend fun loadMeta(id: String) {
+        metaFailed = false
+        repeat(3) { attempt ->
+            val m = withContext(Dispatchers.IO) { runCatching { Yt.service.mediaItemService.getMetadata(id) }.getOrNull() }
+            if (item?.videoId != id) return
+            if (m != null) { meta = m; return }
+            delay(1500L * (attempt + 1))
+        }
+        if (item?.videoId == id) metaFailed = true
+    }
+
+    fun retryMeta() { val id = item?.videoId ?: return; App.scope.launch(Dispatchers.Main) { loadMeta(id) } }
 
     /** Stops the video and closes the mini player. */
     fun close() {

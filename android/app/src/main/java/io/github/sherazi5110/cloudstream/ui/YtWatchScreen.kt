@@ -177,7 +177,14 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
         item(key = "tabs") { SideTabs(sideComments, meta) { sideComments = it } }
         if (!sideComments) {
             val next = meta?.suggestions.orEmpty().flatMap { it.mediaItems.orEmpty() }.map(Yt::item).filter { it.isVideo && !it.shorts }.distinctBy { it.videoId }
-            if (meta == null) item(key = "wait") { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { Spinner() } }
+            if (meta == null) item(key = "wait") {
+                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
+                    if (YtSession.metaFailed) Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("YouTube didn't send Up next", color = Palette.muted)
+                        PillButton("Retry", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) { YtSession.retryMeta() }
+                    } else Spinner()
+                }
+            }
             next.forEach { v -> item(key = "n" + v.videoId) { NextRow(v) { Nav.replace(Screen.YtWatch(v)) } } }
         } else {
             if (comments.isEmpty()) item(key = "nc") {
@@ -331,8 +338,9 @@ private fun Details(item: Yt.Item, meta: MediaItemMetadata?, scope: kotlinx.coro
             }
             Text(if (subscribed) "Subscribed" else "Subscribe", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold,
                 color = if (subscribed) Palette.text else Color.Black, modifier = Modifier.card(RoundedCornerShape(50)) {
-                    val ch = meta?.channelId ?: return@card
-                    if (!Yt.signedIn) { App.toast("Sign in to YouTube to subscribe"); return@card }
+                    // The channel from the video's details, or from where the video was found when those didn't come.
+                    val ch = meta?.channelId ?: item.channelId ?: run { App.toast("Still loading the channel; try again in a moment"); YtSession.retryMeta(); return@card }
+                    if (!Yt.signedIn) { App.toast("Sign in to YouTube (YouTube tab → account) to subscribe"); return@card }
                     subscribed = !subscribed
                     scope.launch(Dispatchers.IO) { runCatching { if (subscribed) Yt.service.mediaItemService.subscribe(ch) else Yt.service.mediaItemService.unsubscribe(ch) } }
                 }.background(if (subscribed) Color.White.copy(alpha = 0.12f) else Color.White, RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 8.dp))
