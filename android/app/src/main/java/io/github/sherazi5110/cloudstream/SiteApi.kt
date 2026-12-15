@@ -34,6 +34,8 @@ class SiteApi(private val site: WebSites.Site) : MainAPI() {
     override val hasMainPage = true
     override val supportedTypes = setOf(TvType.Movie, TvType.TvSeries, TvType.Anime, TvType.Others)
     override val mainPage = listOf(MainPageData("Home", site.url))
+    // A site that needs the background browser (a check page, pages built by scripts) takes longer than an extension.
+    override val getMainPageTimeoutMs: Long = 90_000
 
     @Volatile private var home: Document? = null
 
@@ -41,8 +43,8 @@ class SiteApi(private val site: WebSites.Site) : MainAPI() {
     private suspend fun page(url: String, needsCards: Boolean): Document {
         val plain = runCatching {
             val r = app.get(url, headers = mapOf("User-Agent" to (SiteWeb.userAgent ?: UA)), timeout = 20)
-            if (r.code in 200..299) Jsoup.parse(r.text, url) else null
-        }.getOrNull()
+            if (r.code in 200..299) Jsoup.parse(r.text, url) else null.also { android.util.Log.w("site", "${site.name}: HTTP ${r.code}; trying the browser") }
+        }.onFailure { android.util.Log.w("site", "${site.name}: ${it.javaClass.simpleName} ${it.message}; trying the browser") }.getOrNull()
         val looksEmpty = plain == null || (needsCards && SiteParser.sections(plain, site.url).sumOf { it.cards.size } < 3) ||
             plain.title().contains("just a moment", true) || plain.title().contains("attention required", true)
         if (!looksEmpty) return plain!!
@@ -56,7 +58,14 @@ class SiteApi(private val site: WebSites.Site) : MainAPI() {
         if (page > 1) return newHomePageResponse(emptyList<HomePageList>(), false)
         val doc = page(site.url, needsCards = true).also { home = it }
         val rows = SiteParser.sections(doc, site.url).map { HomePageList(it.name, it.cards.map(::card)) }
-        PlaybackTrace.note("site", "home: ${rows.size} rows, ${rows.sumOf { it.list.size }} titles")
+        PlaybackTrace.note("site", "home: ${rows.size} rows, ${rows.sumOf { it.list.size }} titles (page ${doc.html().length} characters)")
+        android.util.Log.i("site", "${site.name}: ${rows.size} rows, ${rows.sumOf { it.list.size }} titles, page ${doc.html().length} chars, title '${doc.title().take(60)}'")
+        // Home says why it's empty instead of showing nothing.
+        if (rows.isEmpty()) error(when {
+            doc.title().contains("just a moment", true) || doc.title().contains("attention", true) -> "the site asks for a browser check that couldn't be passed"
+            doc.html().length < 3000 -> "the site sent an almost empty page"
+            else -> "no titles with pictures found on its home page"
+        })
         return newHomePageResponse(rows, false)
     }
 
