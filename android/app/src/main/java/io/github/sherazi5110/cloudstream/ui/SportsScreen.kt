@@ -29,6 +29,8 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Stadium
@@ -407,14 +409,12 @@ private fun NewsRow(n: Sports.News, modifier: Modifier) {
 private fun MatchDialog(m: Sports.Match, onClose: () -> Unit) {
     val events by androidx.compose.runtime.produceState<List<Sports.Event>>(emptyList(), m.eventId) { value = Sports.events(m) }
     val channels by androidx.compose.runtime.produceState<List<String>>(listOfNotNull(m.broadcast), m.eventId) { value = Sports.channels(m) }
+    var watching by remember { mutableStateOf(false) }
+    if (watching) { WatchDialog(m, channels, onClose = { watching = false }, onDone = onClose); return }
     SimpleDialog(m.league, onClose, confirm = if (m.link != null) "Match center" else null, onConfirm = {
         onClose(); m.link?.let { SportsState.reading = "${m.league}: ${m.title}" to it }
     }, extra = {
-        PillButton("Watch on Live TV", Icons.Filled.LiveTv, primary = false, compact = true) {
-            onClose()
-            LiveTvSearch.pending = channels.firstOrNull() ?: m.league
-            Nav.select(Tab.LIVE)
-        }
+        PillButton("Watch", Icons.Filled.LiveTv, primary = false, compact = true) { watching = true }
     }) {
         Text(m.title, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
         Spacer(Modifier.height(12.dp))
@@ -522,5 +522,64 @@ internal fun SportsShowcase(matches: List<Sports.Match>, events: List<Sports.Eve
         ScoreCard(matches.first(), Modifier.fillMaxWidth(), events)
         WeekStrip(java.time.LocalDate.of(2026, 3, 13)) {}
         LeagueList(matches.first().league, matches, Modifier)
+    }
+}
+
+/**
+ * Where to watch [m]: the Live TV channels showing it (by the channels ESPN names) and the live sports extensions'
+ * streams of it (by the teams' names). Tap one to watch.
+ */
+@Composable
+private fun WatchDialog(m: Sports.Match, broadcasts: List<String>, onClose: () -> Unit, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val found by androidx.compose.runtime.produceState<io.github.sherazi5110.cloudstream.SportsWatch.Found?>(null, m.id) {
+        value = runCatching { io.github.sherazi5110.cloudstream.SportsWatch.find(m, broadcasts) }
+            .getOrDefault(io.github.sherazi5110.cloudstream.SportsWatch.Found(emptyList(), emptyList()))
+    }
+    SimpleDialog("Watch ${m.sides.joinToString(" vs ") { it.name }.ifBlank { m.title }}", onClose, extra = {
+        PillButton("Search Live TV", androidx.compose.material.icons.Icons.Filled.Search, primary = false, compact = true) {
+            onDone(); LiveTvSearch.pending = broadcasts.firstOrNull() ?: m.sides.firstOrNull()?.name ?: m.league; Nav.select(Tab.LIVE)
+        }
+    }) {
+        if (broadcasts.isNotEmpty()) Text("Showing on: " + broadcasts.joinToString(", "), style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+        val f = found
+        if (f == null) {
+            Row(Modifier.padding(vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spinner(Modifier.size(22.dp)); Spacer(Modifier.width(12.dp))
+                Text("Looking in Live TV and your live sports extensions…", color = Palette.muted)
+            }
+            return@SimpleDialog
+        }
+        if (f.channels.isEmpty() && f.streams.isEmpty()) {
+            Text("No channel or stream found for this match. Live sports extensions (like Cricify or SKTech) list matches " +
+                "shortly before they start; their own settings choose which sources they show.",
+                color = Palette.muted, modifier = Modifier.padding(vertical = 12.dp))
+            return@SimpleDialog
+        }
+        androidx.compose.foundation.lazy.LazyColumn(Modifier.heightIn(max = 380.dp).padding(top = 8.dp)) {
+            if (f.channels.isNotEmpty()) item { Text("LIVE TV", style = MaterialTheme.typography.labelMedium, color = Palette.muted, modifier = Modifier.padding(vertical = 6.dp)) }
+            items(f.channels.size) { i ->
+                val c = f.channels[i]
+                WatchRow(c.name, listOfNotNull(c.group, c.country).joinToString(" · ")) { onDone(); LivePlayback.play(scope, c, f.channels) }
+            }
+            if (f.streams.isNotEmpty()) item { Text("EXTENSIONS", style = MaterialTheme.typography.labelMedium, color = Palette.muted, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp)) }
+            items(f.streams.size) { i ->
+                val s = f.streams[i]
+                WatchRow(s.item.name, s.api.name) { onDone(); Nav.open(Screen.Details(s.api.name, s.item.url, s.item.name, s.item.posterUrl)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WatchRow(title: String, subtitle: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).card(RoundedCornerShape(10.dp)) { onClick() }
+        .background(Palette.surfaceHigh, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.PlayArrow, null, tint = Palette.accent, modifier = Modifier.size(20.dp))
+        Column(Modifier.padding(start = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (subtitle.isNotBlank()) Text(subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1)
+        }
     }
 }
