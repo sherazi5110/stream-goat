@@ -94,7 +94,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
 
                 // A subtitle file just added (OpenSubtitles, translated, the extension's): selected as soon as
                 // ExoPlayer has it, instead of the track chosen before.
-                override fun onTracksChanged(tracks: Tracks) = onTracksChangedNow()
+                override fun onTracksChanged(tracks: Tracks) { onTracksChangedNow(); checkAudio(tracks) }
 
                 override fun onPlaybackStateChanged(state: Int) {
                     when (state) {
@@ -173,6 +173,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
     }
 
     override fun open(r: OpenRequest) {
+        silentReported = false
         // Subtitle files added to the previous source don't belong to this one.
         if (r.original != request?.original) extraSubs.clear()
         io.github.sherazi5110.cloudstream.PlaybackTrace.note("player", "open ${io.github.sherazi5110.cloudstream.PlaybackTrace.where(r.url)}" +
@@ -347,6 +348,22 @@ class ExoEngine(context: Context) : PlaybackEngine {
 
     /** The subtitle file waiting to be selected ("sub3": its id in the media item). */
     private var pendingSub: String? = null
+
+    /** Said once per video: its sound can't be played here (#117). */
+    private var silentReported = false
+
+    /**
+     * A video whose sound is all in a format this device and FFmpeg can't decode played on in silence (#117): it is
+     * reported as an error instead, so the player tries VLC (which has its own decoders) or the next source.
+     */
+    private fun checkAudio(tracks: Tracks) {
+        if (silentReported) return
+        val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (audio.isEmpty() || audio.any { g -> (0 until g.length).any { g.isTrackSupported(it) } }) return
+        silentReported = true
+        val codecs = audio.flatMap { g -> (0 until g.length).mapNotNull { g.getTrackFormat(it).sampleMimeType ?: g.getTrackFormat(it).codecs } }.distinct()
+        listener?.onError("No playable sound in this video (${codecs.joinToString().ifBlank { "unknown format" }})")
+    }
 
     private fun onTracksChangedNow() {
         val want = pendingSub ?: return

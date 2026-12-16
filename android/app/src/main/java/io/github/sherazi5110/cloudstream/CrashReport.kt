@@ -35,6 +35,12 @@ object CrashReport {
             // (the screen's loop keeps running), e.g. SimpCity showing a login window after its screen closed.
             val fromCoroutine = main && Thread.currentThread().stackTrace.any { it.className.startsWith("kotlinx.coroutines.") }
             val extension = runCatching { if (!main || fromCoroutine) extensionOf(error) else null }.getOrNull()
+            // The network's own threads: a request that fails inside the phone's TLS library (a TV out of memory for a
+            // secure connection, #112) has already been reported to its caller as failed; only that request is lost.
+            if (!main && thread.name.startsWith("OkHttp") && generateSequence(error) { it.cause }.any { it is javax.net.ssl.SSLException || it is OutOfMemoryError }) {
+                Log.e(TAG, "A network request failed in ${thread.name}; the app keeps running", error)
+                return@setDefaultUncaughtExceptionHandler
+            }
             if (extension != null) {
                 Log.e(TAG, "$extension failed in a background thread (${thread.name}); the app keeps running", error)
                 runCatching { App.toast("$extension had an error and stopped: ${error.message ?: error.javaClass.simpleName}") }
