@@ -48,6 +48,21 @@ object DevLog {
     ).joinToString("|") { Regex.escape(it) })
     internal fun isHarmless(line: String) = harmless.containsMatchIn(line)
 
+    /**
+     * The app's own log tags. A session is reported only for an error from one of them, from the app's code (its
+     * package in a stack trace) or a crash: Sentry filled with the phone's own messages (vibrator, graphics drivers,
+     * the keyboard, WebView's start-up, TV firmware), extensions' logging and ExoPlayer's errors the player already
+     * handles by trying the next engine or source, none of which the app can fix.
+     */
+    private val appTags = setOf("StreamGoat", "player", "music", "wetrakr", "trackers", "plugins", "livetv", "yt", "site", "repos",
+        "remux", "downloads", "vlc", "update", "translate", "stremio", "metadata", "logos", "dns", "cookies", "StreamProxy",
+        "MainActivity", "CrashReport", "DevLog", "AndroidRuntime")
+    internal fun isAppError(line: String): Boolean {
+        if (!Regex(""" [EF]/""").containsMatchIn(line) || isHarmless(line)) return false
+        val tag = Regex(""" [EF]/([^(:]+)""").find(line)?.groupValues?.get(1)?.trim().orEmpty()
+        return tag in appTags || "io.github.sherazi5110" in line || "FATAL EXCEPTION" in line
+    }
+
     /** The app was put away: this run's warnings and errors since the last time, when there was an error. */
     fun session() {
         if (!enabled) return
@@ -64,7 +79,7 @@ object DevLog {
                 p.inputStream.bufferedReader().useLines { all -> all.forEach { l -> keep.addLast(l.take(600)); if (keep.size > 2000) keep.removeFirst() } }
                 p.waitFor(); keep.toList()
             }.getOrDefault(emptyList()).filter { it.isNotBlank() && !it.startsWith("-----") }
-            val firstError = lines.firstOrNull { Regex(""" [EF]/""").containsMatchIn(it) && !isHarmless(it) } ?: return@launch
+            val firstError = lines.firstOrNull { isAppError(it) } ?: return@launch
             val tag = Regex(""" [EF]/([^(:]+)""").find(firstError)?.groupValues?.get(1)?.trim().orEmpty()
             val log = lines.takeLast(1500).joinToString("\n") { redact(it).take(600) }
             val steps = GlitchReport.steps().joinToString("\n") { redact(it) }
