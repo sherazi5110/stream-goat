@@ -841,7 +841,9 @@ class PlayerController(
         scope.launch {
             try {
                 val src = translateSourceFile() ?: throw java.io.IOException("No subtitles to translate")
-                val out = io.github.sherazi5110.cloudstream.SubtitleTranslator.translateFile(src, lang, java.io.File(App.context.cacheDir, "subtitles"))
+                val out = io.github.sherazi5110.cloudstream.SubtitleTranslator.translateFile(src, lang, java.io.File(App.context.cacheDir, "subtitles")) { p ->
+                    scope.launch { if (translating != null) translating = "$name ($p%)" }
+                }
                 addSubtitleFile(out, "$from → $name")
                 val ai = io.github.sherazi5110.cloudstream.AiTranslator
                 val aiError = io.github.sherazi5110.cloudstream.SubtitleTranslator.lastAiError

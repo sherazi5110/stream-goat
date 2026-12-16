@@ -68,7 +68,7 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun YtFullscreen(
     player: ExoPlayer, title: String, playing: Boolean, position: Long, duration: Long, speed: Float, height: Int,
-    subtitleNames: List<String>, subChoice: Int?, defaultSubtitle: Int?, onPickSubtitle: (Int?) -> Unit, onSpeed: (Float) -> Unit, onQuality: (Int) -> Unit, onExit: () -> Unit,
+    subtitleNames: List<String>, subChoice: Int?, defaultSubtitle: Int?, onPickSubtitle: (Int?) -> Unit, translating: String? = null, onTranslate: ((String) -> Unit)? = null, onSpeed: (Float) -> Unit, onQuality: (Int) -> Unit, onExit: () -> Unit,
 ) {
     var hud by remember { mutableStateOf(true) }
     var poke by remember { mutableIntStateOf(0) }
@@ -179,6 +179,10 @@ internal fun YtFullscreen(
                 if ((which == "cc" || which == "all") && subtitleNames.isNotEmpty()) Section("SUBTITLES / CC") {
                     Option("Off", !captions) { onPickSubtitle(null) }
                     subtitleNames.forEachIndexed { i, n -> Option(n.ifBlank { "Track ${i + 1}" }, subChoice == i) { onPickSubtitle(i) } }
+                }
+                // Captions in another language: the AI service from Settings when set up, else Google Translate.
+                if ((which == "cc" || which == "all") && subtitleNames.isNotEmpty() && onTranslate != null) Section(translating?.let { "TRANSLATING TO ${it.uppercase()}…" } ?: "TRANSLATE CAPTIONS TO") {
+                    if (translating == null) io.github.sherazi5110.cloudstream.SubtitleTranslator.languages.forEach { (code, n) -> Option(n, false) { onTranslate(code) } }
                 }
                 if (which == "quality" || which == "all") Section("VIDEO QUALITY") {
                     val heights = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }.flatMap { g -> (0 until g.length).map { g.getTrackFormat(it).height } }
