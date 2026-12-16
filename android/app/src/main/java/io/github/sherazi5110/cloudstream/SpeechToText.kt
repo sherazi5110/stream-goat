@@ -45,7 +45,7 @@ object SpeechToText {
     fun defaultModel(p: Provider) = if (p == Provider.OPENAI) "whisper-1" else ""
     private val effectiveModel get() = model.ifBlank { defaultModel(provider) }
 
-    val ready: Boolean get() = provider != Provider.OFF && effectiveModel.isNotBlank() && (apiKey.isNotBlank() || baseUrl.isNotBlank() && "api.openai.com" !in baseUrl)
+    val ready: Boolean get() = provider != Provider.OFF && (apiKey.isNotBlank() || baseUrl.isNotBlank() && "api.openai.com" !in baseUrl)
 
     private val client by lazy { app.baseClient.newBuilder().readTimeout(180, TimeUnit.SECONDS).callTimeout(240, TimeUnit.SECONDS).build() }
 
@@ -69,11 +69,23 @@ object SpeechToText {
         JSONObject(text)
     }
 
+    /** The model typed; else OpenAI's whisper-1, or the Whisper model another service (Groq…) lists. */
+    @Volatile private var listed: Pair<String, String>? = null
+    private fun speechModel(): String {
+        if (model.isNotBlank()) return model
+        val base = baseUrl.ifBlank { "https://api.openai.com/v1" }
+        if ("api.openai.com" in base) return "whisper-1"
+        listed?.takeIf { it.first == base }?.let { return it.second }
+        val pick = OpenAiCompat.pickSpeech(OpenAiCompat.models(client, base, apiKey)) ?: "whisper-1"
+        listed = base to pick
+        return pick
+    }
+
     /** OpenAI's /audio/transcriptions (Whisper): segments with their times. */
     private fun whisper(audio: ByteArray, mime: String): List<Segment> {
         val body = MultipartBody.Builder().setType(MultipartBody.FORM)
             .addFormDataPart("file", "clip.mp3", audio.toRequestBody(mime.toMediaType()))
-            .addFormDataPart("model", effectiveModel)
+            .addFormDataPart("model", speechModel())
             .addFormDataPart("response_format", "verbose_json")
             .addFormDataPart("timestamp_granularities[]", "segment")
             .build()
@@ -99,9 +111,7 @@ object SpeechToText {
                 .put(JSONObject().put("inline_data", JSONObject().put("mime_type", mime).put("data", android.util.Base64.encodeToString(audio, android.util.Base64.NO_WRAP))))
                 .put(JSONObject().put("text", prompt)))))
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
-        val req = Request.Builder().url("https://generativelanguage.googleapis.com/v1beta/models/$effectiveModel:generateContent")
-            .post(body.toString().toRequestBody("application/json".toMediaType())).header("x-goog-api-key", apiKey).build()
-        val parts = send(req).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+        val parts = GeminiApi.generate(client, apiKey, effectiveModel, body).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
             ?: throw IOException("Gemini sent no transcript")
         val text = (0 until parts.length()).joinToString("") { parts.optJSONObject(it)?.optString("text").orEmpty() }
         return parseSegments(text)

@@ -1166,24 +1166,34 @@ internal fun AiTranslationSettings() {
     var model by remember(provider) { mutableStateOf(ai.model) }
     var base by remember(provider) { mutableStateOf(ai.baseUrl) }
     val field = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp)
+    // OpenAI-compatible services by name, free ones first: a tap fills in the address (the model is picked from its list).
+    if (provider == io.github.sherazi5110.cloudstream.AiTranslator.Provider.OPENAI) {
+        val services = io.github.sherazi5110.cloudstream.OpenAiCompat.services
+        val current = io.github.sherazi5110.cloudstream.OpenAiCompat.serviceOf(base.ifBlank { ai.defaultBase(provider) })
+        ChoiceChips(services, { if (it.free) "${it.name} (free)" else it.name }, { it == current }) { s ->
+            base = s.base; ai.baseUrl = s.base; model = ""; ai.model = ""
+        }
+        current?.let { s -> Hint(if (s.keys.isBlank()) "Runs on your own computer: type its address below (for example http://192.168.1.20:11434/v1), no key needed."
+            else "Get a key at ${s.keys}" + (if (s.free) " (free account)." else ".") + " Leave Model empty to use a good one from ${s.name}'s list.") }
+    }
     androidx.compose.material3.OutlinedTextField(key, { key = it.trim(); ai.apiKey = it }, singleLine = true, modifier = field,
         label = { Text("API key (paste it here)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
     androidx.compose.material3.OutlinedTextField(model, { model = it; ai.model = it }, singleLine = true, modifier = field,
-        label = { Text("Model") }, placeholder = { Text(ai.defaultModel(provider).ifBlank { if (provider == io.github.sherazi5110.cloudstream.AiTranslator.Provider.GEMINI) "a Gemini model name" else "the service's model name" }) })
+        label = { Text("Model") }, placeholder = { Text(ai.defaultModel(provider).ifBlank { "Empty: picked for you" }) })
     if (provider == io.github.sherazi5110.cloudstream.AiTranslator.Provider.OPENAI) androidx.compose.material3.OutlinedTextField(base, { base = it; ai.baseUrl = it }, singleLine = true, modifier = field,
         label = { Text("Service address") }, placeholder = { Text(ai.defaultBase(provider)) })
     Hint(when (provider) {
         io.github.sherazi5110.cloudstream.AiTranslator.Provider.CLAUDE -> "Your key from the Claude Console (console.anthropic.com → API keys). The model is ${ai.defaultModel(provider)} unless you type another."
-        io.github.sherazi5110.cloudstream.AiTranslator.Provider.OPENAI -> "OpenAI or any service with the same API: OpenRouter (https://openrouter.ai/api/v1), Groq (https://api.groq.com/openai/v1), " +
-            "DeepSeek (https://api.deepseek.com/v1), or LM Studio / Ollama on your network (no key needed). Type the model name the service uses."
-        else -> "Your key from Google AI Studio. Type the Gemini model to use."
+        io.github.sherazi5110.cloudstream.AiTranslator.Provider.OPENAI -> "Pick a service above, or type the address of any other service with OpenAI's API. Groq, OpenRouter (its \":free\" models), " +
+            "Mistral and Cerebras have free accounts; Ollama and LM Studio run on your own computer. A model that doesn't exist is replaced by one from the service's list."
+        else -> "Your key from Google AI Studio (AIza…) or a Google Cloud Vertex AI key (AQ.…). Type the Gemini model to use; if Google has no model by that name, a current Flash model is used instead."
     } + " The key stays on this device: backups and cloud sync leave it out, and it's sent only to this service. The service's own prices apply.")
     var testing by remember { mutableStateOf(false) }
     var result by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     PillButton(if (testing) "Testing…" else "Test", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
         if (testing) return@PillButton
-        if (!ai.ready) { result = "Add an API key and a model first"; return@PillButton }
+        if (!ai.ready) { result = "Add an API key first"; return@PillButton }
         testing = true; result = null
         scope.launch {
             result = withContext(Dispatchers.IO) {
@@ -1223,5 +1233,5 @@ internal fun SpeechToTextSettings() {
     Hint(if (provider == io.github.sherazi5110.cloudstream.SpeechToText.Provider.OPENAI)
         "OpenAI: model whisper-1. Groq (faster, cheaper): address https://api.groq.com/openai/v1, model whisper-large-v3-turbo. " +
             "Uses the translation key above when it's the same service and this box is empty."
-    else "Your key from Google AI Studio and a Gemini model that understands audio.")
+    else "Your key from Google AI Studio (AIza…) or a Google Cloud Vertex AI key (AQ.…), and a Gemini model that understands audio.")
 }

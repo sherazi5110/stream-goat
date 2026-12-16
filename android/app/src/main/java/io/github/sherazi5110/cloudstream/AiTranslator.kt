@@ -40,7 +40,8 @@ object AiTranslator {
     fun defaultBase(p: Provider) = if (p == Provider.OPENAI) "https://api.openai.com/v1" else ""
 
     /** Set up enough to use: a service, a key (local servers may not need one) and a model. */
-    val ready: Boolean get() = provider != Provider.OFF && effectiveModel.isNotBlank() &&
+    // A model needn't be typed for OpenAI-compatible services and Gemini: one is picked from the service's own list.
+    val ready: Boolean get() = provider != Provider.OFF && (effectiveModel.isNotBlank() || provider != Provider.CLAUDE) &&
         (apiKey.isNotBlank() || (provider == Provider.OPENAI && baseUrl.isNotBlank() && !baseUrl.contains("api.openai.com")))
     private val effectiveModel get() = model.ifBlank { defaultModel(provider) }
 
@@ -122,15 +123,51 @@ object AiTranslator {
 
     /** OpenAI and services that copy its chat API (OpenRouter, Groq, DeepSeek, LM Studio, Ollama…). */
     private fun openAi(input: String, language: String): String {
-        val body = JSONObject().put("model", effectiveModel)
-            .put("messages", JSONArray()
-                .put(JSONObject().put("role", "system").put("content", instructions(language)))
-                .put(JSONObject().put("role", "user").put("content", input)))
-            .put("response_format", JSONObject().put("type", "json_object"))
+        val base = baseUrl.ifBlank { defaultBase(Provider.OPENAI) }
         val headers = if (apiKey.isNotBlank()) mapOf("Authorization" to "Bearer $apiKey") else emptyMap()
-        val res = post("${baseUrl.ifBlank { defaultBase(Provider.OPENAI) }}/chat/completions", body, headers)
-        return res.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content")
+        fun ask(model: String, json: Boolean): JSONObject {
+            val body = JSONObject().put("model", model)
+                .put("messages", JSONArray()
+                    .put(JSONObject().put("role", "system").put("content", instructions(language)))
+                    .put(JSONObject().put("role", "user").put("content", input)))
+            if (json) body.put("response_format", JSONObject().put("type", "json_object"))
+            return post("$base/chat/completions", body, headers)
+        }
+        var model = openAiModel(base, force = false)
+        var json = true
+        var res: JSONObject? = null
+        repeat(3) {
+            if (res != null) return@repeat
+            try { res = ask(model, json) } catch (e: IOException) {
+                val m = e.message.orEmpty()
+                when {
+                    // Some models (on OpenRouter, Ollama…) don't take "answer as JSON": asked without it (the lines are read either way).
+                    json && Regex("response_format|json_object|json mode", RegexOption.IGNORE_CASE).containsMatchIn(m) -> json = false
+                    // A model the service doesn't have: one from its own list.
+                    Regex("HTTP 404|model", RegexOption.IGNORE_CASE).containsMatchIn(m) && Regex("HTTP 4\\d\\d").containsMatchIn(m) -> {
+                        val other = openAiModel(base, force = true)
+                        if (other == model) throw e
+                        model = other
+                    }
+                    else -> throw e
+                }
+            }
+        }
+        return res?.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")?.optString("content")
             ?: throw IOException("Unexpected answer from the AI service")
+    }
+
+    /** The model typed, else (or when [force]d, after the service said it has no such model) one from the service's list. */
+    @Volatile private var picked: Pair<String, String>? = null
+    private fun openAiModel(base: String, force: Boolean): String {
+        if (model.isNotBlank() && !force) return model
+        picked?.takeIf { it.first == "$base|$model" }?.let { return it.second }
+        val ids = OpenAiCompat.models(client, base, apiKey)
+        val pick = OpenAiCompat.pickChat(ids, base) ?: throw IOException(
+            if (model.isBlank()) "Type a model name: the service didn't list its models" else "The service has no model \"$model\" and didn't list others")
+        if (model.isNotBlank()) runCatching { App.toast("The AI service has no model \"$model\": using $pick") }
+        picked = "$base|$model" to pick
+        return pick
     }
 
     /** Google Gemini's generateContent, asking for JSON. */
@@ -139,7 +176,7 @@ object AiTranslator {
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", instructions(language)))))
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", input)))))
             .put("generationConfig", JSONObject().put("responseMimeType", "application/json"))
-        val res = post("https://generativelanguage.googleapis.com/v1beta/models/$effectiveModel:generateContent", body, mapOf("x-goog-api-key" to apiKey))
+        val res = GeminiApi.generate(client, apiKey, effectiveModel, body)
         val parts = res.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
             ?: throw IOException("Gemini sent no translation" + (res.optJSONObject("promptFeedback")?.optString("blockReason")?.let { " ($it)" } ?: ""))
         return (0 until parts.length()).joinToString("") { parts.optJSONObject(it)?.optString("text").orEmpty() }

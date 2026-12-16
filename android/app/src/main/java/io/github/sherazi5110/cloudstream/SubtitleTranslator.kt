@@ -4,6 +4,9 @@ import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.app
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.async
 import okhttp3.FormBody
 import okhttp3.Request
 import org.json.JSONArray
@@ -58,7 +61,7 @@ object SubtitleTranslator {
     fun toSrt(cues: List<Cue>): String = cues.mapIndexed { i, c -> "${i + 1}\n${c.timing}\n${c.text}\n" }.joinToString("\n")
 
     /** Translates [input] into [lang]; returns the translated SRT file (from the cache when it exists). */
-    suspend fun translateFile(input: File, lang: String, cacheDir: File): File = withContext(Dispatchers.IO) {
+    suspend fun translateFile(input: File, lang: String, cacheDir: File, onProgress: ((Int) -> Unit)? = null): File = withContext(Dispatchers.IO) {
         val bytes = input.readBytes()
         // The AI service and model are part of the key: changing them translates again.
         val engine = if (AiTranslator.ready) "${AiTranslator.provider}|${AiTranslator.model}" else "google"
@@ -66,7 +69,7 @@ object SubtitleTranslator {
         val out = File(cacheDir.apply { mkdirs() }, "translated-$key.$lang.srt")
         if (out.isFile && out.length() > 0) return@withContext out
         val cues = parse(String(bytes, Charsets.UTF_8))
-        val translated = translateTexts(cues.map { it.text }, lang)
+        val translated = translateTexts(cues.map { it.text }, lang, onProgress = onProgress)
         out.writeText(toSrt(cues.zip(translated) { c, t -> c.copy(text = t) }))
         out
     }
@@ -79,13 +82,28 @@ object SubtitleTranslator {
      * integrations) the lines go to the AI 60 at a time, so it sees the conversation; a batch it can't do goes to
      * Google Translate instead.
      */
-    suspend fun translateTexts(texts: List<String>, lang: String, useAi: Boolean = true): List<String> = withContext(Dispatchers.IO) {
-        if (!useAi || !AiTranslator.ready) return@withContext googleTexts(texts, lang)
+    suspend fun translateTexts(texts: List<String>, lang: String, useAi: Boolean = true, onProgress: ((Int) -> Unit)? = null): List<String> = withContext(Dispatchers.IO) {
+        if (!useAi || !AiTranslator.ready) return@withContext googleTexts(texts, lang).also { onProgress?.invoke(100) }
         lastAiError = null
-        texts.chunked(60).flatMap { batch ->
-            runCatching { AiTranslator.translate(batch.map { it.replace("\n", " ␤ ") }, languageName(lang)).map(::restore) }
-                .onFailure { lastAiError = it.message; android.util.Log.w("translate", "AI: ${it.message}") }
-                .getOrNull() ?: googleTexts(batch, lang)
+        // A key or model the service refuses fails every batch the same way: the rest go straight to Google Translate.
+        val refused = java.util.concurrent.atomic.AtomicBoolean(false)
+        val batches = texts.chunked(60)
+        val done = java.util.concurrent.atomic.AtomicInteger(0)
+        // Three batches at a time: an episode's subtitles in about a third of the time, one after another took minutes.
+        val gate = kotlinx.coroutines.sync.Semaphore(3)
+        kotlinx.coroutines.coroutineScope {
+            batches.map { batch ->
+                async {
+                    gate.withPermit {
+                        val ai = if (refused.get()) null else runCatching { AiTranslator.translate(batch.map { it.replace("\n", " ␤ ") }, languageName(lang)).map(::restore) }
+                            .onFailure {
+                                lastAiError = it.message; android.util.Log.w("translate", "AI: ${it.message}")
+                                if (Regex("refused|no model|HTTP 4\\d\\d", RegexOption.IGNORE_CASE).containsMatchIn(it.message.orEmpty())) refused.set(true)
+                            }.getOrNull()
+                        (ai ?: googleTexts(batch, lang)).also { onProgress?.invoke(done.incrementAndGet() * 100 / batches.size) }
+                    }
+                }
+            }.awaitAll().flatten()
         }
     }
 

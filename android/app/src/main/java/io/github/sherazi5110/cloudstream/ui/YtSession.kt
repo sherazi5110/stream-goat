@@ -256,6 +256,45 @@ object YtSession {
         if (at > 0) Yt.savePosition(id, at / 1000f)
     }
 
+    /** "Urdu (40%)" while captions are being translated, else null. */
+    var translating by mutableStateOf<String?>(null)
+        private set
+
+    /**
+     * The captions shown (or the default ones) translated into [lang]: with the AI service set up in Settings when there
+     * is one, else Google Translate, as in the video player. The translation is added to the captions and shown.
+     */
+    fun translateCaptions(lang: String) {
+        val from = (subChoice ?: defaultSubtitle())?.let { subtitles.getOrNull(it) } ?: run { App.toast("This video has no captions to translate"); return }
+        if (translating != null) return
+        val name = io.github.sherazi5110.cloudstream.SubtitleTranslator.languageName(lang)
+        translating = name
+        App.toast(if (io.github.sherazi5110.cloudstream.AiTranslator.ready) "Translating captions to $name with AI…" else "Translating captions to $name…")
+        App.scope.launch {
+            try {
+                val dir = java.io.File(App.context.cacheDir, "subtitles").apply { mkdirs() }
+                val src = java.io.File(dir, "yt-${from.url.hashCode().toUInt()}.vtt")
+                if (!src.isFile || src.length() == 0L) withContext(Dispatchers.IO) {
+                    val r = com.lagradost.cloudstream3.app.get(from.url, timeout = 20)
+                    if (!r.isSuccessful) throw java.io.IOException("the captions couldn't be downloaded (HTTP ${r.code})")
+                    src.writeBytes(r.body.bytes())
+                }
+                val out = io.github.sherazi5110.cloudstream.SubtitleTranslator.translateFile(src, lang, dir) { p ->
+                    App.scope.launch(Dispatchers.Main) { if (translating != null) translating = "$name ($p%)" }
+                }
+                withContext(Dispatchers.Main) {
+                    subtitles = subtitles + SubtitleFile("${from.lang} → $name", android.net.Uri.fromFile(out).toString())
+                    pickSubtitle(subtitles.lastIndex)
+                    val aiError = io.github.sherazi5110.cloudstream.SubtitleTranslator.lastAiError
+                    App.toast(if (aiError != null && io.github.sherazi5110.cloudstream.AiTranslator.ready) "Captions: $name. Some lines used Google Translate: $aiError" else "Captions: $name")
+                }
+            } catch (t: Throwable) {
+                if (t is kotlinx.coroutines.CancellationException) throw t
+                App.toast("Couldn't translate the captions: ${t.message ?: t}")
+            } finally { withContext(Dispatchers.Main + kotlinx.coroutines.NonCancellable) { translating = null } }
+        }
+    }
+
     /** Captions: [choice] is the subtitle's place in [subtitles]; null turns them off. */
     fun pickSubtitle(choice: Int?) {
         if (links.isEmpty()) return
@@ -367,7 +406,7 @@ object YtSession {
     private fun start(link: ExtractorLink, subs: List<SubtitleFile>, at: Long) {
         val mime = when (link.type) { ExtractorLinkType.DASH -> MimeTypes.APPLICATION_MPD; ExtractorLinkType.M3U8 -> MimeTypes.APPLICATION_M3U8; else -> null }
         val subConfigs = subs.mapIndexed { i, s ->
-            MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url)).setMimeType(MimeTypes.TEXT_VTT).setLabel(s.lang).setId("yt$i")
+            MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(s.url)).setMimeType(if (s.url.endsWith(".srt")) MimeTypes.APPLICATION_SUBRIP else MimeTypes.TEXT_VTT).setLabel(s.lang).setId("yt$i")
                 .setSelectionFlags(C.SELECTION_FLAG_DEFAULT or C.SELECTION_FLAG_FORCED).build()
         }
         // Live: play 30 s behind the live edge at normal speed. Right at the edge each 2-second piece arrived just in time,

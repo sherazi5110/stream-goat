@@ -162,6 +162,7 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
     if (full) {
         YtFullscreen(player, meta?.title ?: item.title, playing, position, duration, speed, height,
             subtitleNames = subtitles.map { it.lang }, subChoice = subChoice, defaultSubtitle = defaultSubtitle(), onPickSubtitle = ::pickSubtitle,
+            translating = YtSession.translating, onTranslate = { YtSession.translateCaptions(it) },
             onSpeed = { YtSession.speed = it; player.setPlaybackSpeed(it) },
             onQuality = { h ->
                 val b = player.trackSelectionParameters.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
