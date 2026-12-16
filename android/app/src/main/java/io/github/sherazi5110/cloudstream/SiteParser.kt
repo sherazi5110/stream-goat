@@ -130,16 +130,23 @@ object SiteParser {
 
     /** A title's page: its name, poster, plot and year, and its episodes when it's a show. */
     fun details(doc: Document, page: String, siteTitle: String? = null): Details {
-        fun meta(p: String) = doc.selectFirst("meta[property=$p], meta[name=$p]")?.attr("content")?.trim()?.takeIf { it.isNotBlank() }
+        // A site built as one page (titles at …/#title/movie/123) keeps the site's own name, description and picture in
+        // its meta tags on every title: only the page's title, headings, pictures and text change. Its meta tags are skipped.
+        val onePage = page.substringAfter('#', "").contains('/')
+        fun meta(p: String) = if (onePage) null else doc.selectFirst("meta[property=$p], meta[name=$p]")?.attr("content")?.trim()?.takeIf { it.isNotBlank() }
         // A site built as one page keeps its own name in og:title and <title> on every page: the heading is the title's.
         val generic = siteTitle?.trim()?.takeIf { it.isNotBlank() }
         val og = meta("og:title")?.takeIf { it != generic }
         val h1 = doc.selectFirst("h1")?.text()?.trim()?.takeIf { it.isNotBlank() }
-        val rawTitle = og ?: h1 ?: doc.title().takeIf { it != generic } ?: h1 ?: doc.title()
-        // "Name (2024) - Site" → "Name (2024)"
-        val title = rawTitle.split(Regex("\\s+[|–—-]\\s+")).firstOrNull()?.trim()?.ifBlank { null } ?: rawTitle.trim()
-        val poster = meta("og:image") ?: doc.selectFirst("[class*=poster] img, .thumb img, article img")?.let(::imageOf)
-        val plot = meta("og:description") ?: meta("description") ?: doc.selectFirst("[class*=desc], [class*=synopsis], [class*=plot], [itemprop=description]")?.text()
+        // A title drawn as a logo picture: its alt text is the name.
+        val logoAlt = doc.select("img[src*=logo], img[class*=logo], [class*=logo] img").firstNotNullOfOrNull { it.attr("alt").trim().takeIf { a -> a.length in 2..120 } }
+        val rawTitle = if (onePage) logoAlt ?: doc.title().takeIf { it.isNotBlank() && it != generic } ?: h1 ?: doc.title()
+            else og ?: h1 ?: doc.title().takeIf { it != generic } ?: h1 ?: logoAlt ?: doc.title()
+        // "Name (2024) - Site" or "Name · Site" → "Name (2024)"
+        val title = rawTitle.split(Regex("\\s+[|–—·-]\\s+")).firstOrNull()?.trim()?.ifBlank { null } ?: rawTitle.trim()
+        val poster = meta("og:image") ?: doc.selectFirst("[class*=poster] img, [class*=still] img, img[class*=still], [class*=backdrop] img, .thumb img, article img")?.let(::imageOf)
+        val plot = meta("og:description") ?: meta("description") ?: doc.selectFirst("[class*=desc], [class*=synopsis], [class*=plot], [class*=overview], [itemprop=description]")?.text()
+            ?: if (onePage) doc.select("p").firstOrNull { p -> p.text().length > 80 && !Regex("credit|review|rev|comment|footer", RegexOption.IGNORE_CASE).containsMatchIn(p.className() + " " + p.parents().take(3).joinToString(" ") { it.className() }) }?.text() else null
         val year = Regex("\\b(19[5-9]\\d|20[0-4]\\d)\\b").find(title + " " + (doc.selectFirst("[class*=year], [class*=date], time")?.text() ?: ""))?.value?.toIntOrNull()
         val seen = HashSet<String>()
         val episodes = doc.select("a[href]").mapNotNull { a ->
@@ -160,7 +167,11 @@ object SiteParser {
         }.distinctBy { (it.season ?: 1) to (it.episode ?: it.url.hashCode()) }
             .sortedWith(compareBy({ it.season ?: 1 }, { it.episode ?: Int.MAX_VALUE }))
         val episodeUrls = episodes.map { it.url }.toSet()
-        val more = sections(doc, page).flatMap { it.cards }.filter { it.url !in episodeUrls && it.url != page }.distinctBy { it.url }.take(24)
+        // Only other titles: on a one-page site the same kind of page (…/#title/…), and never the cast's pages (…/person/…).
+        val kind = page.substringAfter('#', "").substringBefore('/')
+        val more = sections(doc, page).flatMap { it.cards }.filter { it.url !in episodeUrls && it.url != page }
+            .filter { !onePage || it.url.substringAfter('#', "").substringBefore('/') == kind }
+            .filter { !Regex("[/#](person|people|actor|actors|cast|crew|name)/", RegexOption.IGNORE_CASE).containsMatchIn(it.url) }.distinctBy { it.url }.take(24)
         return Details(title, poster, plot?.take(1200), year, if (episodes.size >= 2) episodes else emptyList(), more)
     }
 }

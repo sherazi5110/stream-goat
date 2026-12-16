@@ -126,4 +126,21 @@ class SiteParserTest {
         val d = SiteParser.details(Jsoup.parse(page, "$app/#title/movie/693134"), "$app/#title/movie/693134", "App · Watch movies and TV shows")
         assertEquals("Dune: Part Two", d.title)
     }
+
+    @Test fun aOnePageTitleUsesItsOwnLogoStillAndText() {
+        // As sweetfox.st draws a title: the meta tags describe the whole site, the name is a logo picture.
+        val url = "$app/#title/movie/1381273"
+        val page = """<html><head><title>Paper Tiger · App</title><meta property="og:title" content="App · Watch movies and TV shows">
+            <meta name="description" content="Watch movies and TV shows on App"><meta property="og:image" content="$app/og.png"></head>
+            <body><h1 class="kt-logo"></h1><img class="kt-still" src="https://image.tmdb.org/t/p/w1280/still.jpg"><img alt="Paper Tiger" src="$app/tlogo/x.webp">
+            <p class="kt-credit">Starring Adam Driver, Miles Teller</p><p>Two brothers become entangled in a scheme that turns out to be too good to be true, and pay for it.</p>
+            <section><h2>Cast &amp; crew</h2>${spaCard(1, "person", "Adam Driver")}${spaCard(2, "person", "Miles Teller")}${spaCard(3, "person", "Scarlett Johansson")}</section>
+            <section><h2>More like this</h2>${spaCard(693134, "movie", "Dune: Part Two")}${spaCard(136315, "tv", "The Bear")}${spaCard(1022789, "movie", "Inside Out 2")}</section>
+            </body></html>"""
+        val d = SiteParser.details(Jsoup.parse(page, url), url, "App · Watch movies and TV shows")
+        assertEquals("Paper Tiger", d.title)
+        assertEquals("https://image.tmdb.org/t/p/w1280/still.jpg", d.poster)
+        assertTrue(d.plot!!.startsWith("Two brothers"))
+        assertEquals(listOf("Dune: Part Two", "The Bear", "Inside Out 2"), d.more.map { it.title })
+    }
 }
