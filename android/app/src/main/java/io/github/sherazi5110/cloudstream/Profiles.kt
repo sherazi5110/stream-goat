@@ -173,7 +173,7 @@ object ContentFilter {
         if (TvType.NSFW in api.supportedTypes && !nsfwAllowed) return false
         // Settings → Extensions: languages and media types to show (empty = all). Stremio add-ons always show.
         // Your websites are exempt too: you added them yourself (they used to vanish from Home with a language or media chosen).
-        if (api !is StremioApi && api !is WeTrakrApi && api !is MdbListApi && api !is DiscoverApi && api !is LocalApi && api !is SiteApi) {
+        if (api !is StremioApi && api !is WeTrakrApi && api !is MdbListApi && api !is DiscoverApi && api !is LocalApi) {
             val langs = Settings.extensionLanguages
             if (langs.isNotEmpty() && (api.lang as String?)?.lowercase() !in langs) return false
             val types = Settings.mediaTypes

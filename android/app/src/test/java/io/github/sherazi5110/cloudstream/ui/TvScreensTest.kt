@@ -272,11 +272,8 @@ class TvScreensTest {
         } finally { PodcastPlayer.dequeue(e2); setState(ui, "dockTab", "subtitles"); setState(PodcastPlayer, "episode", null) }
     }
 
-    @Test fun `extensions - Your websites, and its warning before adding one`() {
-        io.github.sherazi5110.cloudstream.WebSites.accepted = false
+    @Test fun `extensions - the buttons at the top`() {
         show { ExtensionsScreen() }
-        assertReached(reach(), listOf("Add repository", "Add from phone", "Add a website"))
-        rule.onAllNodes(androidx.compose.ui.test.hasText("Add a website").and(hasClickAction())).onFirst().performClick(); settle()
-        assertReached(reach(startAt = "I understand"), listOf("I understand", "Cancel"))
+        assertReached(reach(), listOf("Add repository", "Add from phone"))
     }
 }
