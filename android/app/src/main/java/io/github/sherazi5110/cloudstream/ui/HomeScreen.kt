@@ -260,8 +260,9 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
     val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (start - 2).coerceAtLeast(0))
     val current = remember { androidx.compose.ui.focus.FocusRequester() }
     androidx.compose.ui.window.Dialog(onClose) {
+        DialogGlass()
         Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(max = 560.dp)
-            .background(Palette.surface, RoundedCornerShape(20.dp)).padding(vertical = 12.dp).freshOkOnly()) {
+            .dialogGlass(RoundedCornerShape(20.dp)).padding(vertical = 12.dp).freshOkOnly()) {
             Text("Extensions", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
             if (state.providers.size > 8) androidx.compose.material3.OutlinedTextField(filter, { filter = it }, singleLine = true,
                 placeholder = { Text("Find an extension") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).remoteStop())

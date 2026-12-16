@@ -362,7 +362,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                     }
     }
     val glass = RoundedCornerShape(50)
-    fun Modifier.glassPill() = this.background(Palette.surface.copy(alpha = 0.72f), glass).border(1.dp, Color.White.copy(alpha = 0.11f), glass)
+    fun Modifier.glassPill() = this.background(Palette.pane(0.72f), glass).border(1.dp, Color.White.copy(alpha = 0.11f), glass)
     val verified = remember(all, healthVersion) { all.count { LiveTv.health(it)?.ok == true } }
     fun startCheck() {
         if (checkJob?.isActive == true) return
@@ -380,7 +380,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
     val searchBox: @Composable (Modifier) -> Unit = { m ->
                 OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text(if (wide) "Search live channels" else "Search") },
                     leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = glass,
-                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface.copy(alpha = 0.72f), focusedContainerColor = Palette.surface,
+                    colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.pane(0.72f), focusedContainerColor = Palette.surface,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.11f), focusedBorderColor = Palette.accent),
                     modifier = m.dpadLeaves())
     }

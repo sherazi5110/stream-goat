@@ -30,6 +30,11 @@ object WebSites {
         get() = prefs.getBoolean("accepted", false)
         set(v) { prefs.edit().putBoolean("accepted", v).apply() }
 
+    private val apis = java.util.concurrent.ConcurrentHashMap<String, SiteApi>()
+
+    /** Each saved site as an extension (in Home's extension list, Search and the source list). */
+    fun apis(): List<SiteApi> = all().map { s -> apis[s.url]?.takeIf { it.name == s.name } ?: SiteApi(s).also { apis[s.url] = it } }
+
     fun all(): List<Site> = runCatching {
         val a = JSONArray(prefs.getString("sites", "[]"))
         (0 until a.length()).map { a.getJSONObject(it) }.map { Site(it.getString("name"), it.getString("url")) }
@@ -37,6 +42,8 @@ object WebSites {
 
     private fun save(list: List<Site>) {
         prefs.edit().putString("sites", JSONArray(list.map { JSONObject().put("name", it.name).put("url", it.url) }).toString()).apply()
+        // Home's extension list and Search pick the change up, as when an extension is installed.
+        runCatching { PluginManager.bumpVersion() }
     }
 
     /** Adds [url] (https:// added when missing); false when it isn't a web address. */

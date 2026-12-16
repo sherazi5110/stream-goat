@@ -67,6 +67,9 @@ class ExoEngine(context: Context) : PlaybackEngine {
     }
     private val assParsers = ass?.let { io.github.peerless2012.ass.media.parser.AssSubtitleParserFactory(it) }
 
+    /** Sync subtitles: how far the subtitles are moved (positive: later). Read by [OffsetTextRenderer] while it plays. */
+    private val subtitleOffset = SubtitleOffset()
+
     private val player: ExoPlayer = run {
         val s = io.github.sherazi5110.cloudstream.Settings
         // The buffer is kept in the app's own memory (512 MB on many phones): at most a third of it, whatever the
@@ -81,7 +84,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
             .setTargetBufferBytes(memMb * 1024 * 1024)
             .setPrioritizeTimeOverSizeThresholds(false)
             .build()
-        val ffmpeg = WithFfmpegAudio(appContext, io.github.sherazi5110.cloudstream.Settings.ffmpegVideo).setEnableDecoderFallback(true)
+        val ffmpeg = WithFfmpegAudio(appContext, io.github.sherazi5110.cloudstream.Settings.ffmpegVideo, subtitleOffset).setEnableDecoderFallback(true)
         val renderers: androidx.media3.exoplayer.RenderersFactory = ass?.let { io.github.peerless2012.ass.media.factory.AssRenderersFactory(it, ffmpeg) } ?: ffmpeg
         ExoPlayer.Builder(appContext, renderers).setLoadControl(load).build().apply {
             io.github.sherazi5110.cloudstream.PlaybackTrace.follow("player", this)
@@ -91,7 +94,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
 
                 // A subtitle file just added (OpenSubtitles, translated, the extension's): selected as soon as
                 // ExoPlayer has it, instead of the track chosen before.
-                override fun onTracksChanged(tracks: Tracks) = onTracksChangedNow()
+                override fun onTracksChanged(tracks: Tracks) { onTracksChangedNow(); checkAudio(tracks) }
 
                 override fun onPlaybackStateChanged(state: Int) {
                     when (state) {
@@ -170,6 +173,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
     }
 
     override fun open(r: OpenRequest) {
+        silentReported = false
         // Subtitle files added to the previous source don't belong to this one.
         if (r.original != request?.original) extraSubs.clear()
         io.github.sherazi5110.cloudstream.PlaybackTrace.note("player", "open ${io.github.sherazi5110.cloudstream.PlaybackTrace.where(r.url)}" +
@@ -278,7 +282,17 @@ class ExoEngine(context: Context) : PlaybackEngine {
     }
 
     /** ExoPlayer can't shift audio or subtitles in time: sync works with VLC. */
-    override fun setDelays(audioMs: Long, subtitleMs: Long) = Unit
+    /**
+     * Sync subtitles (#133): it did nothing with ExoPlayer. Its subtitle renderer now sees the time moved by the
+     * chosen amount, so subtitles show later or earlier, from a file or from the video. After a change the player
+     * picks up at the same spot, so the new timing shows at once.
+     */
+    override fun setDelays(audioMs: Long, subtitleMs: Long) {
+        val us = subtitleMs * 1000
+        if (subtitleOffset.us == us) return
+        subtitleOffset.us = us
+        if (player.playbackState != Player.STATE_IDLE) player.seekTo(player.currentPosition)
+    }
 
     private fun tracksOf(type: Int): List<Pair<Tracks.Group, Int>> = player.currentTracks.groups
         .filter { it.type == type }.flatMap { g -> (0 until g.length).filter { g.isTrackSupported(it) }.map { g to it } }
@@ -334,6 +348,22 @@ class ExoEngine(context: Context) : PlaybackEngine {
 
     /** The subtitle file waiting to be selected ("sub3": its id in the media item). */
     private var pendingSub: String? = null
+
+    /** Said once per video: its sound can't be played here (#117). */
+    private var silentReported = false
+
+    /**
+     * A video whose sound is all in a format this device and FFmpeg can't decode played on in silence (#117): it is
+     * reported as an error instead, so the player tries VLC (which has its own decoders) or the next source.
+     */
+    private fun checkAudio(tracks: Tracks) {
+        if (silentReported) return
+        val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+        if (audio.isEmpty() || audio.any { g -> (0 until g.length).any { g.isTrackSupported(it) } }) return
+        silentReported = true
+        val codecs = audio.flatMap { g -> (0 until g.length).mapNotNull { g.getTrackFormat(it).sampleMimeType ?: g.getTrackFormat(it).codecs } }.distinct()
+        listener?.onError("No playable sound in this video (${codecs.joinToString().ifBlank { "unknown format" }})")
+    }
 
     private fun onTracksChangedNow() {
         val want = pendingSub ?: return
@@ -471,7 +501,24 @@ class ExoEngine(context: Context) : PlaybackEngine {
  * device's decoders come first, so passthrough to a receiver and hardware decoding are unchanged.
  */
 @OptIn(UnstableApi::class)
-private class WithFfmpegAudio(context: Context, private val videoMode: String = "AUTO") : DefaultRenderersFactory(context) {
+/** How far the subtitles are moved, in microseconds (positive: later). */
+internal class SubtitleOffset { @Volatile var us = 0L }
+
+/** ExoPlayer's subtitle renderer, shown the playback time moved by [offset]: subtitles later or earlier. */
+internal class OffsetTextRenderer(renderer: androidx.media3.exoplayer.Renderer, private val offset: SubtitleOffset) :
+    androidx.media3.exoplayer.ForwardingRenderer(renderer) {
+    override fun render(positionUs: Long, elapsedRealtimeUs: Long) = super.render(positionUs - offset.us, elapsedRealtimeUs)
+}
+
+private class WithFfmpegAudio(context: Context, private val videoMode: String = "AUTO",
+                              private val subtitleOffset: SubtitleOffset = SubtitleOffset()) : DefaultRenderersFactory(context) {
+    override fun buildTextRenderers(context: Context, output: androidx.media3.exoplayer.text.TextOutput, outputLooper: android.os.Looper,
+                                    extensionRendererMode: Int, out: java.util.ArrayList<androidx.media3.exoplayer.Renderer>) {
+        val from = out.size
+        super.buildTextRenderers(context, output, outputLooper, extensionRendererMode, out)
+        for (i in from until out.size) out[i] = OffsetTextRenderer(out[i], subtitleOffset)
+    }
+
     override fun buildAudioRenderers(
         context: Context, extensionRendererMode: Int, mediaCodecSelector: androidx.media3.exoplayer.mediacodec.MediaCodecSelector,
         enableDecoderFallback: Boolean, audioSink: androidx.media3.exoplayer.audio.AudioSink, eventHandler: Handler,

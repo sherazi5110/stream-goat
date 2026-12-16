@@ -206,6 +206,15 @@ object Palette {
      * 8%" made more opaque, which turned panels white with white text on them).
      */
     val panel: Color get() = if (mode == ThemeMode.GLASS) Glass.solid else surface.copy(alpha = 1f)
+    /**
+     * Panels and cards at [alpha]: the theme's surface, or in the glass themes the theme's own dark glass (deep ink
+     * tinted with the accent, as the bars), never "white at 8%" made more opaque, which gave white panels with white
+     * text on them (Live TV, YouTube).
+     */
+    fun pane(alpha: Float): Color = if (mode == ThemeMode.GLASS)
+        androidx.compose.ui.graphics.lerp(Color(0xFF120E24), accent, 0.22f).copy(alpha = alpha.coerceAtLeast(0.6f))
+        else surface.copy(alpha = alpha)
+
     /** Solid content cards that need readable text whatever is behind (episode titles…): dark ink in glass. */
     val card: Color get() = if (mode == ThemeMode.GLASS) Color(0xFF1A1532).copy(alpha = 0.92f) else surface.copy(alpha = 0.92f)
     val outline: Color get() = when (mode) {

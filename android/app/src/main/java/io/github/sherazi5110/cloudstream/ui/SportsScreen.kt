@@ -446,7 +446,7 @@ private fun ReaderDialog(title: String, url: String, onClose: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     Dialog(onDismissRequest = { if (web?.canGoBack() == true) web?.goBack() else onClose() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().padding(if (isWide) 28.dp else 8.dp).clip(RoundedCornerShape(18.dp)).background(Palette.surface)) {
+        Column(Modifier.fillMaxSize().padding(if (isWide) 28.dp else 8.dp).dialogGlass(RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))) {
             Row(Modifier.fillMaxWidth().background(Palette.surfaceHigh).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Filled.Stadium, null, tint = Palette.accent)
                 Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis,

@@ -139,6 +139,11 @@ fun DialogGlass() {
  * glossy glass, the page blurred behind it (Android 12+), tinted with the theme colour, a bright rim and a shine
  * across the top half. Other themes: the theme's bar colour.
  */
+/** Pop-ups and panels over other screens: solid enough to read whatever is behind, tinted with the theme. */
+fun Modifier.dialogGlass(shape: Shape): Modifier = composed {
+    this.background(Palette.pane(0.95f), shape).border(1.dp, Color.White.copy(alpha = if (Palette.isGlass) 0.16f else 0.08f), shape)
+}
+
 fun Modifier.barGlass(shape: Shape, elevation: Int = 14): Modifier = composed {
     if (!Palette.isGlass) return@composed this.shadow(elevation.dp, shape).background(Palette.bar, shape).border(1.dp, Color.White.copy(alpha = 0.12f), shape)
     val haze = Glass.LocalHaze.current

@@ -226,7 +226,7 @@ private suspend fun loadComments(key: String, into: MutableList<CommentItem>, ne
 @Composable
 private fun Glass(modifier: Modifier, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(20.dp)
-    Column(modifier.background(Palette.surface.copy(alpha = 0.72f), shape).border(1.dp, Color.White.copy(alpha = 0.11f), shape).padding(12.dp), content = content)
+    Column(modifier.background(Palette.pane(0.72f), shape).border(1.dp, Color.White.copy(alpha = 0.11f), shape).padding(12.dp), content = content)
 }
 
 private fun time(ms: Long): String {
@@ -244,7 +244,7 @@ private fun VideoStage(
     val shape = RoundedCornerShape(if (full) 0.dp else 20.dp)
     var showControls by remember { mutableStateOf(true) }
     LaunchedEffect(showControls, playing, full) { if (full && showControls && playing) { delay(4000); showControls = false } }
-    Column(modifier.then(if (full) Modifier else Modifier.background(Palette.surface.copy(alpha = 0.72f), shape).border(1.dp, Color.White.copy(alpha = 0.11f), shape))
+    Column(modifier.then(if (full) Modifier else Modifier.background(Palette.pane(0.72f), shape).border(1.dp, Color.White.copy(alpha = 0.11f), shape))
         .padding(if (full) 0.dp else 12.dp)) {
         Box((if (full) Modifier.weight(1f).fillMaxWidth() else Modifier.fillMaxWidth().aspectRatio(16f / 9f)).clip(RoundedCornerShape(if (full) 0.dp else 14.dp))
             .background(Color.Black)) {
@@ -385,7 +385,7 @@ private fun Details(item: Yt.Item, meta: MediaItemMetadata?, scope: kotlinx.coro
 @Composable
 private fun CommentPreview(first: CommentItem?, meta: MediaItemMetadata?, onOpen: () -> Unit) {
     if (meta?.commentsKey == null) return
-    Row(Modifier.fillMaxWidth().card(RoundedCornerShape(16.dp)) { onOpen() }.background(Palette.surface.copy(alpha = 0.72f), RoundedCornerShape(16.dp))
+    Row(Modifier.fillMaxWidth().card(RoundedCornerShape(16.dp)) { onOpen() }.background(Palette.pane(0.72f), RoundedCornerShape(16.dp))
         .border(1.dp, Color.White.copy(alpha = 0.11f), RoundedCornerShape(16.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Text("Comments", style = MaterialTheme.typography.labelMedium, color = Palette.muted)
