@@ -489,3 +489,17 @@ fun Modifier.remoteStop(): Modifier = composed {
         .focusRequester(requester)
         .onFocusChanged { FocusKeeper.focusChanged(kept, it.isFocused || it.hasFocus) }
 }
+
+/**
+ * A text box on a TV: OK on the remote opens the on-screen keyboard. Boxes in pop-ups (Find an extension, Add
+ * repository, playlist names…) didn't open it by themselves on some TVs.
+ */
+fun Modifier.tvKeyboard(): Modifier = composed {
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+    this.onPreviewKeyEvent { e ->
+        val ok = e.key == androidx.compose.ui.input.key.Key.DirectionCenter || e.key == androidx.compose.ui.input.key.Key.Enter ||
+            e.key == androidx.compose.ui.input.key.Key.NumPadEnter
+        if (ok && e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) keyboard?.show()
+        false
+    }
+}

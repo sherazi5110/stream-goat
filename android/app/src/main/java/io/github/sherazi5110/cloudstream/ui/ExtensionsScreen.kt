@@ -218,7 +218,7 @@ private fun AddRepoDialog(initial: String, onDismiss: () -> Unit, onAdd: (String
             OutlinedTextField(text, { text = it }, singleLine = true, placeholder = { Text("https://…/repo.json or shortcode") },
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { keyboard?.hide(); if (text.isNotBlank()) onAdd(text.trim()) }),
-                modifier = Modifier.focusRequester(focus)
+                modifier = Modifier.tvKeyboard().focusRequester(focus)
                     .onFocusChanged { if (it.isFocused) keyboard?.show() }
                     .onPreviewKeyEvent { e ->
                         val ok = e.key == androidx.compose.ui.input.key.Key.DirectionCenter || e.key == androidx.compose.ui.input.key.Key.Enter
@@ -295,7 +295,7 @@ private fun ExtensionSearch(query: String, hint: String = "Search extensions", o
         shape = RoundedCornerShape(50),
         colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface, focusedContainerColor = Palette.surface,
             unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp))
+        modifier = Modifier.tvKeyboard().fillMaxWidth().padding(vertical = 6.dp))
 }
 
 private val statusText = mapOf(0 to "Down", 2 to "Slow", 3 to "Beta")
@@ -395,7 +395,7 @@ private fun StremioTab() {
                 "(torrentio.strem.fun/configure) and install that link, or turn on Settings → Player → Torrent streaming.",
                 style = MaterialTheme.typography.bodySmall)
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.weight(1f), placeholder = { Text("https://…/manifest.json") })
+                OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.tvKeyboard().weight(1f), placeholder = { Text("https://…/manifest.json") })
                 PillButton("Install", Icons.Filled.Download, Modifier.padding(start = 10.dp), compact = true) {
                     if (url.isBlank() || busy) return@PillButton
                     busy = true

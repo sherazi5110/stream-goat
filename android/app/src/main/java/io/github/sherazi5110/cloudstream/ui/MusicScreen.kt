@@ -491,7 +491,7 @@ private fun SearchPage(search: (String) -> Unit) {
                 placeholder = { Text("Search songs, artists, albums") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
                 trailingIcon = { if (MusicUi.query.isNotEmpty()) IconAction(Icons.Filled.Close, "Clear") { MusicUi.query = "" } },
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search(MusicUi.query.trim()) }),
-                modifier = Modifier.weight(1f).padding(start = 8.dp).focusRequester(box).dpadLeaves())
+                modifier = Modifier.tvKeyboard().weight(1f).padding(start = 8.dp).focusRequester(box).dpadLeaves())
         }
         if (MusicUi.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         MusicUi.error?.let { Text(it, color = Palette.muted, modifier = Modifier.padding(horizontal = side, vertical = 8.dp)) }
@@ -710,7 +710,7 @@ private fun SaveToPlaylist(t: Music.Track) {
                 Text(p, modifier = Modifier.padding(start = 12.dp))
             }
         }
-        OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("New playlist name") }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+        OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("New playlist name") }, modifier = Modifier.tvKeyboard().fillMaxWidth().padding(top = 8.dp))
         PillButton("Create and save", Icons.Filled.Add, Modifier.padding(top = 8.dp), compact = true) {
             if (name.isNotBlank()) { MusicLibrary.addToPlaylist(name, t); MusicUi.saveFor = null }
         }
@@ -721,7 +721,7 @@ private fun SaveToPlaylist(t: Music.Track) {
 private fun NewPlaylistDialog() {
     var name by remember { mutableStateOf("") }
     SimpleDialog("New playlist", { MusicUi.newPlaylist = false }) {
-        OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Name") }, modifier = Modifier.fillMaxWidth())
+        OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Name") }, modifier = Modifier.tvKeyboard().fillMaxWidth())
         PillButton("Create", Icons.Filled.Add, Modifier.padding(top = 8.dp), compact = true) {
             if (name.isNotBlank()) { MusicLibrary.createPlaylist(name); MusicUi.newPlaylist = false; MusicUi.openList = name.trim() }
         }

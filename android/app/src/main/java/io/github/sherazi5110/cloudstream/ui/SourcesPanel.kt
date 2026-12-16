@@ -190,7 +190,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
                 leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(50),
                 colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surfaceHigh, focusedContainerColor = Palette.surfaceHigh,
                     unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
-                modifier = Modifier.fillMaxWidth().padding(top = 8.dp).focusRequester(searchFocus)
+                modifier = Modifier.tvKeyboard().fillMaxWidth().padding(top = 8.dp).focusRequester(searchFocus)
                     .focusProperties { down = if (chips.isNotEmpty()) chipsFocus else top })
             if (chips.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 10.dp),
                 modifier = Modifier.focusRequester(chipsFocus).focusProperties { up = searchFocus; down = top }.focusGroup()) {

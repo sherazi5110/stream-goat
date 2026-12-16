@@ -52,7 +52,7 @@ fun MatchDialog(r: LoadResponse, onClose: () -> Unit, onChanged: () -> Unit) {
     }) {
         Text("Ratings, artwork, cast and similar titles for “${r.name}” come from the one you pick.", style = MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedTextField(query, { query = it }, Modifier.weight(1f), singleLine = true,
+            OutlinedTextField(query, { query = it }, Modifier.tvKeyboard().weight(1f), singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { searchRun++ }))
             PillButton("Search", Icons.Filled.Search, compact = true) { searchRun++ }
         }

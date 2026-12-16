@@ -265,7 +265,7 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
             .dialogGlass(RoundedCornerShape(20.dp)).padding(vertical = 12.dp).freshOkOnly()) {
             Text("Extensions", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
             if (state.providers.size > 8) androidx.compose.material3.OutlinedTextField(filter, { filter = it }, singleLine = true,
-                placeholder = { Text("Find an extension") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).remoteStop())
+                placeholder = { Text("Find an extension") }, modifier = Modifier.tvKeyboard().fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).remoteStop())
             if (kinds.size > 1) androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) {
                 item { Chip("All", kind == null, compact = true) { kind = null } }

@@ -424,7 +424,7 @@ fun DownloadChooserDialog() {
                     leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.Search, null) }, shape = RoundedCornerShape(50),
                     colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surfaceHigh, focusedContainerColor = Palette.surfaceHigh,
                         unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
-                    modifier = Modifier.fillMaxWidth())
+                    modifier = Modifier.tvKeyboard().fillMaxWidth())
                 val chips = remember(tagsOf) { SourceFilters.chips(tagsOf.values.toList()) }
                 if (chips.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(vertical = 10.dp)) {
