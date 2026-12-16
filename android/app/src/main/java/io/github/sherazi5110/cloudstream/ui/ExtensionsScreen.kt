@@ -4,6 +4,9 @@ import androidx.compose.foundation.focusable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.focus.FocusRequester
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -208,7 +211,21 @@ private fun AddRepoDialog(initial: String, onDismiss: () -> Unit, onAdd: (String
         onDismissRequest = onDismiss,
         title = { Text("Add repository") },
         text = {
-            OutlinedTextField(text, { text = it }, singleLine = true, placeholder = { Text("https://…/repo.json or shortcode") })
+            // On a TV a box in a pop-up doesn't open the keyboard by itself: ask for it when the box is
+            // selected and when OK is pressed on it.
+            val focus = remember { androidx.compose.ui.focus.FocusRequester() }
+            val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+            OutlinedTextField(text, { text = it }, singleLine = true, placeholder = { Text("https://…/repo.json or shortcode") },
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { keyboard?.hide(); if (text.isNotBlank()) onAdd(text.trim()) }),
+                modifier = Modifier.focusRequester(focus)
+                    .onFocusChanged { if (it.isFocused) keyboard?.show() }
+                    .onPreviewKeyEvent { e ->
+                        val ok = e.key == androidx.compose.ui.input.key.Key.DirectionCenter || e.key == androidx.compose.ui.input.key.Key.Enter
+                        if (ok && e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) keyboard?.show()
+                        false
+                    })
+            LaunchedEffect(Unit) { kotlinx.coroutines.delay(200); runCatching { focus.requestFocus() } }
         },
         confirmButton = { TextButton(onClick = { if (text.isNotBlank()) onAdd(text.trim()) }) { Text("Add") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },

@@ -549,7 +549,14 @@ private fun FocusInfo(item: SearchResponse, modifier: Modifier) {
 @Composable
 private fun Backdrop(item: SearchResponse?, modifier: Modifier, dim: Boolean) {
     val shade by androidx.compose.animation.core.animateFloatAsState(if (dim) 0.72f else 0f, label = "dim")
-    androidx.compose.animation.Crossfade(item, modifier, label = "backdrop") { it ->
+    // Holding the remote moves over many cards a second: change the full-screen picture only once the selection
+    // stops, so scrolling doesn't load, decode and fade a new picture for every card it passes (smoother on TVs).
+    var settled by remember { mutableStateOf(item) }
+    LaunchedEffect(item) {
+        if (settled != null && item != null) kotlinx.coroutines.delay(260)
+        settled = item
+    }
+    androidx.compose.animation.Crossfade(settled, modifier, label = "backdrop") { it ->
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().then(Modifier.graphicsLayerAlpha(1f - shade)).artworkFade(
                 listOf(0f to 1f, 0.30f to 0.88f, 0.55f to 0.35f, 0.8f to 0f),

@@ -93,21 +93,27 @@ fun TopNav(modifier: Modifier = Modifier) {
                 e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionDown && FocusKeeper.enterPage()
             }) {
             val roomy = maxWidth > 1150.dp
+            val dated = maxWidth > 1500.dp
             Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 28.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                // The buttons on the right (Search, Extensions, Settings, profile) always keep their room: on a
+                // narrower TV the tabs scroll sideways instead of pushing Settings off the edge.
+                Box(Modifier.weight(1f)) {
                 Row(
-                    Modifier.barGlass(RoundedCornerShape(50)).padding(6.dp),
+                    Modifier.barGlass(RoundedCornerShape(50)).horizontalScroll(rememberScrollState()).padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     // The app's logo (it also goes Home), not a second Home button next to the Home tab.
                     Box(Modifier.size(44.dp).card(CircleShape, focusScale = 1.08f) { Nav.select(Tab.HOME) }, contentAlignment = Alignment.Center) { Logo(44.dp) }
-                    Wordmark(Modifier.padding(start = 12.dp, end = 14.dp))
+                    if (roomy) Wordmark(Modifier.padding(start = 12.dp, end = 14.dp)) else Spacer(Modifier.width(8.dp))
                     Row(Modifier.background(Color.Black.copy(alpha = 0.25f), RoundedCornerShape(50)).padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                         visibleTabs(listOf(Tab.HOME, Tab.LIVE, Tab.SPORTS, Tab.LIBRARY, Tab.MUSIC, Tab.PODCASTS, Tab.YOUTUBE)).forEach { TopTab(it) }
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                if (roomy) Clock(Modifier.padding(end = 14.dp))
+                }
+                Spacer(Modifier.width(12.dp))
+                // The date only where there is room for it beside every tab (a 1280-wide TV has room for the time).
+                if (roomy) Clock(Modifier.padding(end = 14.dp), withDate = dated)
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                     RoundButton(Icons.Filled.Search, "Search", selected = Nav.tab == Tab.SEARCH && Nav.stack.isEmpty()) { Nav.select(Tab.SEARCH) }
                     if (Tab.EXTENSIONS in visibleTabs(listOf(Tab.EXTENSIONS)))
@@ -143,13 +149,13 @@ private fun TopTab(tab: Tab) {
 
 /** "Thursday, December 3 · 12:28" (TV: the clock is the only one on screen). */
 @Composable
-private fun Clock(modifier: Modifier = Modifier) {
-    val text by produceState("") {
+private fun Clock(modifier: Modifier = Modifier, withDate: Boolean = true) {
+    val text by produceState("", withDate) {
         val day = java.text.SimpleDateFormat("EEEE, MMMM d", java.util.Locale.getDefault())
         val time = android.text.format.DateFormat.getTimeFormat(io.github.sherazi5110.cloudstream.App.context)
         while (true) {
             val now = java.util.Date()
-            value = day.format(now) + "  ·  " + time.format(now)
+            value = if (withDate) day.format(now) + "  ·  " + time.format(now) else time.format(now)
             kotlinx.coroutines.delay(20_000)
         }
     }
