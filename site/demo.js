@@ -108,7 +108,6 @@
     song: 0, songOn: false, liked: new Set([0]), full: false, mtab: "Home", ptab: "Discover", ep: null, epOn: false, cc: false, ptab2: "Subtitles", ytSide: "Home", ytChip: "All",
     set: "look", setOpen: false, ext: "cs", q: "", recent: ["night drive"], poster: "Small", lang: "English", bgk: "Liquid glass",
     prefs: { anim: true, compact: true, who: true, adult: false, exo: true, skip: true, awake: true },
-    sites: [["my-home-server.local", "http://my-home-server.local/"], ["example.org", "https://example.org/"]],
     repos: [["Goat Sample Repo", "Example extensions", "#7c3aed"], ["Public Domain Films", "Old films, free to watch", "#0d9488"], ["Community Repo", "Made by fans", "#ea580c"]],
     addons: [["Cinemeta", "v3.0 · movie, series · Catalogs of movies and series", true], ["Open Catalog", "v1.2 · movie, series · Trending lists from TMDB", true], ["Goat Trailers", "v1.0 · movie · Official trailers", false]] };
   const scr = document.getElementById("scr"), top = document.getElementById("top"), pnav = document.getElementById("pnav"), bgimg = document.getElementById("bgimg");
@@ -303,8 +302,6 @@
       ${btn("toast:Scan the QR code with your phone to send a link", ic("phone") + " Add from phone (no typing)", "ab")}<div style="height:14px"></div>
       ${S.addons.map((a, i) => `<div class="er"><span class="ic" style="background:${["#ef4444", "#0ea5e9", "#a855f7"][i % 3]}">${a[0][0]}</span><div><b>${esc(a[0])}</b><span class="mt">${esc(a[1])}</span></div><span class="r">${btn("addon:" + i, sw(a[2]), "", "On or off")}${btn("rmaddon:" + i, ic("trash"), "", "Remove")}</span></div>`).join("")}`;
     return `<h3 style="font-size:24px;margin:6px 0 14px">Extensions</h3>${seg}<div class="btns">${btn("toast:Paste a repository address or shortcode", ic("plus") + " Add repository", "ab p")}${btn("toast:Scan the QR code with your phone to send a link", ic("phone") + " Add from phone", "ab")}${btn("toast:Everything is up to date", ic("refresh") + " Update all", "ab")}${btn("toast:Pick a .cs3 file", ic("file") + " From file", "ab")}</div>
-      <div class="rh">Your websites</div>${S.sites.map((s, i) => `<div class="er"><div><b>${esc(s[0])}</b><span class="mt">${esc(s[1])}</span></div><span class="r">${btn("rmsite:" + i, ic("trash"), "", "Remove")}</span></div>`).join("")}
-      ${btn("toast:Add a website you use: you're shown a warning first", ic("plus") + " Add a website", "ab")}
       <div class="rh">Repositories</div>${S.repos.map((r, i) => `<div class="er"><span class="ic" style="background:${r[2]}">${r[0][0]}</span><div><b>${esc(r[0])}</b><span class="mt">${esc(r[1])}</span></div><span class="r">${btn("rmrepo:" + i, ic("trash"), "", "Remove")}</span></div>`).join("")}
       <div class="rh">Installed · 3</div>${["Public Domain Films", "Classic Cartoons", "Goat Trailers"].map(n => `<div class="er"><div><b>${n}</b><span class="mt">v12 · ${n}</span></div><span class="r">${btn("toast:" + n + " settings", ic("gear"), "", "Settings")}${btn("toast:Hold to remove", ic("trash"), "", "Remove")}</span></div>`).join("")}`;
   }
@@ -366,7 +363,7 @@
     }, 250);
   }
   function modalHtml() {
-    const list = [S.src === "Cinemeta" ? null : null, "Cinemeta", "Open Catalog", "Public Domain Films", "Goat Trailers", "Classic Cartoons", "my-home-server.local"].filter(Boolean);
+    const list = [S.src === "Cinemeta" ? null : null, "Cinemeta", "Open Catalog", "Public Domain Films", "Goat Trailers", "Classic Cartoons"].filter(Boolean);
     return `<div class="modal" data-go="closemodal"><div class="mbox" data-stop><h4>Extensions</h4><input class="in2" placeholder="Find an extension" aria-label="Find an extension">
       <div class="hs" style="margin-bottom:8px">${["All", "Movies", "TV series", "Anime", "Livestreams"].map((k, i) => btn("toast:" + k, k, "chip" + (i ? "" : " on"))).join("")}</div>
       ${list.map((n, i) => btn("src:" + n, `<span class="ck">${n === S.src ? ic("check") : ""}</span><span style="flex:1">${esc(n)}</span>${i === 1 ? '<span style="color:var(--acc)">' + ic("star") + "</span>" : i > 1 ? ic("tune") : ""}`, "mi2")).join("")}
@@ -440,7 +437,6 @@
       case "ext": S.ext = b; render(); refocus(go); break;
       case "addon": S.addons[+b][2] = !S.addons[+b][2]; render(); refocus(go); break;
       case "rmaddon": toast(S.addons.splice(+b, 1)[0][0] + " removed"); render(); break;
-      case "rmsite": toast(S.sites.splice(+b, 1)[0][0] + " removed"); render(); break;
       case "rmrepo": toast(S.repos.splice(+b, 1)[0][0] + " removed"); render(); break;
       case "q": S.q = rest; render(); break;
       case "clearq": S.recent = []; render(); break;

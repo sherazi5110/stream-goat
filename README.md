@@ -21,7 +21,7 @@ Created by <b>Syed Ali Hamza</b></p>
 > - **Use legal, licensed sources.** Piracy hurts the people who make what you watch. Prefer official services, free
 >   and legal channels (many are in the free Live TV lists), and repositories whose content you're allowed to use.
 > - **The developer doesn't control, check or support third-party sources**, and won't build pirated sites into the
->   app or help with them. "Your websites" only opens sites *you* add, after a warning, and is your responsibility.
+>   app or help with them.
 > - Titles, posters, logos and channel names belong to their owners and appear in the screenshots only to show how the
 >   app looks.
 > - Rights holders with a concern about this repository: please [open an issue](https://github.com/sherazi5110/stream-goat/issues/new).
@@ -49,8 +49,7 @@ library and downloads carry over.)*
 
 > **New in 14.0 (Android):** **YouTube built in** (your account, subscriptions, smooth live streams, mixes, a
 > full-screen player with gestures), **Podcasts** (search, follow, recommendations, a half-screen player),
-> **AI subtitles on your own key** (translation, and live subtitles for podcasts), **Your websites** (open a site you
-> add yourself, with pop-ups blocked and its video played in Stream Goat's player), downloads that **pick the audio
+> **AI subtitles on your own key** (translation, and live subtitles for podcasts), downloads that **pick the audio
 > language** and convert properly, the **remote checked on every new screen**, and many fixes.
 > [14.0.1 fixes](docs/releases/14.0.1.md) · [All 14.0 changes](docs/releases/14.0.0.md) · [13.0.0 changes](docs/releases/13.0.0.md) · [13.0.1 fix](docs/releases/13.0.1.md)
 
