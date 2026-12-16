@@ -125,7 +125,7 @@ internal fun LiveChannelList(
         }
     }
     sheet?.let { c ->
-        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Color(0xFF18121B)) {
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Palette.pane(0.97f)) {
             Box(Modifier.padding(horizontal = 18.dp).padding(bottom = 24.dp)) {
                 Inspector(c, numberOf(c), now, guideVersion, c.key in favourites, { onFavourite(c) }, guideRows = 3) { sheet = null; onPlay(c) }
             }

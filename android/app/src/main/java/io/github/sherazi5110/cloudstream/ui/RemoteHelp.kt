@@ -70,7 +70,7 @@ fun RemoteHelpDialog() {
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         DialogGlass()
         Column(Modifier.padding(20.dp).widthIn(max = 900.dp).fillMaxWidth().fillMaxHeight(0.92f)
-            .background(Palette.surface, RoundedCornerShape(22.dp)).padding(20.dp)) {
+            .dialogGlass(RoundedCornerShape(22.dp)).padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Remote and mouse", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)

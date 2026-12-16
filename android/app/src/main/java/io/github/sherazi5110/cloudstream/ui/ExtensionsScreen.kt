@@ -232,7 +232,7 @@ private fun AddRepoDialog(initial: String, onDismiss: () -> Unit, onAdd: (String
         },
         confirmButton = { TextButton(onClick = { if (text.isNotBlank()) onAdd(text.trim()) }) { Text("Add") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
-        containerColor = Palette.surface,
+        containerColor = Palette.pane(0.96f),
     )
 }
 

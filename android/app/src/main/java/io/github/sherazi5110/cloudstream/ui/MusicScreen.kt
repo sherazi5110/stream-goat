@@ -881,7 +881,7 @@ fun MiniPlayer(modifier: Modifier = Modifier) {
     val t = Music.current ?: return
     // Only in the Music tab on phones (tablets and TVs have the docked player there; TVs never get a mini player).
     if (isTv || Nav.tab != Tab.MUSIC || MusicUi.playerOpen || isWide || Nav.top is Screen.Player) return
-    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).clip(RoundedCornerShape(12.dp)).background(Palette.surface)) {
+    Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).dialogGlass(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))) {
         // The buttons sit beside the song (→ from it), not inside the bar's selectable area.
         ActionRow(onClick = { Nav.tab = Tab.MUSIC; MusicUi.playerOpen = true }, modifier = Modifier.fillMaxWidth().padding(4.dp),
             shape = RoundedCornerShape(12.dp), padding = PaddingValues(4.dp), focusScale = 1.01f,
