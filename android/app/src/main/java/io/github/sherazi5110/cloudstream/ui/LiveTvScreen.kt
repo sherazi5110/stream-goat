@@ -382,7 +382,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                     leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = glass,
                     colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.pane(0.72f), focusedContainerColor = Palette.surface,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.11f), focusedBorderColor = Palette.accent),
-                    modifier = m.dpadLeaves())
+                    modifier = m.dpadLeaves().tvKeyboard())
     }
     val toolbar: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -283,7 +283,7 @@ private fun TopRow(onSignIn: () -> Unit) {
             }),
             colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.pane(0.72f), focusedContainerColor = Palette.surface,
                 unfocusedBorderColor = Color.White.copy(alpha = 0.12f), focusedBorderColor = Palette.accent),
-            modifier = Modifier.weight(1f).widthIn(max = 720.dp).dpadLeaves())
+            modifier = Modifier.tvKeyboard().weight(1f).widthIn(max = 720.dp).dpadLeaves())
         // Refresh: the page showing (Home: new recommendations) loads again. Tapping the section you're on does it too.
         IconAction(Icons.Filled.Refresh, "Refresh") { YtTab.refresh() }
         Box {

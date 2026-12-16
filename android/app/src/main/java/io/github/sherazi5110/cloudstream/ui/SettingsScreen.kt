@@ -463,14 +463,14 @@ private fun PlayerSection() {
     Heading("Audio language")
     var audio by remember { mutableStateOf(Settings.audioLanguage) }
     LanguageChips(audio) { audio = it; Settings.audioLanguage = it }
-    OutlinedTextField(audio, { audio = it; Settings.audioLanguage = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(audio, { audio = it; Settings.audioLanguage = it }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp),
         label = { Text("Or type codes, in order, e.g. hi,en") })
     Hint("Sources whose names say this language (\"Hindi\", \"Dual audio [Hindi + English]\") come first, and in a source with several " +
         "audio tracks this one is picked. Leave empty for the stream's default.")
     Heading("Subtitles")
     var subs by remember { mutableStateOf(Settings.subtitleLanguage) }
     LanguageChips(subs) { subs = it; Settings.subtitleLanguage = it }
-    OutlinedTextField(subs, { subs = it; Settings.subtitleLanguage = it.trim() }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(subs, { subs = it; Settings.subtitleLanguage = it.trim() }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp),
         label = { Text("Or type codes, in order, e.g. en or ar,en") })
     Hint("In your order: the first language found is turned on (in the video, else the source's subtitles), otherwise the next one. " +
         "Online subtitles (OpenSubtitles, no account) are also in the player's Subtitles menu.")
@@ -635,14 +635,14 @@ private fun LiveTvSection() {
         }
     }
     ChoiceChips(LiveTv.Kind.entries, { it.label }, { it == kind }) { kind = it }
-    OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = {
+    OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp), label = {
         Text(when (kind) { LiveTv.Kind.M3U -> "Playlist address (.m3u)"; LiveTv.Kind.XTREAM -> "Server address"; LiveTv.Kind.STREMIO -> "Add-on manifest address" })
     })
-    if (kind != LiveTv.Kind.STREMIO) OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Name (optional)") })
-    if (kind == LiveTv.Kind.M3U) OutlinedTextField(epg, { epg = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("XMLTV guide address (optional)") })
+    if (kind != LiveTv.Kind.STREMIO) OutlinedTextField(name, { name = it }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Name (optional)") })
+    if (kind == LiveTv.Kind.M3U) OutlinedTextField(epg, { epg = it }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("XMLTV guide address (optional)") })
     if (kind == LiveTv.Kind.XTREAM) {
-        OutlinedTextField(user, { user = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Username") })
-        OutlinedTextField(pass, { pass = it }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Password") },
+        OutlinedTextField(user, { user = it }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Username") })
+        OutlinedTextField(pass, { pass = it }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Password") },
             visualTransformation = PasswordVisualTransformation())
     }
     Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -739,7 +739,7 @@ private fun MetadataSection() {
     var mdbKey by remember { mutableStateOf(Settings.mdblistKey) }
     androidx.compose.material3.OutlinedTextField(mdbKey, { mdbKey = it.trim(); Settings.mdblistKey = it.trim() }, singleLine = true,
         label = { Text("API key (optional)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-        modifier = Modifier.remoteStop().fillMaxWidth())
+        modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth())
     Hint("MDBList (mdblist.com) is a free site of movie and show lists (\"Trending this week\", \"Best horror\"…). Each list you add becomes a row on Home. " +
         "Easiest: add your free key (mdblist.com → sign in → Preferences → API key), then Browse lists and tap the ones you want. The key also shows lists you make on the site. Kept on this device only.")
     var links by remember { mutableStateOf(Settings.mdblistLinks.joinToString("\n")) }
@@ -764,7 +764,7 @@ private fun MetadataSection() {
         androidx.compose.material3.OutlinedTextField(newLink, { newLink = it; linkError = null }, singleLine = true,
             label = { Text("Paste a list's link") }, placeholder = { Text("https://mdblist.com/lists/user/list-name") },
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { addLink() }), modifier = Modifier.remoteStop().weight(1f))
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { addLink() }), modifier = Modifier.tvKeyboard().remoteStop().weight(1f))
         PillButton("Add", Icons.Filled.Add, compact = true, modifier = Modifier.padding(start = 10.dp)) { addLink() }
     }
     linkError?.let { Hint(it) }
@@ -804,7 +804,7 @@ private fun MetadataSection() {
     var key by remember { mutableStateOf(Metadata.tmdbKey) }
     var status by remember { mutableStateOf<String?>(null) }
     Hint("Add your free TMDB key (themoviedb.org → Settings → API) for ratings on posters, wide backdrops and title logos, cast with photos, trailers and similar titles. IMDb ratings (Cinemeta) and AniList scores need no key.")
-    OutlinedTextField(key, { key = it.trim(); Metadata.tmdbKey = it.trim() }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(key, { key = it.trim(); Metadata.tmdbKey = it.trim() }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp),
         label = { Text("TMDB API key (v3) or read access token (v4)") })
     Row(Modifier.padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         PillButton("Test key", null, primary = false, compact = true) {
@@ -827,7 +827,7 @@ private fun MetadataSection() {
     var anilist by remember { mutableStateOf(Metadata.anilist) }
     SwitchRow("AniList scores for anime", null, anilist) { anilist = it; Metadata.anilist = it }
     var lang by remember { mutableStateOf(Metadata.language) }
-    OutlinedTextField(lang, { lang = it.trim(); Metadata.language = it.trim() }, singleLine = true, modifier = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp),
+    OutlinedTextField(lang, { lang = it.trim(); Metadata.language = it.trim() }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp),
         label = { Text("Language, e.g. en-US") })
     Heading("Cache")
     var stats by remember { mutableStateOf(Metadata.cacheStats()) }
@@ -972,7 +972,7 @@ private fun TrackingSection() {
                         io.github.sherazi5110.cloudstream.Trackers.Service.ANILIST -> "anilist.co/settings/developer → Create client, redirect URL ${T.ANILIST_REDIRECT}"
                         io.github.sherazi5110.cloudstream.Trackers.Service.MAL -> "myanimelist.net/apiconfig → Create ID (type: other), redirect URL ${T.MAL_REDIRECT}"
                         io.github.sherazi5110.cloudstream.Trackers.Service.SIMKL -> "simkl.com/settings/developer → New app (any redirect URL)"
-                    }) }, modifier = Modifier.fillMaxWidth())
+                    }) }, modifier = Modifier.tvKeyboard().fillMaxWidth())
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.padding(top = 6.dp)) {
                 if (T.signedIn(s)) PillButton("Sign out", null, primary = false, compact = true) { T.signOut(s) }
@@ -1123,7 +1123,7 @@ private fun MdbBrowse(onClose: () -> Unit, onToggle: (String) -> Unit) {
     SimpleDialog("MDBList lists", onClose, confirm = "Done", onConfirm = onClose) {
         androidx.compose.material3.OutlinedTextField(query, { query = it }, singleLine = true, label = { Text("Search lists (e.g. netflix, horror, anime)") },
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { asked = query }), modifier = Modifier.remoteStop().fillMaxWidth())
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { asked = query }), modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth())
         Row(Modifier.padding(vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillButton("Search", null, primary = false, compact = true) { asked = query }
             if (asked.isNotEmpty()) PillButton("Popular", null, primary = false, compact = true) { query = ""; asked = "" }
@@ -1176,11 +1176,11 @@ internal fun AiTranslationSettings() {
         current?.let { s -> Hint(if (s.keys.isBlank()) "Runs on your own computer: type its address below (for example http://192.168.1.20:11434/v1), no key needed."
             else "Get a key at ${s.keys}" + (if (s.free) " (free account)." else ".") + " Leave Model empty to use a good one from ${s.name}'s list.") }
     }
-    androidx.compose.material3.OutlinedTextField(key, { key = it.trim(); ai.apiKey = it }, singleLine = true, modifier = field,
+    androidx.compose.material3.OutlinedTextField(key, { key = it.trim(); ai.apiKey = it }, singleLine = true, modifier = field.tvKeyboard(),
         label = { Text("API key (paste it here)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-    androidx.compose.material3.OutlinedTextField(model, { model = it; ai.model = it }, singleLine = true, modifier = field,
+    androidx.compose.material3.OutlinedTextField(model, { model = it; ai.model = it }, singleLine = true, modifier = field.tvKeyboard(),
         label = { Text("Model") }, placeholder = { Text(ai.defaultModel(provider).ifBlank { "Empty: picked for you" }) })
-    if (provider == io.github.sherazi5110.cloudstream.AiTranslator.Provider.OPENAI) androidx.compose.material3.OutlinedTextField(base, { base = it; ai.baseUrl = it }, singleLine = true, modifier = field,
+    if (provider == io.github.sherazi5110.cloudstream.AiTranslator.Provider.OPENAI) androidx.compose.material3.OutlinedTextField(base, { base = it; ai.baseUrl = it }, singleLine = true, modifier = field.tvKeyboard(),
         label = { Text("Service address") }, placeholder = { Text(ai.defaultBase(provider)) })
     Hint(when (provider) {
         io.github.sherazi5110.cloudstream.AiTranslator.Provider.CLAUDE -> "Your key from the Claude Console (console.anthropic.com → API keys). The model is ${ai.defaultModel(provider)} unless you type another."
@@ -1223,12 +1223,12 @@ internal fun SpeechToTextSettings() {
     var model by remember(provider) { mutableStateOf(stt.model) }
     var base by remember(provider) { mutableStateOf(stt.baseUrl) }
     val field = Modifier.remoteStop().fillMaxWidth().padding(top = 8.dp)
-    androidx.compose.material3.OutlinedTextField(key, { key = it.trim(); stt.apiKey = it }, singleLine = true, modifier = field,
+    androidx.compose.material3.OutlinedTextField(key, { key = it.trim(); stt.apiKey = it }, singleLine = true, modifier = field.tvKeyboard(),
         label = { Text("API key (paste it here)") }, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-    androidx.compose.material3.OutlinedTextField(model, { model = it; stt.model = it }, singleLine = true, modifier = field,
+    androidx.compose.material3.OutlinedTextField(model, { model = it; stt.model = it }, singleLine = true, modifier = field.tvKeyboard(),
         label = { Text("Model") }, placeholder = { Text(stt.defaultModel(provider).ifBlank { "a Gemini model name" }) })
     if (provider == io.github.sherazi5110.cloudstream.SpeechToText.Provider.OPENAI)
-        androidx.compose.material3.OutlinedTextField(base, { base = it; stt.baseUrl = it }, singleLine = true, modifier = field,
+        androidx.compose.material3.OutlinedTextField(base, { base = it; stt.baseUrl = it }, singleLine = true, modifier = field.tvKeyboard(),
             label = { Text("Service address") }, placeholder = { Text("https://api.openai.com/v1") })
     Hint(if (provider == io.github.sherazi5110.cloudstream.SpeechToText.Provider.OPENAI)
         "OpenAI: model whisper-1. Groq (faster, cheaper): address https://api.groq.com/openai/v1, model whisper-large-v3-turbo. " +

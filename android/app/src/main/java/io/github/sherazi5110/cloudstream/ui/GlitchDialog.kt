@@ -75,7 +75,7 @@ fun GlitchDialog() {
         Hint(if (App.isTv) "Say what looks wrong, then scan the QR code with your phone to post it on GitHub. Nothing is sent until you press Submit there."
             else "Say what looks wrong. GitHub opens with everything below filled in; you add the screenshot there and press Submit. Nothing is sent by the app.")
         Spacer(Modifier.height(10.dp))
-        OutlinedTextField(what, { what = it }, Modifier.fillMaxWidth(), minLines = 2, maxLines = 5,
+        OutlinedTextField(what, { what = it }, Modifier.tvKeyboard().fillMaxWidth(), minLines = 2, maxLines = 5,
             placeholder = { Text("What went wrong? e.g. \"The play button is hidden behind the title\"") })
         d.shot?.let { shot ->
             Spacer(Modifier.height(12.dp))

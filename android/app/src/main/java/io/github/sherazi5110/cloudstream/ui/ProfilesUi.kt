@@ -232,7 +232,7 @@ private fun PinDialog(req: ProfileUi.PinRequest, onClose: () -> Unit) {
         if (req.check(text)) { onClose(); req.onOk(text) } else { wrong = true; text = "" }
     }) {
         Text(if (wrong) "Wrong PIN, try again." else req.text, style = MaterialTheme.typography.bodyMedium, color = if (wrong) Palette.error else Palette.muted)
-        OutlinedTextField(text, { v -> text = v.filter(Char::isDigit).take(8) }, singleLine = true, modifier = Modifier.padding(top = 12.dp),
+        OutlinedTextField(text, { v -> text = v.filter(Char::isDigit).take(8) }, singleLine = true, modifier = Modifier.tvKeyboard().padding(top = 12.dp),
             visualTransformation = PasswordVisualTransformation(), keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             placeholder = { Text("PIN") })
     }
@@ -326,7 +326,7 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
     }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Avatar(avatar, 72.dp)
-            OutlinedTextField(name, { name = it.take(24) }, singleLine = true, placeholder = { Text("Name") }, modifier = Modifier.padding(start = 16.dp).weight(1f))
+            OutlinedTextField(name, { name = it.take(24) }, singleLine = true, placeholder = { Text("Name") }, modifier = Modifier.tvKeyboard().padding(start = 16.dp).weight(1f))
         }
         val chosen = avatar.substringBefore('|')
         var making by remember { mutableStateOf(false) }
@@ -362,7 +362,7 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
             Chip("Custom…", current != null && Accent.entries.none { it.hex.equals(current, true) } && current !in listOf("#ffffff", "#1f2937"), compact = true) { customColour = !customColour }
         }
         if (customColour) ColourPicker(current ?: ThemeState.accentHex) { avatar = Avatars.withColour(avatar, it) }
-        OutlinedTextField(pin, { v -> pin = v.filter(Char::isDigit).take(8) }, singleLine = true, modifier = Modifier.padding(top = 16.dp),
+        OutlinedTextField(pin, { v -> pin = v.filter(Char::isDigit).take(8) }, singleLine = true, modifier = Modifier.tvKeyboard().padding(top = 16.dp),
             label = { Text("PIN (optional, 4+ digits)") }, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
         Spacer(Modifier.height(8.dp))
@@ -370,7 +370,7 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
         if (kids) {
             if (needsParentPin) OutlinedTextField(newParentPin, { v -> newParentPin = v.filter(Char::isDigit).take(8) }, singleLine = true,
                 label = { Text("New parent PIN (needed to leave kids profiles)") }, visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.padding(vertical = 8.dp))
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), modifier = Modifier.tvKeyboard().padding(vertical = 8.dp))
             Text("Allowed extensions", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))
             val names = Engine.allProviders().filter { TvType.NSFW !in it.supportedTypes }.map { it.name }.distinct()
             if (names.isEmpty()) Text("No extensions installed yet.", style = MaterialTheme.typography.bodySmall)
@@ -393,7 +393,7 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
                 singleLine = true,
                 keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
                 keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down) }),
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp).onPreviewKeyEvent { e ->
+                modifier = Modifier.tvKeyboard().fillMaxWidth().padding(top = 6.dp).onPreviewKeyEvent { e ->
                     if (e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown && e.key == androidx.compose.ui.input.key.Key.DirectionDown) {
                         focus.moveFocus(androidx.compose.ui.focus.FocusDirection.Down)
                     } else false

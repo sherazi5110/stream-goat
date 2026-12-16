@@ -265,7 +265,7 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
             .dialogGlass(RoundedCornerShape(20.dp)).padding(vertical = 12.dp).freshOkOnly()) {
             Text("Extensions", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
             if (state.providers.size > 8) androidx.compose.material3.OutlinedTextField(filter, { filter = it }, singleLine = true,
-                placeholder = { Text("Find an extension") }, modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).remoteStop())
+                placeholder = { Text("Find an extension") }, modifier = Modifier.tvKeyboard().fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp).remoteStop())
             if (kinds.size > 1) androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp, bottom = 6.dp)) {
                 item { Chip("All", kind == null, compact = true) { kind = null } }
@@ -549,7 +549,14 @@ private fun FocusInfo(item: SearchResponse, modifier: Modifier) {
 @Composable
 private fun Backdrop(item: SearchResponse?, modifier: Modifier, dim: Boolean) {
     val shade by androidx.compose.animation.core.animateFloatAsState(if (dim) 0.72f else 0f, label = "dim")
-    androidx.compose.animation.Crossfade(item, modifier, label = "backdrop") { it ->
+    // Holding the remote moves over many cards a second: change the full-screen picture only once the selection
+    // stops, so scrolling doesn't load, decode and fade a new picture for every card it passes (smoother on TVs).
+    var settled by remember { mutableStateOf(item) }
+    LaunchedEffect(item) {
+        if (settled != null && item != null) kotlinx.coroutines.delay(260)
+        settled = item
+    }
+    androidx.compose.animation.Crossfade(settled, modifier, label = "backdrop") { it ->
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().then(Modifier.graphicsLayerAlpha(1f - shade)).artworkFade(
                 listOf(0f to 1f, 0.30f to 0.88f, 0.55f to 0.35f, 0.8f to 0f),

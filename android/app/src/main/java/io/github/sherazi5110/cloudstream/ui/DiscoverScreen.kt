@@ -123,7 +123,7 @@ fun DiscoverScreen() {
                     }
                 }
                 if (genre == null) Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    androidx.compose.material3.OutlinedTextField(ask, { ask = it }, Modifier.weight(1f).remoteStop(), singleLine = true,
+                    androidx.compose.material3.OutlinedTextField(ask, { ask = it }, Modifier.tvKeyboard().weight(1f).remoteStop(), singleLine = true,
                         placeholder = { Text("Ask: \"a funny space movie\", \"shows like Dark\"…") },
                         leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.AutoAwesome, null) },
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),

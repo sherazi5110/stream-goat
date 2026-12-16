@@ -144,7 +144,7 @@ internal fun ColourPicker(initial: String, onPick: (String) -> Unit) {
                     FloatArray(3).also { android.graphics.Color.colorToHSV(android.graphics.Color.parseColor(full), it) }.let { h = it[0]; sat = it[1]; v = it[2] }
                     onPick(full.lowercase())
                 }
-            }, singleLine = true, label = { Text("Hex code") }, modifier = Modifier.remoteStop().padding(start = 14.dp).width(180.dp))
+            }, singleLine = true, label = { Text("Hex code") }, modifier = Modifier.tvKeyboard().remoteStop().padding(start = 14.dp).width(180.dp))
         }
         val rainbow = Brush.horizontalGradient((0..6).map { Color.hsv(it * 60f % 360f, 1f, 1f) })
         PickerSlider("Colour", h, 0f..360f, rainbow) { h = it; publish() }

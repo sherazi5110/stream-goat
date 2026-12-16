@@ -1067,9 +1067,10 @@ class PlayerController(
         if (link.source == io.github.sherazi5110.cloudstream.LocalApi.SOURCE && forcedEngine == null) return EngineKind.EXO
         // Downloads: ExoPlayer opens them at once; VLC sat on some (HLS downloads joined into one MP4).
         if ((api is io.github.sherazi5110.cloudstream.OfflineApi || source.startsWith("file:") || link.source == io.github.sherazi5110.cloudstream.OfflineApi.SOURCE) && forcedEngine == null) return EngineKind.EXO
-        forcedEngine?.let { return it }
-        // DASH (.mpd): ExoPlayer. VLC's DASH reader closes the whole app on a segment list without lengths (#124).
+        // DASH (.mpd): ExoPlayer, even when VLC was picked by hand. VLC's DASH reader closes the whole app on a
+        // segment list without lengths (#124, #136).
         if (link.type == ExtractorLinkType.DASH || source.substringBefore('?').endsWith(".mpd", true)) return EngineKind.EXO
+        forcedEngine?.let { return it }
         pinnedEngine?.let { return it }
         val kind = runCatching { EngineKind.valueOf(Settings.engineFor(sourceKind(link, source).key)) }.getOrDefault(EngineKind.EXO)
         // This source crashed the app with this engine last time: another engine this time.

@@ -182,7 +182,7 @@ fun SearchScreen() {
             keyboardActions = KeyboardActions(onSearch = { submit(typed) }),
             colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface, focusedContainerColor = Palette.surface,
                 unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
-            modifier = Modifier.fillMaxWidth().padding(16.dp).focusRequester(focus),
+            modifier = Modifier.tvKeyboard().fillMaxWidth().padding(16.dp).focusRequester(focus),
         )
         // Where to search: every extension, or one you pick.
         var picking by remember { mutableStateOf(false) }
@@ -315,7 +315,7 @@ internal fun NameDialog(title: String, initial: String, onDone: (String?) -> Uni
     var name by remember { mutableStateOf(initial) }
     SimpleDialog(title, { onDone(null) }, confirm = "Save", onConfirm = { onDone(name.trim().ifBlank { null }) }) {
         androidx.compose.material3.OutlinedTextField(name, { name = it }, singleLine = true, label = { Text("Name, e.g. Anime or With family") },
-            modifier = Modifier.fillMaxWidth())
+            modifier = Modifier.tvKeyboard().fillMaxWidth())
     }
 }
 
@@ -442,7 +442,7 @@ private fun SearchScopeDialog(onPick: (String?) -> Unit, onClose: () -> Unit) {
     var filter by remember { mutableStateOf("") }
     SimpleDialog("Search in", onClose) {
         if (all.size > 8) OutlinedTextField(filter, { filter = it }, singleLine = true, placeholder = { Text("Find an extension") },
-            leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(50), modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp))
+            leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(50), modifier = Modifier.tvKeyboard().fillMaxWidth().padding(bottom = 8.dp))
         val shown = all.filter { filter.isBlank() || it.contains(filter.trim(), ignoreCase = true) }
         Column(Modifier.heightIn(max = 420.dp)) {
             if (filter.isBlank()) Text("All extensions", style = MaterialTheme.typography.titleMedium,

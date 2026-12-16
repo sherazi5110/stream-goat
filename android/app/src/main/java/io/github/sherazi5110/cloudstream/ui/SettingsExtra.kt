@@ -183,7 +183,7 @@ internal fun GeneralSection() {
             PillButton("Original", null, primary = false, compact = true) { SiteOverrides.set(api, null); editing = null; version++ }
         }) {
             Hint("Original: ${SiteOverrides.original(api)}")
-            OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+            OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.tvKeyboard().fillMaxWidth().padding(top = 8.dp))
         }
     }
 }
