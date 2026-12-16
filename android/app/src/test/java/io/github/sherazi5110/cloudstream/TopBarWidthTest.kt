@@ -26,4 +26,6 @@ class TopBarWidthTest {
     }
     @Test fun tv1280() = bar("bar-1280", 1280)
     @Test fun window1000() = bar("bar-1000", 1000)
+    @Test fun tv960() = bar("bar-960", 960)
+    @Test fun tablet800() = bar("bar-800", 800)
 }
