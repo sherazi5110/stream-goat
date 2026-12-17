@@ -96,13 +96,26 @@ private fun Choice(label: String, selected: Boolean, modifier: Modifier = Modifi
 @Composable
 private fun <T> ChoiceRow(title: String, options: List<Pair<T, String>>, value: T, swatches: Boolean = false, onPick: (T) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp)) {
-        Text(title, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.7f))
-        Spacer(Modifier.height(6.dp))
+        if (title.isNotEmpty()) {
+            Text(title, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.7f))
+            Spacer(Modifier.height(6.dp))
+        }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             options.forEach { (v, label) ->
                 Choice(label, v == value, swatch = if (swatches) Color(0xFF000000 or SubtitleStyle.rgb(v.toString()).toLong()) else null) { onPick(v) }
             }
         }
+    }
+}
+
+/** A value with − and + buttons beside it (subtitle size and height). */
+@Composable
+private fun Stepper(title: String, value: String, canLower: Boolean, canRaise: Boolean, modifier: Modifier = Modifier, minus: () -> Unit, plus: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.labelLarge, color = Color.White.copy(alpha = 0.7f), modifier = Modifier.weight(1f))
+        Choice("−", false, modifier) { if (canLower) minus() }
+        Text(value, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center, modifier = Modifier.width(78.dp))
+        Choice("+", false) { if (canRaise) plus() }
     }
 }
 
@@ -147,7 +160,7 @@ private fun Preview(look: SubtitleStyle.Look, clean: SubtitleStyle.Clean) {
             .padding(10.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Box(Modifier.fillMaxWidth().padding(bottom = (look.height * 14).dp)) {
+        Box(Modifier.fillMaxWidth().padding(bottom = (look.height * 2).dp)) {
             val bg = if (look.background) Color(0xFF000000 or SubtitleStyle.rgb(look.backgroundColor).toLong()).copy(alpha = look.backgroundOpacity / 100f) else Color.Transparent
             Box(Modifier.fillMaxWidth().background(bg, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp)) {
                 val outlined = look.edge == "OUTLINE" || look.edge == "BOTH"
@@ -180,11 +193,11 @@ internal fun SubtitleStylePanel(onApply: (Boolean) -> Unit, onClose: () -> Unit)
     }
     fun set(change: SubtitleStyle.Look.() -> SubtitleStyle.Look) {
         look = look.change()
-        Settings.subtitleSize = look.size; Settings.subtitleColor = look.color; Settings.subtitleFont = look.font
+        Settings.subtitleScale = look.size; Settings.subtitleColor = look.color; Settings.subtitleFont = look.font
         Settings.subtitleBold = look.bold; Settings.subtitleEdge = look.edge; Settings.subtitleOutline = look.outline
         Settings.subtitleOutlineColor = look.outlineColor; Settings.subtitleBackground = look.background
         Settings.subtitleBackgroundColor = look.backgroundColor; Settings.subtitleBackgroundOpacity = look.backgroundOpacity
-        Settings.subtitleHeight = look.height; Settings.subtitleAlign = look.align
+        Settings.subtitleRaise = look.height; Settings.subtitleAlign = look.align
     }
     fun setClean(change: SubtitleStyle.Clean.() -> SubtitleStyle.Clean) {
         clean = clean.change()
@@ -198,9 +211,10 @@ internal fun SubtitleStylePanel(onApply: (Boolean) -> Unit, onClose: () -> Unit)
         Text("Applied when you press Apply, Done or Back (the video reopens where it was).",
             style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.6f), modifier = Modifier.padding(horizontal = 20.dp))
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-            Box(Modifier.focusRequester(first)) {
-                ChoiceRow("Size", SubtitleStyle.sizes, look.size) { v -> set { copy(size = v) } }
-            }
+            Stepper("Size", "${look.size}%", look.size > SubtitleStyle.SCALE_MIN, look.size < SubtitleStyle.SCALE_MAX, Modifier.focusRequester(first),
+                minus = { set { copy(size = (size - SubtitleStyle.SCALE_STEP).coerceAtLeast(SubtitleStyle.SCALE_MIN)) } },
+                plus = { set { copy(size = (size + SubtitleStyle.SCALE_STEP).coerceAtMost(SubtitleStyle.SCALE_MAX)) } })
+            ChoiceRow("", SubtitleStyle.sizes, look.size) { v -> set { copy(size = v) } }
             ChoiceRow("Text colour", SubtitleStyle.colors.dropLast(1), look.color, swatches = true) { v -> set { copy(color = v) } }
             ChoiceRow("Font", SubtitleStyle.fonts, look.font) { v -> set { copy(font = v) } }
             Toggle("Bold", "Thicker letters", look.bold) { v -> set { copy(bold = v) } }
@@ -218,7 +232,10 @@ internal fun SubtitleStylePanel(onApply: (Boolean) -> Unit, onClose: () -> Unit)
                     look.backgroundColor, swatches = true) { v -> set { copy(backgroundColor = v) } }
                 ChoiceRow("Background opacity", listOf(30 to "30%", 60 to "60%", 80 to "80%", 100 to "Solid"), look.backgroundOpacity) { v -> set { copy(backgroundOpacity = v) } }
             }
-            ChoiceRow("Height on screen", SubtitleStyle.heights, look.height) { v -> set { copy(height = v) } }
+            Stepper("Height on screen", if (look.height == 0) "Bottom" else "${look.height}% up", look.height > 0, look.height < SubtitleStyle.RAISE_MAX,
+                minus = { set { copy(height = (height - SubtitleStyle.RAISE_STEP).coerceAtLeast(0)) } },
+                plus = { set { copy(height = (height + SubtitleStyle.RAISE_STEP).coerceAtMost(SubtitleStyle.RAISE_MAX)) } })
+            ChoiceRow("", SubtitleStyle.heights, look.height) { v -> set { copy(height = v) } }
             ChoiceRow("Alignment", SubtitleStyle.aligns, look.align) { v -> set { copy(align = v) } }
             Toggle("Remove closed captions", "Hides [door knocks], (laughs), ♪ lyrics and NAME: labels", clean.noCaptions) { v -> setClean { copy(noCaptions = v) } }
             Toggle("Remove ads", "Hides \"Subtitles by…\" and website lines", clean.noAds) { v -> setClean { copy(noAds = v) } }

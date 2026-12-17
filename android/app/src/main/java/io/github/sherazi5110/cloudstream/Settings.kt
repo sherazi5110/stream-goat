@@ -29,7 +29,7 @@ object Settings {
         "auto_play_next", "skip_buttons", "auto_skip", "subtitle_language", "preferred_quality", "player_volume", "hero_slider", "anti_spoiler",
         "player_equalizer", "audio_language", "subtitle_size", "subtitle_color", "subtitle_outline", "subtitle_background",
         "subtitle_font", "subtitle_bold", "subtitle_italic", "subtitle_outline_color", "subtitle_edge", "subtitle_bg_color",
-        "subtitle_bg_opacity", "subtitle_height", "subtitle_align", "subtitle_no_captions", "subtitle_no_ads", "subtitle_upper",
+        "subtitle_bg_opacity", "subtitle_height", "subtitle_scale", "subtitle_raise", "subtitle_align", "subtitle_no_captions", "subtitle_no_ads", "subtitle_upper",
         "player_zoom", "last_home_provider", "home_plugin_file", "show_nsfw",
         "theme_mode", "theme_accent", "theme_wallpaper", "theme_wallpaper_dim", "theme_wallpaper_blur",
     )
@@ -253,6 +253,16 @@ object Settings {
     var subtitleHeight: Int
         get() = string("subtitle_height", "0").toIntOrNull()?.coerceIn(0, 3) ?: 0
         set(v) = put("subtitle_height", v)
+    /** Subtitle size in % of Normal (the player's −/+); before it existed, from the Tiny…Huge choice. */
+    var subtitleScale: Int
+        get() = string("subtitle_scale", "").toIntOrNull()?.coerceIn(io.github.sherazi5110.cloudstream.player.SubtitleStyle.SCALE_MIN, io.github.sherazi5110.cloudstream.player.SubtitleStyle.SCALE_MAX)
+            ?: io.github.sherazi5110.cloudstream.player.SubtitleStyle.scaleOf(subtitleSize)
+        set(v) = put("subtitle_scale", v)
+    /** How far the subtitles sit above the bottom, in % of the picture's height (the player's −/+); before it existed, from Bottom…High. */
+    var subtitleRaise: Int
+        get() = string("subtitle_raise", "").toIntOrNull()?.coerceIn(0, io.github.sherazi5110.cloudstream.player.SubtitleStyle.RAISE_MAX)
+            ?: io.github.sherazi5110.cloudstream.player.SubtitleStyle.raiseOf(subtitleHeight)
+        set(v) = put("subtitle_raise", v)
     /** Text alignment: CENTER, LEFT, RIGHT. */
     var subtitleAlign: String
         get() = string("subtitle_align", "CENTER")

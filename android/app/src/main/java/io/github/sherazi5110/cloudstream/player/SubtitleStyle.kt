@@ -8,7 +8,8 @@ package io.github.sherazi5110.cloudstream.player
 object SubtitleStyle {
     /** A snapshot of the style settings (plain values, so it can be tested and compared). */
     data class Look(
-        val size: String = "NORMAL",
+        /** Size in % of Normal. */
+        val size: Int = 100,
         val color: String = "#ffffff",
         val font: String = "DEFAULT",
         val bold: Boolean = false,
@@ -18,6 +19,7 @@ object SubtitleStyle {
         val background: Boolean = false,
         val backgroundColor: String = "#000000",
         val backgroundOpacity: Int = 60,
+        /** Space under the subtitles, in % of the picture's height above the usual place. */
         val height: Int = 0,
         val align: String = "CENTER",
     )
@@ -35,35 +37,46 @@ object SubtitleStyle {
 
     /** The style chosen in Settings. */
     fun current() = io.github.sherazi5110.cloudstream.Settings.let { s ->
-        Look(s.subtitleSize, s.subtitleColor, s.subtitleFont, s.subtitleBold, s.subtitleEdge, s.subtitleOutline.takeIf { it > 0 } ?: 4,
-            s.subtitleOutlineColor, s.subtitleBackground, s.subtitleBackgroundColor, s.subtitleBackgroundOpacity, s.subtitleHeight, s.subtitleAlign)
+        Look(s.subtitleScale, s.subtitleColor, s.subtitleFont, s.subtitleBold, s.subtitleEdge, s.subtitleOutline.takeIf { it > 0 } ?: 4,
+            s.subtitleOutlineColor, s.subtitleBackground, s.subtitleBackgroundColor, s.subtitleBackgroundOpacity, s.subtitleRaise, s.subtitleAlign)
     }
     fun currentClean() = io.github.sherazi5110.cloudstream.Settings.let { s ->
         Clean(s.subtitleNoCaptions, s.subtitleNoAds, s.subtitleUppercase, s.subtitleItalic)
     }
 
-    val sizes = listOf("TINY" to "Tiny", "SMALL" to "Small", "NORMAL" to "Normal", "LARGE" to "Large", "HUGE" to "Huge")
+    const val SCALE_MIN = 50
+    const val SCALE_MAX = 250
+    const val SCALE_STEP = 10
+    const val RAISE_MAX = 40
+    const val RAISE_STEP = 2
+    /** Quick picks for the size (% of Normal); −/+ go between and beyond them. */
+    val sizes = listOf(70 to "Tiny", 85 to "Small", 100 to "Normal", 125 to "Large", 160 to "Huge")
+    /** The size (% of Normal) for the old Tiny…Huge setting. */
+    fun scaleOf(name: String) = when (name) { "TINY" -> 70; "SMALL" -> 85; "LARGE" -> 125; "HUGE" -> 160; else -> 100 }
     val colors = listOf("#ffffff" to "White", "#ffeb3b" to "Yellow", "#7fdbff" to "Cyan", "#8bc34a" to "Green", "#ff9800" to "Orange", "#ff80ab" to "Pink", "#000000" to "Black")
     val fonts = listOf("DEFAULT" to "Default", "SERIF" to "Serif", "MONO" to "Monospace", "CONDENSED" to "Condensed")
     val edges = listOf("OUTLINE" to "Outline", "SHADOW" to "Shadow", "BOTH" to "Outline + shadow", "NONE" to "None")
     val outlines = listOf(2 to "Thin", 4 to "Normal", 6 to "Thick")
-    val heights = listOf(0 to "Bottom", 1 to "Raised", 2 to "Higher", 3 to "High")
+    /** Quick picks for the height (% of the picture above the usual place). */
+    val heights = listOf(0 to "Bottom", 6 to "Raised", 14 to "Higher", 22 to "High")
+    /** The height for the old Bottom…High setting (0–3). */
+    fun raiseOf(old: Int) = when (old) { 1 -> 6; 2 -> 14; 3 -> 22; else -> 0 }
     val aligns = listOf("CENTER" to "Centre", "LEFT" to "Left", "RIGHT" to "Right")
 
     /** libVLC divides the picture height by this to get the font size: smaller = bigger text. */
-    fun relFontSize(size: String) = when (size) { "TINY" -> 23; "SMALL" -> 19; "LARGE" -> 13; "HUGE" -> 10; else -> 16 }
+    fun relFontSize(size: Int) = Math.round(1600f / size.coerceIn(SCALE_MIN, SCALE_MAX)).coerceIn(5, 40)
 
     /** The preview's font size in sp for a ~1080-line picture shown on a phone or TV. */
-    fun previewSp(size: String) = when (size) { "TINY" -> 13f; "SMALL" -> 16f; "LARGE" -> 23f; "HUGE" -> 30f; else -> 19f }
+    fun previewSp(size: Int) = 19f * size.coerceIn(SCALE_MIN, SCALE_MAX) / 100f
 
-    /** ExoPlayer: the text's height as a share of the picture's, for [Look.size] (Normal = ExoPlayer's own). */
-    fun exoTextSize(size: String) = when (size) { "TINY" -> 0.038f; "SMALL" -> 0.045f; "LARGE" -> 0.066f; "HUGE" -> 0.085f; else -> 0.0533f }
+    /** ExoPlayer: the text's height as a share of the picture's, for [Look.size] (100 = ExoPlayer's own). */
+    fun exoTextSize(size: Int) = 0.0533f * size.coerceIn(SCALE_MIN, SCALE_MAX) / 100f
 
     /** ExoPlayer: the space under the subtitles as a share of the picture's height, for [Look.height]. */
-    fun exoBottom(height: Int) = when (height) { 1 -> 0.14f; 2 -> 0.22f; 3 -> 0.30f; else -> 0.08f }
+    fun exoBottom(height: Int) = 0.08f + height.coerceIn(0, RAISE_MAX) / 100f
 
-    /** Pixels from the bottom for [Look.height]. */
-    fun margin(height: Int) = when (height) { 1 -> 40; 2 -> 90; 3 -> 150; else -> 0 }
+    /** libVLC: pixels from the bottom for [Look.height] (about 1% of a 720-line picture per step). */
+    fun margin(height: Int) = height.coerceIn(0, RAISE_MAX) * 7
 
     fun rgb(hex: String): Int = hex.removePrefix("#").toIntOrNull(16)?.and(0xffffff) ?: 0xffffff
 
