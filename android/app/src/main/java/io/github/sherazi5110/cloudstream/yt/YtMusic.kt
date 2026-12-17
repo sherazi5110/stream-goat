@@ -31,7 +31,7 @@ object YtMusic {
             .put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", VERSION)
                 .put("hl", locale.language).put("gl", locale.country.ifBlank { "US" }))).toString()
         // Signed in on the web: the youtube.com cookies and their SAPISIDHASH for music.youtube.com, as MeeTube sends them.
-        fun call(web: Boolean): JSONObject? {
+        fun call(web: Boolean, tv: String? = null): JSONObject? {
             val req = okhttp3.Request.Builder().url("$ORIGIN/youtubei/v1/$endpoint?prettyPrint=false").post(body.toRequestBody("application/json".toMediaType()))
                 .header("User-Agent", UA).header("Origin", ORIGIN).header("Referer", "$ORIGIN/").header("X-Origin", ORIGIN)
                 .header("X-Youtube-Client-Name", "67").header("X-Youtube-Client-Version", VERSION)
@@ -42,6 +42,7 @@ object YtMusic {
                         if (auth == null) { android.util.Log.w("music", "YouTube Music: no web sign-in cookie"); return null }
                         header("Cookie", cookies).header("Authorization", auth).header("X-Goog-AuthUser", "0")
                     }
+                    if (tv != null) header("Authorization", tv)
                 }.build()
             return com.lagradost.cloudstream3.app.baseClient.newCall(req).execute().use { r ->
                 if (!r.isSuccessful) { android.util.Log.w("music", "YouTube Music $endpoint (signed in: $web): HTTP ${r.code}"); null }
@@ -49,9 +50,20 @@ object YtMusic {
             }
         }
         val web = signedIn && Yt.webSignedIn
+        // Signed in on the TV with a code (no web sign-in): that account's token, so Quick picks and Home are yours too
+        // (before, Music asked as nobody and got everyone's picks). If YouTube Music refuses it, as nobody, as before.
+        val tv = if (signedIn && !web && Yt.signedIn) tvAuthorization() else null
         return (if (web) runCatching { call(true) }.onFailure { android.util.Log.w("music", "YouTube Music $endpoint: $it") }.getOrNull() else null)
+            ?: tv?.let { t -> runCatching { call(false, t) }.onFailure { android.util.Log.w("music", "YouTube Music $endpoint (TV sign-in): $it") }.getOrNull()
+                .also { io.github.sherazi5110.cloudstream.PlaybackTrace.note("music", "YouTube Music $endpoint with the TV sign-in: ${if (it != null) "accepted" else "refused"}") } }
             ?: call(false) ?: error("YouTube Music didn't answer")
     }
+
+    /** The YouTube tab's TV sign-in ("Bearer …"), kept by its engine; null when it has none. */
+    private fun tvAuthorization(): String? = runCatching {
+        val f = Class.forName("com.liskovsoft.googlecommon.common.helpers.RetrofitOkHttpHelper").getDeclaredField("authHeaders").apply { isAccessible = true }
+        (f.get(null) as? Map<*, *>)?.entries?.firstOrNull { (it.key as? String).equals("Authorization", true) }?.value as? String
+    }.getOrNull()?.takeIf { it.startsWith("Bearer ", true) }
 
     // ---------- reading YouTube Music's answers ----------
 
