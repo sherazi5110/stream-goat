@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.Tune
@@ -29,8 +30,14 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performKeyInput
+import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import io.github.sherazi5110.cloudstream.App
+import com.lagradost.cloudstream3.newEpisode
+import com.lagradost.cloudstream3.newMovieLoadResponse
+import com.lagradost.cloudstream3.newMovieSearchResponse
+import com.lagradost.cloudstream3.newTvSeriesLoadResponse
 import io.github.sherazi5110.cloudstream.PodcastPlayer
 import io.github.sherazi5110.cloudstream.Podcasts
 import org.junit.After
@@ -275,5 +282,195 @@ class TvScreensTest {
     @Test fun `extensions - the buttons at the top`() {
         show { ExtensionsScreen() }
         assertReached(reach(), listOf("Add repository", "Add from phone"))
+    }
+
+    // ---------------------------------------------------------------- a title page's cast
+
+    private val trail = mutableListOf<String>()
+    private fun go(key: Key): String? { press(key); return focused().also { trail += "$key→$it" } }
+    private fun shown(text: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(text, substring = true)).fetchSemanticsNodes()
+        .any { n -> n.boundsInRoot.height > 0f && n.boundsInRoot.top < rule.onRoot().fetchSemanticsNode().boundsInRoot.bottom && n.boundsInRoot.bottom > 0f }
+
+    /** A title page for a fake extension's title, as an extension answers it (cast with and without photos). */
+    private fun showTitle(series: Boolean): String {
+        val api = object : com.lagradost.cloudstream3.MainAPI() { override var name = "FakeExt"; override var mainUrl = "https://fake.example" }
+        com.lagradost.cloudstream3.APIHolder.allProviders.removeAll { it.name == api.name }
+        com.lagradost.cloudstream3.APIHolder.allProviders.add(api)
+        val url = "https://fake.example/title"
+        val cast = listOf(
+            com.lagradost.cloudstream3.ActorData(com.lagradost.cloudstream3.Actor("Ana Photo", "https://fake.example/ana.jpg"), roleString = "Lead"),
+            com.lagradost.cloudstream3.ActorData(com.lagradost.cloudstream3.Actor("Bo Nophoto", null)),
+            com.lagradost.cloudstream3.ActorData(com.lagradost.cloudstream3.Actor("Cy Blank", "null")),
+        )
+        val recs = listOf(api.newMovieSearchResponse("Rec One", "https://fake.example/r1", com.lagradost.cloudstream3.TvType.Movie),
+            api.newMovieSearchResponse("Rec Two", "https://fake.example/r2", com.lagradost.cloudstream3.TvType.Movie))
+        val r: com.lagradost.cloudstream3.LoadResponse = kotlinx.coroutines.runBlocking {
+            if (series) api.newTvSeriesLoadResponse("Fake Show", url, com.lagradost.cloudstream3.TvType.TvSeries,
+                (1..3).map { n -> api.newEpisode("ep$n") { this.season = 1; this.episode = n; this.name = "Episode $n" } }) { this.actors = cast; this.recommendations = recs }
+            else api.newMovieLoadResponse("Fake Movie", url, com.lagradost.cloudstream3.TvType.Movie, "m") { this.actors = cast; this.recommendations = recs }
+        }
+        @Suppress("UNCHECKED_CAST")
+        (io.github.sherazi5110.cloudstream.Titles::class.java.getDeclaredField("cache").apply { isAccessible = true }
+            .get(io.github.sherazi5110.cloudstream.Titles) as MutableMap<String, com.lagradost.cloudstream3.LoadResponse>)["${api.name}|$url"] = r
+        show { DetailsScreen(Screen.Details(api.name, url, r.name, null)) }
+        return api.name
+    }
+    private fun dropFake(name: String) { com.lagradost.cloudstream3.APIHolder.allProviders.removeAll { it.name == name } }
+    private val castNames = listOf("Ana Photo", "Bo Nophoto", "Cy Blank")
+    private fun inCast(n: String?) = n != null && castNames.any { n.contains(it) }
+
+    /**
+     * The cast is only to look at: ▼ from the buttons goes past it (through the section chips) straight to [below],
+     * the page showing the cast on the way; ▲ comes back up past it. Never selected, never a dead end.
+     */
+    private fun pastCast(below: String) {
+        trail.clear()
+        // (Robolectric's window may not take the page's own first selection: select Play as the page does.)
+        if (focused() == null) rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().firstOrNull { name(it).contains("Play") }
+            ?.let { focusNode(it.id, name(it)) }
+        assertTrue("Play is selected first: ${focused()}\n${clickable()}", focused()?.contains("Play") == true)
+        assertTrue("the cast cards aren't buttons: ${clickable()}", clickable().none(::inCast))
+        var f: String? = null
+        var castSeen = false
+        for (i in 0 until 5) {
+            f = go(Key.DirectionDown)
+            // On the way (and once on the row below it) the cast shows: the page scrolled over it, not past it unseen.
+            castSeen = castSeen || shown("Ana Photo") && i > 0
+            assertTrue("the cast got the selection: $trail", !inCast(f))
+            if (f?.contains(below) == true) break
+        }
+        assertTrue("▼ never reached $below: $trail", f?.contains(below) == true)
+        assertTrue("the page scrolled the cast into view on the way down: $trail", castSeen && shown("Ana Photo"))
+        var up: String? = null
+        for (i in 0 until 5) {
+            up = go(Key.DirectionUp)
+            assertTrue("the cast got the selection: $trail", !inCast(up))
+            if (up?.contains("Play") == true || up?.contains("Sources") == true) break
+        }
+        assertTrue("▲ goes back up past the cast to the buttons: $trail", up?.contains("Play") == true || up?.contains("Sources") == true)
+    }
+
+    @Test fun `title page - the remote goes past the cast (movie)`() {
+        val n = showTitle(series = false)
+        try { pastCast("Rec One") } finally { dropFake(n) }
+    }
+
+    @Test fun `title page - the remote goes past the cast (series)`() {
+        val n = showTitle(series = true)
+        try { pastCast("Episode 1") } finally { dropFake(n) }
+    }
+
+    // ---------------------------------------------------------------- the Search tab's box
+
+    private fun field(): SemanticsNode? = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).fetchSemanticsNodes().firstOrNull()
+    private fun fieldFocused(): Boolean = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText).and(isFocused())).fetchSemanticsNodes().isNotEmpty()
+    private fun inTopBar(n: String?) = n != null && (n in Tab.entries.map { it.label } || n == "Search")
+    private fun waitFor(what: () -> Boolean) { val until = System.currentTimeMillis() + 10_000; while (!what() && System.currentTimeMillis() < until) { Thread.sleep(50); settle() } }
+
+    /** The Search tab as the app draws it on a TV: the top bar over the page, Back going Home from the tab. */
+    private fun showSearch(results: List<String> = emptyList()): String {
+        val api = object : com.lagradost.cloudstream3.MainAPI() {
+            override var name = "FakeFind"; override var mainUrl = "https://fake.example"
+            override suspend fun search(query: String): List<com.lagradost.cloudstream3.SearchResponse> =
+                results.map { newMovieSearchResponse(it, "https://fake.example/${it.hashCode()}", com.lagradost.cloudstream3.TvType.Movie) }
+        }
+        com.lagradost.cloudstream3.APIHolder.allProviders.removeAll { it.name == api.name }
+        com.lagradost.cloudstream3.APIHolder.allProviders.add(api)
+        Nav.select(Tab.SEARCH); Nav.searchQuery = ""; Nav.searchSubmitted = ""; SearchMemory.forget()
+        show {
+            androidx.activity.compose.BackHandler(enabled = Nav.tab != Tab.HOME) { Nav.back() }
+            Box(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxSize().padding(top = TopNavHeight)) { if (Nav.tab == Tab.SEARCH) SearchScreen() }
+                TopNav(Modifier.align(androidx.compose.ui.Alignment.TopCenter))
+            }
+        }
+        return api.name
+    }
+    private val realSuggestions = searchSuggestions
+    private fun endSearch(name: String) {
+        dropFake(name); Nav.searchQuery = ""; Nav.searchSubmitted = ""; Nav.tab = Tab.HOME; searchSuggestions = realSuggestions
+        io.github.sherazi5110.cloudstream.SearchHistory.clear()
+    }
+    private fun selectTopSearch() {
+        val n = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { name(it) == "Search" }
+        assertTrue("the top bar's Search button can be selected", focusNode(n.id, "Search"))
+    }
+
+    @Test fun `search - down from the top bar reaches the box, down and up leave it and come back`() {
+        io.github.sherazi5110.cloudstream.SearchHistory.clear()
+        io.github.sherazi5110.cloudstream.SearchHistory.add("Frieren")
+        val n = showSearch()
+        try {
+            trail.clear()
+            selectTopSearch()
+            go(Key.DirectionDown)
+            assertTrue("▼ from the top bar selects the search box: $trail", fieldFocused())
+            // OK: the keyboard opens; the box keeps the selection.
+            press(Key.DirectionCenter)
+            assertTrue("OK keeps the box selected", fieldFocused())
+            val imm = rule.activity.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            assertTrue("OK opens the keyboard", shadowOf(imm).isSoftInputVisible)
+            val below = go(Key.DirectionDown)
+            assertTrue("▼ leaves the box for the \"Search in\" button under it: $trail", !fieldFocused() && below == "All extensions")
+            var f: String? = below
+            for (i in 0 until 3) { if (f?.contains("Frieren") == true) break; f = go(Key.DirectionDown) }
+            assertTrue("▼ reaches the recent search: $trail", f?.contains("Frieren") == true)
+            for (i in 0 until 4) { if (fieldFocused()) break; go(Key.DirectionUp) }
+            assertTrue("▲ comes back to the box: $trail", fieldFocused())
+            go(Key.DirectionUp)
+            assertTrue("▲ from the box goes to the top bar: $trail", inTopBar(focused()))
+        } finally { endSearch(n) }
+    }
+
+    @Test fun `search - back from the list below goes to the box, then leaves Search`() {
+        io.github.sherazi5110.cloudstream.SearchHistory.clear()
+        io.github.sherazi5110.cloudstream.SearchHistory.add("Frieren")
+        val n = showSearch()
+        try {
+            val recent = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { name(it).contains("Frieren") && !name(it).startsWith("Remove") }
+            assertTrue(focusNode(recent.id, name(recent)))
+            press(Key.Back)
+            assertTrue("Back from the list selects the box: ${focused()}", fieldFocused())
+            assertTrue("still on Search", Nav.tab == Tab.SEARCH)
+            press(Key.Back)
+            assertTrue("Back again leaves Search: ${Nav.tab}", Nav.tab == Tab.HOME)
+        } finally { endSearch(n) }
+    }
+
+    @Test fun `search - the keyboard's Search shows the results and selects the first`() {
+        val n = showSearch(listOf("Found One", "Found Two"))
+        try {
+            selectTopSearch(); go(Key.DirectionDown)
+            assertTrue("the box is selected: $trail", fieldFocused())
+            rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).onFirst().performTextReplacement("found")
+            settle()
+            rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).onFirst().performImeAction()
+            settle()
+            waitFor { focused()?.contains("Found One") == true || rule.onAllNodes(androidx.compose.ui.test.hasText("Found One")).fetchSemanticsNodes().isNotEmpty() && focused() != null && !fieldFocused() }
+            waitFor { focused()?.contains("Found One") == true }
+            assertTrue("the search ran", Nav.searchSubmitted == "found")
+            assertTrue("the first result is selected (not the box, not the top bar): ${focused()}", focused()?.contains("Found One") == true)
+            press(Key.Back)
+            assertTrue("Back from the results selects the box: ${focused()}", fieldFocused())
+        } finally { endSearch(n) }
+    }
+
+    @Test fun `search - suggestions are reached with the remote and OK searches`() {
+        searchSuggestions = { q -> listOf("$q: Beyond Journey", "$q Season 2") }
+        val n = showSearch(listOf("Found One"))
+        try {
+            selectTopSearch(); go(Key.DirectionDown)
+            assertTrue("the box is selected: $trail", fieldFocused())
+            rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).onFirst().performTextReplacement("Frieren")
+            waitFor { rule.onAllNodes(androidx.compose.ui.test.hasText("Frieren: Beyond Journey")).fetchSemanticsNodes().isNotEmpty() }
+            var f: String? = null
+            for (i in 0 until 3) { f = go(Key.DirectionDown); if (f?.contains("Beyond Journey") == true) break }
+            assertTrue("▼ reaches the first suggestion: $trail", f?.contains("Beyond Journey") == true)
+            assertTrue("▼ to the next one: $trail", go(Key.DirectionDown)?.contains("Season 2") == true)
+            press(Key.DirectionCenter)
+            assertTrue("OK searches the suggestion: ${Nav.searchSubmitted}", Nav.searchSubmitted == "Frieren Season 2")
+            waitFor { focused()?.contains("Found One") == true }
+            assertTrue("then the first result is selected: ${focused()}", focused()?.contains("Found One") == true)
+        } finally { endSearch(n) }
     }
 }

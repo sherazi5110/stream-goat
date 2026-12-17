@@ -48,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -121,6 +123,9 @@ fun CatalogScreen(screen: Screen.Catalog) {
     }
 }
 
+/** Where Search's suggestions come from (tests put their own here). */
+internal var searchSuggestions: suspend (String) -> List<String> = { io.github.sherazi5110.cloudstream.Metadata.suggestions(it) }
+
 /** Search across every extension; each extension's results appear as soon as it answers. */
 @Composable
 fun SearchScreen() {
@@ -139,9 +144,17 @@ fun SearchScreen() {
         suggestions = emptyList()
         if (typed.trim().length < 2 || typed.trim() == query.trim()) return@LaunchedEffect
         delay(220)
-        suggestions = io.github.sherazi5110.cloudstream.Metadata.suggestions(typed)
+        suggestions = searchSuggestions(typed)
     }
-    val submit: (String) -> Unit = { q -> SearchMemory.forget(); Nav.searchQuery = q; Nav.searchSubmitted = q.trim(); suggestions = emptyList(); focusManager.clearFocus() }
+    // TV: the first result takes the selection when it arrives after a search, unless you moved away meanwhile
+    // (the selection used to fall back onto the box or the microphone, and ▼ had to find the results).
+    var toFirstResult by remember { mutableStateOf(false) }
+    var topFocused by remember { mutableStateOf(false) }
+    val firstResult = remember { FocusRequester() }
+    val scopeButton = remember { FocusRequester() }
+    val submit: (String) -> Unit = { q -> SearchMemory.forget(); Nav.searchQuery = q; Nav.searchSubmitted = q.trim(); suggestions = emptyList(); toFirstResult = isTv; focusManager.clearFocus() }
+    // Back from the suggestions or results selects the box first; Back there leaves Search (it went Home at once).
+    val (belowBox, boxArea) = backToHeaderPair(focus)
 
     // Home's Search button searches only the extension Home shows; the Search tab searches all of them.
     val scope = Nav.searchScope
@@ -161,10 +174,22 @@ fun SearchScreen() {
         run.finished = true
     }
     LaunchedEffect(Unit) { if (!isTv && query.isBlank()) runCatching { focus.requestFocus() } }
+    val hasResults = results.isNotEmpty()
+    LaunchedEffect(hasResults) {
+        if (!hasResults || !toFirstResult) return@LaunchedEffect
+        try {
+            repeat(5) {
+                if (!topFocused && FocusKeeper.rootHasFocus) return@LaunchedEffect
+                if (runCatching { firstResult.requestFocus() }.isSuccess) return@LaunchedEffect
+                delay(60)
+            }
+        } finally { toFirstResult = false }
+    }
 
     // Say it instead of typing: the words become the search.
     val voice = rememberVoiceInput("Say a film or show") { said -> submit(said) }
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(Modifier.onFocusChanged { topFocused = it.hasFocus }) {
         OutlinedTextField(
             // The text being typed (the search that ran is Nav.searchSubmitted).
             value = typed,
@@ -182,7 +207,11 @@ fun SearchScreen() {
             keyboardActions = KeyboardActions(onSearch = { submit(typed) }),
             colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surface, focusedContainerColor = Palette.surface,
                 unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
-            modifier = Modifier.tvKeyboard().fillMaxWidth().padding(16.dp).focusRequester(focus),
+            // remoteStop: ▼ from the top bar lands on the box itself (it went to the microphone inside it).
+            // ▼ from the box: the "Search in" button just under it (the wide box skipped it for the list below, and
+            // nothing else reached it).
+            modifier = boxArea.tvKeyboard().fillMaxWidth().padding(16.dp).remoteStop().focusRequester(focus)
+                .focusProperties { down = scopeButton },
         )
         // Where to search: every extension, or one you pick.
         var picking by remember { mutableStateOf(false) }
@@ -191,10 +220,12 @@ fun SearchScreen() {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Text("Search in", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
-            PillButton(scopedApi?.name ?: "All extensions", Icons.Filled.ArrowDropDown, primary = false, compact = true) { picking = true }
+            PillButton(scopedApi?.name ?: "All extensions", Icons.Filled.ArrowDropDown, Modifier.focusRequester(scopeButton), primary = false, compact = true) { picking = true }
             if (scopedApi != null) PillButton("All", null, primary = false, compact = true) { SearchMemory.forget(); Nav.searchScope = null }
         }
         if (picking) SearchScopeDialog(onPick = { name -> picking = false; SearchMemory.forget(); Nav.searchScope = name }, onClose = { picking = false })
+        }
+        Column(belowBox.weight(1f)) {
         if (suggestions.isNotEmpty()) Column(
             Modifier.padding(horizontal = 16.dp).fillMaxWidth().background(Palette.surfaceHigh, RoundedCornerShape(14.dp)).padding(6.dp),
         ) {
@@ -217,19 +248,27 @@ fun SearchScreen() {
             // One extension: its results as a grid.
             scopedApi != null -> LazyVerticalGrid(GridCells.Adaptive(if (isWide) 140.dp.poster else 112.dp.poster), state = run.grid,
                 contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + LocalBottomInset.current), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                uniqueItems(results.flatMap { it.second }, key = { it.url }) { item -> PosterCard(item, 200.dp, Modifier.fillMaxWidth()) { openTitle(item) } }
+                val firstUrl = results.firstOrNull()?.second?.firstOrNull()?.url
+                uniqueItems(results.flatMap { it.second }, key = { it.url }) { item ->
+                    PosterCard(item, 200.dp, Modifier.fillMaxWidth().then(if (item.url == firstUrl) Modifier.focusRequester(firstResult) else Modifier)) { openTitle(item) }
+                }
             }
             else -> androidx.compose.foundation.lazy.LazyColumn(state = run.list, contentPadding = PaddingValues(bottom = 24.dp + LocalBottomInset.current)) {
                 uniqueItems(results, key = { it.first.name }) { (api, list) ->
+                    val firstRow = results.firstOrNull()?.first?.name == api.name
                     Column(Modifier.padding(top = 8.dp)) {
                         SectionTitle("${api.name} · ${list.size}", Modifier.padding(horizontal = 16.dp))
                         LazyRow(state = run.row(api.name), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            uniqueItems(list, key = { it.url }) { item -> PosterCard(item, if (isWide) 140.dp.poster else 112.dp.poster) { openTitle(item) } }
+                            uniqueItems(list, key = { it.url }) { item ->
+                                PosterCard(item, if (isWide) 140.dp.poster else 112.dp.poster,
+                                    if (firstRow && item.url == list.first().url) Modifier.focusRequester(firstResult) else Modifier) { openTitle(item) }
+                            }
                         }
                     }
                 }
                 if (searching > 0) item { Text("Still searching $searching extension(s)…", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(16.dp)) }
             }
+        }
         }
     }
 }

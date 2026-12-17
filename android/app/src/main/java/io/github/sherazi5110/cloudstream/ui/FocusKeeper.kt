@@ -248,7 +248,12 @@ object FocusKeeper {
         val from = current?.bounds() ?: return false
         val below = items.filter { !it.area.overlay && !it.area.nav && it.alive }.mapNotNull { i -> i.bounds()?.let { i to it } }
             .filter { (_, b) -> b.top >= from.bottom - 4 && b.height > 0 && b.width > 0 }
-        val pick = below.minByOrNull { (_, b) -> val dx = b.center.x - from.center.x; val dy = (b.top - from.bottom) * 3f; dx * dx + dy * dy }?.first ?: return false
+        // Sideways: how far the item's own span is (0 when it's right below): a wide search box under Search wins
+        // over the microphone button inside its far end.
+        val pick = below.minByOrNull { (_, b) ->
+            val dx = when { from.center.x < b.left -> b.left - from.center.x; from.center.x > b.right -> from.center.x - b.right; else -> 0f }
+            val dy = (b.top - from.bottom) * 3f; dx * dx + dy * dy
+        }?.first ?: return false
         return tryFocus(pick)
     }
 

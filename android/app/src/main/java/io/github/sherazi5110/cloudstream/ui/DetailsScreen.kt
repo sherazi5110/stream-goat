@@ -328,8 +328,10 @@ private fun Details(api: MainAPI, r: LoadResponse) {
                             SectionTitle("Cast", Modifier.padding(horizontal = edge))
                             TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = edge, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                                 items(cast.take(30)) { (name, role, photo) ->
-                                    Column(Modifier.width(104.dp).card(RoundedCornerShape(12.dp)) { Nav.search(name) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                                        NetImage(photo, Modifier.size(92.dp).clip(CircleShape))
+                                    // Just to look at: not a button (the remote skips it, a tap does nothing).
+                                    Column(Modifier.width(104.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                                        // An extension's own photos may need its headers (like its posters); TMDB's don't mind them.
+                                        NetImage(photo, Modifier.size(92.dp).clip(CircleShape), headers = r.posterHeaders?.takeIf { photo?.contains("image.tmdb.org") != true })
                                         Text(name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
                                         role?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                                     }
