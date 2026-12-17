@@ -292,7 +292,7 @@ class PlayerController(
             when (event) {
                 is LinkEvent.Link -> {
                     val link = event.link
-                    // Torrents play only with torrent streaming on (Settings → Player); otherwise they're counted, to say so.
+                    // Torrents play only with torrent streaming on (Settings → Metadata & integrations → Torrents); otherwise they're counted, to say so.
                     if (!torrentPlayable(link)) {
                         skippedTorrents++
                         return@collect
@@ -321,8 +321,8 @@ class PlayerController(
                         if (autoPlay && current == null) ranked().firstOrNull()?.let { play(it) }
                     }
                     if (links.isEmpty()) searchError = if (skippedTorrents > 0)
-                        "Only torrent sources were found ($skippedTorrents). Sign in to a debrid service (Settings → Player → Debrid service) " +
-                            "or turn on Settings → Player → Torrent streaming."
+                        "Only torrent sources were found ($skippedTorrents). Sign in to a debrid service (Settings → Metadata & integrations → Debrid service) " +
+                            "or turn on Settings → Metadata & integrations → Torrent streaming."
                     else searchError ?: "No sources found"
                 }
             }

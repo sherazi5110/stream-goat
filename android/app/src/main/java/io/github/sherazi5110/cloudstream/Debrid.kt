@@ -17,7 +17,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
 
 /**
- * Debrid services (Settings → Player → Debrid service): torrent sources (Torrentio and other Stremio add-ons, magnet
+ * Debrid services (Settings → Metadata & integrations → Debrid service): torrent sources (Torrentio and other Stremio add-ons, magnet
  * links from extensions) play through the user's own Real-Debrid, TorBox, AllDebrid or Premiumize account as normal
  * HTTPS streams, instead of this device joining the torrent. Nothing is uploaded from here and no peer sees this
  * device. Sign-in is by a code shown on screen (opened on a phone) where the service offers that without an app
@@ -129,7 +129,7 @@ object Debrid {
      * source knew it). [onStep] gets short texts to show while it works ("Adding it to TorBox…").
      */
     suspend fun resolve(magnet: String, want: Want = Want(), onStep: (String) -> Unit = {}): String {
-        val c = creds() ?: throw Problem("Sign in to a debrid service in Settings → Player first", signedOut = true)
+        val c = creds() ?: throw Problem("Sign in to a debrid service in Settings → Metadata & integrations → Debrid service first", signedOut = true)
         val hash = hashOf(magnet) ?: throw Problem("This torrent has no info hash")
         val w = want.copy(fileName = want.fileName ?: param(magnet, "dn"), fileIdx = want.fileIdx ?: param(magnet, "so")?.toIntOrNull())
         val key = "${c.kind}|$hash|${w.fileName}|${w.fileIdx}|${w.season}|${w.episode}"
@@ -281,7 +281,7 @@ object Debrid {
             val msg = o?.optString("error").orEmpty()
             note("Real-Debrid: HTTP ${r.code} error_code $code $msg")
             throw when (code) {
-                8 -> Problem("Real-Debrid signed this device out. Sign in again in Settings → Player → Debrid service.", signedOut = true)
+                8 -> Problem("Real-Debrid signed this device out. Sign in again in Settings → Metadata & integrations → Debrid service.", signedOut = true)
                 9, 14 -> Problem("Real-Debrid refused it: the account is locked or not premium")
                 20 -> Problem("This needs a premium Real-Debrid account")
                 21 -> Problem("Real-Debrid has too many active downloads on your account. Remove some on real-debrid.com/torrents.")

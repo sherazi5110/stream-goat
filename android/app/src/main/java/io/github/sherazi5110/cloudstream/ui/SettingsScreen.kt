@@ -105,7 +105,7 @@ enum class Section(val title: String, val text: String, val icon: ImageVector) {
     WETRAKR("WeTrakr sync", "Mark what you watch on WeTrakr", Icons.Filled.Sync),
     TRACKING("Tracking", "AniList, MyAnimeList, Simkl", Icons.Filled.Sync),
     HIDDEN("Hidden content", "Titles you hid, with Restore", Icons.Filled.VisibilityOff),
-    METADATA("Metadata & integrations", "TMDB, IMDb ratings, AniList", Icons.Filled.Star),
+    METADATA("Metadata & integrations", "TMDB, IMDb ratings, AniList, debrid, torrents", Icons.Filled.Star),
     NETWORK("Network", "DNS over HTTPS, cookies", Icons.Filled.Public),
     LOGS("App logs", "What the app recorded, to copy or share", Icons.Filled.BugReport),
     ABOUT("About", "Version, source code", Icons.Filled.Info),
@@ -510,8 +510,7 @@ private fun PlayerSection() {
         zoomMode = it; Settings.playerZoom = it
     }
     Hint("The player's resize button switches between Fit, Fill and Stretch with one tap.")
-    DebridSettings()
-    TorrentSettings()
+    Hint("Debrid services and torrent streaming are in Settings → Metadata & integrations.")
 }
 
 /** Settings → Music: the charts' country and languages, background play, quality, and the setup again. */
@@ -740,6 +739,8 @@ private fun LiveTvSection() {
 
 @Composable
 private fun MetadataSection() {
+    DebridSettings()
+    TorrentSettings()
     AiTranslationSettings()
     Heading("MDBList")
     var mdbKey by remember { mutableStateOf(Settings.mdblistKey) }
@@ -904,7 +905,7 @@ private fun AboutSection() {
     Hint("Profile avatars from DiceBear (dicebear.com): Adventurer and Lorelei by Lisa Wischofsky, Big Smile by Ashley Seo, Micah by Micah Lanier, Personas by Draftbit (CC BY 4.0; Lorelei CC0), Notionists by Zoish (CC0), Avataaars by Pablo Stanley (free for any use).")
 }
 
-/** Settings → Player → Torrents: off until the person has read what it means. */
+/** Settings → Metadata & integrations → Torrents: off until the person has read what it means. */
 @Composable
 private fun TorrentSettings() {
     Heading("Torrents")

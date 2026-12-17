@@ -43,7 +43,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
- * Settings → Player → Debrid service: pick Real-Debrid, TorBox, AllDebrid or Premiumize, then sign in with a code
+ * Settings → Metadata & integrations → Debrid service: pick Real-Debrid, TorBox, AllDebrid or Premiumize, then sign in with a code
  * shown here (opened on a phone: no typing with the remote) or with the account's API key. Signed in, torrent sources
  * play through that account. See [Debrid].
  */

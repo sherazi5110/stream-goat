@@ -391,8 +391,8 @@ private fun StremioTab() {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Text("Add-ons are installed by the address of their manifest.json (or a stremio:// link). Streams from every add-on that has them " +
-                "play in the built-in player. Torrent add-ons such as Torrentio: sign in to your debrid service in Settings → Player → " +
-                "Debrid service (or set the add-on up with it at its configure page), or turn on Settings → Player → Torrent streaming.",
+                "play in the built-in player. Torrent add-ons such as Torrentio: sign in to your debrid service in Settings → Metadata & " +
+                "integrations → Debrid service (or set the add-on up with it at its configure page), or turn on Settings → Metadata & integrations → Torrent streaming.",
                 style = MaterialTheme.typography.bodySmall)
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.tvKeyboard().weight(1f), placeholder = { Text("https://…/manifest.json") })
