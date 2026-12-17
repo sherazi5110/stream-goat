@@ -269,6 +269,7 @@ object YtSession {
         if (translating != null) return
         val name = io.github.sherazi5110.cloudstream.SubtitleTranslator.languageName(lang)
         translating = name
+        val video = item?.videoId
         App.toast(if (io.github.sherazi5110.cloudstream.AiTranslator.ready) "Translating captions to $name with AI…" else "Translating captions to $name…")
         App.scope.launch {
             try {
@@ -283,6 +284,8 @@ object YtSession {
                     App.scope.launch(Dispatchers.Main) { if (translating != null) translating = "$name ($p%)" }
                 }
                 withContext(Dispatchers.Main) {
+                    // Another video started meanwhile: its captions stay as they are.
+                    if (item?.videoId != video) return@withContext
                     subtitles = subtitles + SubtitleFile("${from.lang} → $name", android.net.Uri.fromFile(out).toString())
                     pickSubtitle(subtitles.lastIndex)
                     val aiError = io.github.sherazi5110.cloudstream.SubtitleTranslator.lastAiError

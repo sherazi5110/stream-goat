@@ -75,7 +75,9 @@ internal fun LiveChannelList(
     var selected by remember { mutableStateOf<LiveTv.Channel?>(null) }
     var sheet by remember { mutableStateOf<LiveTv.Channel?>(null) }
     val tv = isTv
-    val info = selected ?: shown.firstOrNull()
+    // The selected channel as the list has it now: after a filter, a search or hiding it, the panel kept showing (and
+    // Watch now played) a channel no longer in the list.
+    val info = selected?.let { s -> shown.firstOrNull { it.key == s.key } } ?: shown.firstOrNull()
     Column(Modifier.fillMaxSize().padding(start = if (phone) 12.dp else 20.dp, end = if (phone) 12.dp else 20.dp, top = 4.dp, bottom = if (phone) 0.dp else 12.dp)) {
         toolbar()
         if (phone) LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

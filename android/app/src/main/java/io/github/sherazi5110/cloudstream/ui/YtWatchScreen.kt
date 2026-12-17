@@ -201,7 +201,7 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
         }
     }
 
-    if (wide) Row(Modifier.fillMaxSize().statusBarsPadding().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    if (wide) Row(Modifier.fillMaxSize().ytMediaKeys(player).statusBarsPadding().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         LazyColumn(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item { stage(Modifier.fillMaxWidth()) }
             item { Details(item, meta, scope) }
@@ -210,7 +210,7 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
         Glass(Modifier.width(if (isTv) 400.dp else 360.dp).fillMaxHeight()) {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp), content = side)
         }
-    } else LazyColumn(Modifier.fillMaxSize().statusBarsPadding(), contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 100.dp + LocalBottomInset.current),
+    } else LazyColumn(Modifier.fillMaxSize().ytMediaKeys(player).statusBarsPadding(), contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 100.dp + LocalBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item { stage(Modifier.fillMaxWidth()) }
         item { Details(item, meta, scope) }

@@ -79,6 +79,11 @@ object FocusKeeper {
     internal var windowFocused: () -> Boolean = { true }
     /** Set by a screen while nothing should be selected (the player with its controls hidden). */
     var paused = false
+    /**
+     * The startup intro (drawn outside the app's root) has the selection: the remote's keys are for it alone, so an
+     * arrow doesn't bring a card back under it, and Home selects its Play button only once the intro has gone.
+     */
+    var introFocused by androidx.compose.runtime.mutableStateOf(false)
     /** How long a screen gets to choose its own selection before this steps in. */
     internal var settle = 150L
 
@@ -187,6 +192,8 @@ object FocusKeeper {
     /** The selection was lost: put it back (if nothing else has taken it in the meantime). */
     internal fun restore() {
         if (!active() || paused) { waiting = false; return }
+        // The startup intro has the remote: nothing is put back under it until it's gone (it took the selection back).
+        if (introFocused) { waiting = true; return }
         if (returnBounds != null) return   // Back is bringing the remembered item back
 
         if (!windowFocused()) { waiting = true; return }
@@ -331,7 +338,7 @@ object FocusKeeper {
      * the one nearest to it, gets the selection back, and this key press is used for that. True when it did.
      */
     fun arrowWithoutSelection(): Boolean {
-        if (!active() || rootHasFocus) return false
+        if (!active() || rootHasFocus || introFocused) return false
         val cur = current
         if (cur != null && cur.alive && tryFocus(cur)) return true
         return nearest(currentBounds, pool(overlays.lastOrNull(), cur?.area ?: PAGE))?.let { tryFocus(it) } == true
@@ -498,7 +505,10 @@ fun Modifier.tvKeyboard(): Modifier = composed {
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     this.onPreviewKeyEvent { e ->
         val ok = e.key == androidx.compose.ui.input.key.Key.DirectionCenter || e.key == androidx.compose.ui.input.key.Key.Enter ||
-            e.key == androidx.compose.ui.input.key.Key.NumPadEnter
+            e.key == androidx.compose.ui.input.key.Key.NumPadEnter || e.key == androidx.compose.ui.input.key.Key.ButtonA
+        // A pop-up (Edit profile, PIN, names…) is its own window: its keys never reach MainActivity, so the box's
+        // keyboard request kept waiting for OK there and the keyboard never opened. The box tells TvKeyboard itself.
+        if (ok && e.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) TvKeyboard.okPressed()
         if (ok && e.type == androidx.compose.ui.input.key.KeyEventType.KeyUp) keyboard?.show()
         false
     }

@@ -10,7 +10,12 @@ import java.util.concurrent.Executors
 object KeepAwake {
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "keep-awake").apply { isDaemon = true } }
     @Volatile private var held = false
-    private var process: Process? = null
+    @Volatile private var process: Process? = null
+
+    init {
+        // Quitting while a video plays: Linux's systemd-inhibit would otherwise outlive the app and keep the screen on.
+        Runtime.getRuntime().addShutdownHook(Thread({ process?.destroy() }, "keep-awake-exit"))
+    }
 
     private interface Kernel32 : com.sun.jna.Library { fun SetThreadExecutionState(flags: Int): Int }
     private val kernel32: Kernel32? by lazy { runCatching { com.sun.jna.Native.load("kernel32", Kernel32::class.java) }.getOrNull() }

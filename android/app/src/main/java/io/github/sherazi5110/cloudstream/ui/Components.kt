@@ -229,7 +229,10 @@ fun TvRowScroll(
 fun MouseScrollArrows(state: androidx.compose.foundation.gestures.ScrollableState, content: @Composable () -> Unit) {
     var hovered by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
-    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.pointerInput(Unit) {
+    // Right-to-left (Urdu): the row's later cards are on the left, so a drag moves it the other way round (it went
+    // against the mouse).
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.pointerInput(rtl) {
         // Seen before the cards: hold the mouse button and drag to move the row (as in the official app);
         // a drag doesn't open the card it started on.
         var downX = 0f
@@ -251,7 +254,7 @@ fun MouseScrollArrows(state: androidx.compose.foundation.gestures.ScrollableStat
                             if (!dragging && kotlin.math.abs(c.position.x - downX) > viewConfiguration.touchSlop) dragging = true
                             // Dragging up or down (scrolling the page) mustn't open the poster it started on either.
                             if (!moved && kotlin.math.abs(c.position.y - downY) > viewConfiguration.touchSlop) moved = true
-                            if (dragging) { state.dispatchRawDelta(lastX - c.position.x); c.consume() }
+                            if (dragging) { state.dispatchRawDelta(if (rtl) c.position.x - lastX else lastX - c.position.x); c.consume() }
                             lastX = c.position.x
                         }
                     }

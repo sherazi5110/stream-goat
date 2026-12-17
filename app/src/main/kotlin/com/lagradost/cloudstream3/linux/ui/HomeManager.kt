@@ -39,7 +39,7 @@ class HomeManager(private val providers: List<MainAPI>, focus: MainAPI?) : Stack
     )
 
     init {
-        val scrim = Region().apply { styleClass += "scrim"; onClick { Nav.window.closeOverlay() } }
+        val scrim = Region().apply { styleClass += "scrim"; onClick(false) { Nav.window.closeOverlay() } }
         val scroll = pageScroll(body).apply {
             maxHeightProperty().bind(Nav.window.heightProperty().multiply(0.66))
             prefViewportHeightProperty().bind(body.heightProperty())
@@ -61,23 +61,26 @@ class HomeManager(private val providers: List<MainAPI>, focus: MainAPI?) : Stack
     // ---------- page 1: providers ----------
 
     private fun showProviders() {
-        title.text = "Home screen"
-        subtitle.text = if (multiFeed) "Pick extensions for your feed, in order. Use the tune button to choose each one's catalogs."
-            else "Choose the extension Home opens with. Use the tune button to choose its catalogs."
-        val feedSwitch = hbox(12.0, vbox(2.0, label("Combine extensions into one feed", "bold"),
-            label("Show catalogs from several extensions together on Home", "faint", "small")), spacer(),
-            Switch(multiFeed) { multiFeed = it; showProviders() })
-        val chips = ChipGroup { typeFilter = it; showProviders() }.apply { setItems(types.map { it.first }, typeFilter) }
-        val wanted = types[typeFilter].second
-        val shown = providers.filter { wanted == null || it.supportedTypes.any { t -> t in wanted } }
-        val grid = FlowPane(12.0, 12.0).apply { children.setAll(shown.map { providerCard(it) }) }
-        body.children.setAll(listOfNotNull(
-            feedSwitch.apply { styleClass += "card-row" },
-            if (multiFeed) feedOrder() else null,
-            chips,
-            if (shown.isEmpty()) label("No installed extension offers this type.", "muted") else grid,
-        ))
-        footer.children.setAll(button("Cancel", null, "btn-ghost") { Nav.window.closeOverlay() }, saveButton())
+        // The keyboard focus stays on the same control (an extension, a type chip, the switch).
+        keepFocus(this) {
+            title.text = "Home screen"
+            subtitle.text = if (multiFeed) "Pick extensions for your feed, in order. Use the tune button to choose each one's catalogs."
+                else "Choose the extension Home opens with. Use the tune button to choose its catalogs."
+            val feedSwitch = hbox(12.0, vbox(2.0, label("Combine extensions into one feed", "bold"),
+                label("Show catalogs from several extensions together on Home", "faint", "small")), spacer(),
+                Switch(multiFeed) { multiFeed = it; showProviders() })
+            val chips = ChipGroup { typeFilter = it; showProviders() }.apply { setItems(types.map { it.first }, typeFilter) }
+            val wanted = types[typeFilter].second
+            val shown = providers.filter { wanted == null || it.supportedTypes.any { t -> t in wanted } }
+            val grid = FlowPane(12.0, 12.0).apply { children.setAll(shown.map { providerCard(it) }) }
+            body.children.setAll(listOfNotNull(
+                feedSwitch.apply { styleClass += "card-row" },
+                if (multiFeed) feedOrder() else null,
+                chips,
+                if (shown.isEmpty()) label("No installed extension offers this type.", "muted") else grid,
+            ))
+            footer.children.setAll(button("Cancel", null, "btn-ghost") { Nav.window.closeOverlay() }, saveButton())
+        }
     }
 
     private fun providerCard(api: MainAPI): Node {
@@ -127,9 +130,11 @@ class HomeManager(private val providers: List<MainAPI>, focus: MainAPI?) : Stack
         val list = entries(api)
         title.text = "Customize ${api.name}"
         subtitle.text = "Turn catalogs on or off, and drag (or use the arrows) to change their order on Home."
+        val fromKeys = isInside(scene?.focusOwner, this)
         val rows = VBox(8.0)
-        fun render() {
-            rows.children.setAll(list.mapIndexed { i, entry -> catalogRow(list, i, entry, ::render) })
+        // The keyboard focus stays on the same row's control (a switch) when the rows are redrawn.
+        fun render() = keepFocus(rows) {
+            rows.children.setAll(list.mapIndexed { i, entry -> catalogRow(list, rows, i, entry, ::render) })
         }
         render()
         val bulk = hbox(10.0,
@@ -145,10 +150,28 @@ class HomeManager(private val providers: List<MainAPI>, focus: MainAPI?) : Stack
             if (list.isEmpty()) label("${api.name} has no catalogs.", "muted") else bulk,
             rows,
         )
-        footer.children.setAll(button("Back", Icons.BACK, "btn-ghost") { showProviders() }, saveButton())
+        footer.children.setAll(button("Back", Icons.BACK, "btn-ghost") {
+            val keys = isInside(scene?.focusOwner, this)
+            showProviders()
+            // Back on this extension's tune button: by its place, the focus landed on Cancel, one press from losing every change.
+            if (keys) lookup("#tune-" + api.name.filter { it.isLetterOrDigit() })?.let { it.requestFocus(); revealInSheet(it) }
+        }, saveButton())
+        // Opened with the keyboard (its tune button is gone): on to the first control here.
+        if (fromKeys) { applyCss(); focusables(body).firstOrNull()?.requestFocus() }
     }
 
-    private fun catalogRow(list: MutableList<Catalogs.Entry>, i: Int, entry: Catalogs.Entry, render: () -> Unit): Node {
+    private fun revealInSheet(n: Node) =
+        generateSequence(n.parent) { it.parent }.filterIsInstance<javafx.scene.control.ScrollPane>().forEach { it.reveal(n) }
+
+    private fun catalogRow(list: MutableList<Catalogs.Entry>, rows: VBox, i: Int, entry: Catalogs.Entry, render: () -> Unit): Node {
+        // An arrow moved the row: the keyboard focus moves with it (its same arrow, or the other one at the end of the list).
+        fun moveBy(by: Int, button: Int, keys: Boolean) {
+            move(list, i, by); render()
+            if (!keys) return
+            val moved = rows.children.getOrNull(i + by) as? javafx.scene.Parent ?: return
+            val own = moved.childrenUnmodifiable.getOrNull(button)
+            (own?.takeIf { !it.isDisabled } ?: moved.childrenUnmodifiable.getOrNull(if (button == 4) 5 else 4))?.requestFocus()
+        }
         val handle = icon(Icons.DRAG, 18.0).apply { styleClass += "drag-handle" }
         val name = entry.section.name.ifBlank { "Home" }
         val row = hbox(12.0,
@@ -156,8 +179,8 @@ class HomeManager(private val providers: List<MainAPI>, focus: MainAPI?) : Stack
             label("${i + 1}.", "faint").apply { minWidth = 26.0 },
             label(name, if (entry.enabled) "bold" else "muted"),
             spacer(),
-            button(null, Icons.ARROW_UP, "btn-ghost", "btn-small") { move(list, i, -1); render() }.apply { isDisable = i == 0 },
-            button(null, Icons.ARROW_DOWN, "btn-ghost", "btn-small") { move(list, i, 1); render() }.apply { isDisable = i == list.lastIndex },
+            button(null, Icons.ARROW_UP, "btn-ghost", "btn-small") {}.apply { setOnAction { moveBy(-1, 4, isFocused) }; isDisable = i == 0 },
+            button(null, Icons.ARROW_DOWN, "btn-ghost", "btn-small") {}.apply { setOnAction { moveBy(1, 5, isFocused) }; isDisable = i == list.lastIndex },
             Switch(entry.enabled) { on -> list[list.indexOf(entry)] = entry.copy(enabled = on); render() },
         ).apply { styleClass += "catalog-row"; if (!entry.enabled) styleClass += "off" }
 

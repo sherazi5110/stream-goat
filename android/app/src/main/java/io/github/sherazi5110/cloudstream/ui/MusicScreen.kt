@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyHorizontalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -165,6 +166,13 @@ object MusicUi {
 
 private val PageSide @Composable get() = if (isWide) 40.dp else 16.dp
 
+/**
+ * The player docked beside the pages: TVs and tablets. A phone on its side is wide too, but too short for it (it was
+ * cut off): it gets the mini player and the full-screen player instead.
+ */
+private val dockedPlayer: Boolean
+    @Composable get() = isTv || (isWide && androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600)
+
 @Composable
 fun MusicScreen() {
     val scope = rememberCoroutineScope()
@@ -203,6 +211,10 @@ fun MusicScreen() {
         }
     }
 
+    // The full-screen player isn't there beside a docked player or with nothing loaded: it stayed marked open, so
+    // the first Back did nothing (and it popped up again later).
+    val dock = dockedPlayer
+    LaunchedEffect(dock, Music.current == null) { if (dock || Music.current == null) MusicUi.playerOpen = false }
     BackHandler(MusicUi.playerOpen || MusicUi.searching || MusicUi.mood != null || MusicUi.openList != null) {
         when {
             MusicUi.playerOpen -> MusicUi.playerOpen = false
@@ -214,7 +226,7 @@ fun MusicScreen() {
 
     // Tablet and TV: the player sits on the right of the section while a song plays (no pop-up, no mini player),
     // with Up next and recommended songs under it; the pages (Home, Explore, Library, search) are on the left.
-    val docked = isWide && Music.current != null
+    val docked = dock && Music.current != null
     Box(Modifier.fillMaxSize().then(if (Palette.isGlass) Modifier
         else Modifier.background(Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.18f), Color.Black, Color.Black))))) {
       Row(Modifier.fillMaxSize()) {
@@ -254,7 +266,7 @@ fun MusicScreen() {
         }
         if (docked) DockedPlayer(Modifier.width(if (isTv) 400.dp else 440.dp))
       }
-        if (!isWide && MusicUi.playerOpen && Music.current != null) FullPlayer()
+        if (!dock && MusicUi.playerOpen && Music.current != null) FullPlayer()
         MusicUi.menuFor?.let { SongMenu(it) }
     }
     MusicUi.saveFor?.let { SaveToPlaylist(it) }
@@ -411,16 +423,18 @@ private fun ExplorePage(openMood: (String) -> Unit) {
 private fun LibraryPage() {
     var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("all") }
     val side = PageSide
-    val rows = buildList {
+    // Each row with its list key: your playlists' keys apart from the built-in lists' (a playlist named "fav", "dl"
+    // or "recent" repeated a key and closed the app).
+    val rows = buildList<Pair<String, Triple<String, String, String>>> {
         if (filter in setOf("all", "playlists")) {
-            add(Triple("fav", "Liked songs", "Auto playlist · ${MusicLibrary.favourites.items.size} songs"))
-            MusicLibrary.playlists.keys.sorted().forEach { add(Triple(it, it, "Playlist · ${MusicLibrary.playlists[it]?.size ?: 0} songs")) }
+            add("lfav" to Triple("fav", "Liked songs", "Auto playlist · ${MusicLibrary.favourites.items.size} songs"))
+            MusicLibrary.playlists.keys.sorted().forEach { add("pl:$it" to Triple(it, it, "Playlist · ${MusicLibrary.playlists[it]?.size ?: 0} songs")) }
         }
-        if (filter in setOf("all", "downloads") && MusicLibrary.downloads.items.isNotEmpty()) add(Triple("dl", "Downloaded", "${MusicLibrary.downloads.items.size} songs · plays without internet"))
-        if (filter in setOf("all", "recent")) add(Triple("recent", "Recently played", "${WebHistory.songs.items.size} songs"))
+        if (filter in setOf("all", "downloads") && MusicLibrary.downloads.items.isNotEmpty()) add("ldl" to Triple("dl", "Downloaded", "${MusicLibrary.downloads.items.size} songs · plays without internet"))
+        if (filter in setOf("all", "recent")) add("lrecent" to Triple("recent", "Recently played", "${WebHistory.songs.items.size} songs"))
         if (filter in setOf("all", "playlists")) {
-            MusicUi.ytmLists.forEach { add(Triple("ytm:" + it.browseId, it.title, it.subtitle.ifBlank { "Your YouTube Music playlist" })) }
-            if (MusicUi.ytmLists.isEmpty()) MusicUi.ytLists.forEach { add(Triple("yt:" + it.playlistId, it.title, "Your YouTube playlist")) }
+            MusicUi.ytmLists.forEach { add("lytm:" + it.browseId to Triple("ytm:" + it.browseId, it.title, it.subtitle.ifBlank { "Your YouTube Music playlist" })) }
+            if (MusicUi.ytmLists.isEmpty()) MusicUi.ytLists.forEach { add("lyt:" + it.playlistId to Triple("yt:" + it.playlistId, it.title, "Your YouTube playlist")) }
         }
     }
     LaunchedEffect(io.github.sherazi5110.cloudstream.yt.Yt.webSignedIn) {
@@ -442,7 +456,8 @@ private fun LibraryPage() {
                     }
                 }
             }
-            items(rows, key = { "l" + it.first }) { (id, name, sub) ->
+            uniqueItems(rows, key = { it.first }) { (_, row) ->
+                val (id, name, sub) = row
                 val cover = MusicUi.listTracks(id).firstOrNull()?.thumbnail
                 Row(Modifier.fillMaxWidth().card(RoundedCornerShape(8.dp)) { MusicUi.openList = id }.padding(horizontal = side, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically) {
@@ -515,7 +530,8 @@ private fun SearchPage(search: (String) -> Unit) {
                     }
                 }
             }
-            items(results.drop(1), key = { "r" + it.url }) { t -> SongRow(t, results) }
+            // uniqueItems: a song listed twice closed the app (repeated key).
+            uniqueItems(results.drop(1), key = { "r" + it.url }) { t -> SongRow(t, results) }
             if (results.isEmpty() && !MusicUi.busy && MusicUi.error == null) item {
                 Text("Search for a song or an artist. Music plays from YouTube, audio only, without ads, and keeps playing in the background.",
                     color = Palette.muted, modifier = Modifier.padding(vertical = 16.dp))
@@ -542,7 +558,7 @@ private fun TrackListPage(title: String, tracks: List<Music.Track>, onBack: () -
             else if (tracks.isEmpty()) Text("Nothing here yet. Tap ⋮ on a song (or long-press it) to like, download or save it.",
                 color = Palette.muted, modifier = Modifier.padding(horizontal = side, vertical = 12.dp))
         }
-        items(tracks, key = { "t" + it.url }) { t -> SongRow(t, tracks, Modifier.padding(horizontal = side), playlist = playlist) }
+        uniqueItems(tracks, key = { "t" + it.url }) { t -> SongRow(t, tracks, Modifier.padding(horizontal = side), playlist = playlist) }
     }
 }
 
@@ -566,7 +582,7 @@ private fun Shelf(title: String, tracks: List<Music.Track>) {
     ShelfTitle(title, "Play all") { Music.play(tracks.first(), tracks) }
     TvRowScroll { rowState ->
         LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = PageSide), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(tracks, key = { title + it.url }) { t ->
+            uniqueItems(tracks, key = { title + it.url }) { t ->
                 Column(Modifier.width(w).card(RoundedCornerShape(8.dp), onLongClick = { MusicUi.menuPlaylist = null; MusicUi.menuFor = t }) { Music.play(t, tracks) }) {
                     Box {
                         NetImage(t.thumbnail, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(8.dp)))
@@ -588,7 +604,7 @@ private fun CardShelf(title: String, cards: List<io.github.sherazi5110.cloudstre
     ShelfTitle(title)
     TvRowScroll { rowState ->
         LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = PageSide), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            items(cards, key = { title + (it.browseId ?: it.videoId) }) { c ->
+            uniqueItems(cards, key = { title + (it.browseId ?: it.videoId) }) { c ->
                 Column(Modifier.width(w).card(RoundedCornerShape(8.dp)) {
                     if (c.browseId != null) MusicUi.openYtm(c)
                     else c.videoId?.let { Music.play(Music.Track("https://www.youtube.com/watch?v=$it", c.title, c.subtitle, c.thumbnail, 0)) }
@@ -739,11 +755,22 @@ private fun FullPlayer() {
         .background(Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.30f), Color.Transparent)))
         .pointerInput(Unit) { detectTapGestures { } }.statusBarsPadding()) {
         if (wide) Row(Modifier.fillMaxSize()) {
-            Column(Modifier.weight(1f).padding(24.dp)) { PlayerMain(t, Modifier.weight(1f)) }
+            androidx.compose.foundation.layout.BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+                // A phone on its side is short: the player's half scrolls, with a smaller cover, so its controls
+                // aren't cut off.
+                if (maxHeight < 480.dp) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 8.dp)) {
+                    PlayerMain(t, Modifier.height(160.dp))
+                } else Column(Modifier.fillMaxSize().padding(24.dp)) { PlayerMain(t, Modifier.weight(1f)) }
+            }
             UpNext(Modifier.weight(1f).fillMaxHeight().padding(top = 12.dp, end = 16.dp))
-        } else Column(Modifier.fillMaxSize().padding(16.dp)) {
-            PlayerMain(t, Modifier.weight(1f))
-            UpNext(Modifier.height(240.dp))
+        } else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().padding(16.dp)) {
+            // Up next shares what the controls (about 310 dp) leave with the cover, up to 240 dp, and is left out on a
+            // short phone: at a fixed 240 dp it squeezed the cover away (and cut off the controls).
+            val upNext = ((maxHeight - 310.dp) * 0.45f).coerceAtMost(240.dp)
+            Column(Modifier.fillMaxSize()) {
+                PlayerMain(t, Modifier.weight(1f))
+                if (upNext >= 100.dp) UpNext(Modifier.height(upNext))
+            }
         }
     }
 }
@@ -867,10 +894,11 @@ private fun UpNext(modifier: Modifier) {
             Text("UP NEXT", style = MaterialTheme.typography.labelLarge, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp))
             Box(Modifier.fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.12f)))
         }
-        items(next.take(50), key = { "n" + it.url }) { t -> SongRow(t, Music.queue) }
+        // uniqueItems: the same song twice in the queue closed the app (repeated key).
+        uniqueItems(next.take(50), key = { "n" + it.url }) { t -> SongRow(t, Music.queue) }
         if (similar.isNotEmpty()) {
             item { Text("Similar songs", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 16.dp, bottom = 6.dp)) }
-            items(similar.take(30), key = { "s" + it.url }) { t -> SongRow(t, listOf(t) + similar.filter { it.url != t.url }) }
+            uniqueItems(similar.take(30), key = { "s" + it.url }) { t -> SongRow(t, listOf(t) + similar.filter { it.url != t.url }) }
         }
     }
 }
@@ -879,8 +907,9 @@ private fun UpNext(modifier: Modifier) {
 @Composable
 fun MiniPlayer(modifier: Modifier = Modifier) {
     val t = Music.current ?: return
-    // Only in the Music tab on phones (tablets and TVs have the docked player there; TVs never get a mini player).
-    if (isTv || Nav.tab != Tab.MUSIC || MusicUi.playerOpen || isWide || Nav.top is Screen.Player) return
+    // Only in the Music tab on phones, also on their side (tablets and TVs have the docked player there; TVs never
+    // get a mini player).
+    if (isTv || Nav.tab != Tab.MUSIC || MusicUi.playerOpen || MusicUi.menuFor != null || dockedPlayer || Nav.top is Screen.Player) return
     Column(modifier.fillMaxWidth().padding(horizontal = 12.dp).dialogGlass(RoundedCornerShape(12.dp)).clip(RoundedCornerShape(12.dp))) {
         // The buttons sit beside the song (→ from it), not inside the bar's selectable area.
         ActionRow(onClick = { Nav.tab = Tab.MUSIC; MusicUi.playerOpen = true }, modifier = Modifier.fillMaxWidth().padding(4.dp),

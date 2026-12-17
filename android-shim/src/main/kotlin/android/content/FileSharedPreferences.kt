@@ -25,12 +25,29 @@ class FileSharedPreferences(private val file: File) : SharedPreferences {
         }
     }
 
+    /**
+     * Writes the file; false when it couldn't be. On Windows an antivirus or the search indexer can hold the file for
+     * a moment (AccessDeniedException), which crashed the app: it's tried again a few times, briefly. If it still
+     * fails, the newest values stay in memory and in the .tmp file, which [load] takes next time when it's newer.
+     */
     @Synchronized
-    private fun save() {
-        file.parentFile.mkdirs()
+    private fun save(): Boolean {
         val tmp = File(file.path + ".tmp")
-        tmp.writeText(JSONObject(values).toString(2))
-        java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        val text = JSONObject(values).toString(2)
+        var last: Exception? = null
+        for (attempt in 0 until 5) {
+            if (attempt > 0) Thread.sleep(10L shl attempt)
+            try {
+                file.parentFile.mkdirs()
+                tmp.writeText(text)
+                java.nio.file.Files.move(tmp.toPath(), file.toPath(), java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                return true
+            } catch (e: java.io.IOException) {
+                last = e
+            }
+        }
+        System.err.println("W/prefs: couldn't save ${file.name}: $last")
+        return false
     }
 
     @Synchronized override fun getAll(): Map<String, *> = HashMap(values)
@@ -63,9 +80,8 @@ class FileSharedPreferences(private val file: File) : SharedPreferences {
                 if (clear) values.clear()
                 removed.forEach { values.remove(it) }
                 changes.forEach { (k, v) -> if (v == null) values.remove(k) else values[k] = v }
-                save()
+                return save()
             }
-            return true
         }
 
         override fun apply() {

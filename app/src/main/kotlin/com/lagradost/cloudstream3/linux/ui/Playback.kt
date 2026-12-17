@@ -37,12 +37,21 @@ object Playback {
 
     fun start(api: MainAPI, response: LoadResponse, playable: Playable, sources: SourceCollector, link: ExtractorLink) {
         Nav.window.closeOverlay()
-        if (Vlc.factory == null) {
+        // mpv plays without VLC: refused only when neither is there. mpv is checked first, as reading VLC waits for
+        // it to start (seconds on Windows), which froze the window.
+        if (!Mpv.available && Vlc.factory == null) {
             sources.cancel()
             Toasts.show("Playing needs VLC's libraries: " + com.lagradost.cloudstream3.linux.Os.vlcHint, seconds = 12.0)
             return
         }
-        active = BuiltinPlayer(api, response, playable, sources, link).also { it.start() }
+        // mpv found but it can't start, and no VLC to fall back on: a clear message instead of a crash.
+        val player = runCatching { BuiltinPlayer(api, response, playable, sources, link) }.getOrElse {
+            android.util.Log.w("player", "can't start: $it")
+            sources.cancel()
+            Toasts.show("mpv couldn't start and VLC isn't installed. To play with VLC: " + com.lagradost.cloudstream3.linux.Os.vlcHint, seconds = 12.0)
+            return
+        }
+        active = player.also { it.start() }
     }
 }
 
@@ -176,9 +185,19 @@ class LoadingScreen(
     }
 
     private fun showList() {
+        // Already open (Enter again on "Choose source", now behind it): not a second list.
+        if (children.any { it is SourcesSheet }) return
         armed = false
         grace.stop()
-        children += SourcesSheet(api, response, playable, sources, onPick = ::play, onClose = { children.removeIf { it is SourcesSheet } })
+        val chooser = actions.children.getOrNull(1)
+        val sheet = SourcesSheet(api, response, playable, sources, onPick = ::play, onClose = {
+            children.removeIf { it is SourcesSheet }
+            // Back on "Choose source" for keyboard and remote users (the focus was in the list that's gone).
+            if (scene != null && !isInside(scene.focusOwner, this@LoadingScreen)) chooser?.takeIf { it.scene != null }?.requestFocus()
+        })
+        children += sheet
+        // Keyboard and remote users go into the list (the focus stayed on the button under it).
+        Nav.window.focusInnerSheet(sheet)
     }
 
     override fun dispose() {
@@ -196,12 +215,12 @@ class SourcesSheet(
     private val sources: SourceCollector,
     private val onPick: (ExtractorLink) -> Unit,
     private val onClose: () -> Unit,
-) : StackPane() {
+) : StackPane(), InnerSheet {
     private val list = VBox(8.0)
     private val status = hbox(10.0)
 
     init {
-        val scrim = Region().apply { styleClass += "scrim"; onClick(onClose) }
+        val scrim = Region().apply { styleClass += "scrim"; onClick(false, onClose) }
         val total = Engine.playables(response).size
         val header = hbox(14.0,
             vbox(4.0, label("Sources", "h2"), label(Playback.title(response, playable, total), "muted").apply { maxWidth = 600.0 }),
@@ -246,7 +265,10 @@ class SourcesSheet(
             })
             return
         }
+        // New sources re-rank the list: the keyboard focus stays on the same source (by its URL), not on whatever is now in its place.
+        val focused = (scene?.focusOwner?.let { o -> list.children.firstOrNull { isInside(o, it) } })?.properties?.get("source.url")
         list.children.setAll(links.mapIndexed { i, link -> row(link, best = i == 0) })
+        if (focused != null) list.children.firstOrNull { it.properties["source.url"] == focused }?.requestFocus()
     }
 
     private fun row(link: ExtractorLink, best: Boolean): Node {
@@ -266,6 +288,7 @@ class SourcesSheet(
         }
         return hbox(14.0, pill, text, spacer(), copy, icon(Icons.PLAY, 20.0).apply { styleClass += "accent-icon" }).apply {
             styleClass += "source-row"
+            properties["source.url"] = link.url
             if (best) styleClass += "best"
             onClick { onPick(link) }
         }

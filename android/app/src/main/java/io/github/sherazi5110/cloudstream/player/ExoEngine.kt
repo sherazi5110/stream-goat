@@ -230,7 +230,8 @@ class ExoEngine(context: Context) : PlaybackEngine {
         val source = if (audio.isEmpty()) video else androidx.media3.exoplayer.source.MergingMediaSource(true, video, *audio.toTypedArray())
         player.setMediaSource(source, r.startMs.coerceAtLeast(0))
         player.prepare()
-        player.playWhenReady = true
+        // Reopened while paused (another quality, a sound setting): it stays paused instead of starting by itself.
+        player.playWhenReady = !r.startPaused
         player.setPlaybackSpeed(r.rate)
         volumePercent = r.volume
         applyVolume()
@@ -279,6 +280,8 @@ class ExoEngine(context: Context) : PlaybackEngine {
             Zoom.STRETCH -> AspectRatioFrameLayout.RESIZE_MODE_FILL
             else -> AspectRatioFrameLayout.RESIZE_MODE_FIT
         }
+        // 16:9 and 4:3 (Settings → Player) did nothing with ExoPlayer: the picture is now drawn in that shape, as VLC does.
+        (playerView as? ShapedPlayerView)?.forcedAspect = when (z) { Zoom.WIDE -> 16f / 9f; Zoom.TV -> 4f / 3f; else -> null }
     }
 
     /** ExoPlayer can't shift audio or subtitles in time: sync works with VLC. */
@@ -374,7 +377,7 @@ class ExoEngine(context: Context) : PlaybackEngine {
 
     override fun reallyEnded() = ended
 
-    override fun createView(context: Context): View = PlayerView(context).apply {
+    override fun createView(context: Context): View = ShapedPlayerView(context).apply {
         useController = false
         setShutterBackgroundColor(android.graphics.Color.BLACK)
         setKeepContentOnPlayerReset(true)
@@ -508,6 +511,22 @@ internal class SubtitleOffset { @Volatile var us = 0L }
 internal class OffsetTextRenderer(renderer: androidx.media3.exoplayer.Renderer, private val offset: SubtitleOffset) :
     androidx.media3.exoplayer.ForwardingRenderer(renderer) {
     override fun render(positionUs: Long, elapsedRealtimeUs: Long) = super.render(positionUs - offset.us, elapsedRealtimeUs)
+}
+
+/** ExoPlayer's view, able to draw the picture as 16:9 or 4:3 whatever the video's own shape (Zoom). */
+@OptIn(UnstableApi::class)
+private class ShapedPlayerView(context: Context) : PlayerView(context) {
+    private var frame: AspectRatioFrameLayout? = null
+    private var own = 0f
+    /** The shape chosen (16:9, 4:3); null: the video's own. */
+    var forcedAspect: Float? = null
+        set(v) { field = v; frame?.setAspectRatio(v ?: own) }
+
+    // PlayerView sets the shape here whenever the video's size changes: the chosen one stays.
+    override fun onContentAspectRatioChanged(contentFrame: AspectRatioFrameLayout?, aspectRatio: Float) {
+        frame = contentFrame; own = aspectRatio
+        super.onContentAspectRatioChanged(contentFrame, forcedAspect ?: aspectRatio)
+    }
 }
 
 private class WithFfmpegAudio(context: Context, private val videoMode: String = "AUTO",

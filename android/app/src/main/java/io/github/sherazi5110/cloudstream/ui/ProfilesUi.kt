@@ -188,8 +188,10 @@ fun ProfileOverlays() {
 private fun WhoIsWatching() {
     var manage by remember { mutableStateOf(false) }
     Dialog(onDismissRequest = { ProfileUi.picker = false }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // Scrolls when it doesn't fit (a phone on its side, many profiles: Manage profiles was cut off), and stays in
+        // the middle when it does.
         Column(
-            Modifier.fillMaxSize().background(Palette.background).padding(24.dp),
+            Modifier.fillMaxSize().background(Palette.background).verticalScroll(rememberScrollState()).padding(24.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
         ) {
             Logo(56.dp)
@@ -253,7 +255,10 @@ fun SimpleDialog(
         Column(Modifier.padding(24.dp).widthIn(max = 560.dp).fillMaxWidth().glassPanel(RoundedCornerShape(22.dp), blur = false).padding(20.dp)) {
             Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 10.dp))
             Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { content() }
-            Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+            // Wraps onto a second line when the buttons don't fit (Report on GitHub · Copy · Cancel · Share on a
+            // small phone pushed Share off the edge).
+            FlowRow(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 extra?.invoke()
                 Spacer(Modifier.weight(1f))
                 PillButton("Cancel", null, primary = false, compact = true) { onClose() }

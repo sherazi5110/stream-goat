@@ -53,6 +53,8 @@ data class OpenRequest(
     val drm: Drm? = null,
     /** Audio served apart from the video (an extension's audioTracks), added as audio tracks. */
     val audioFiles: List<Pair<String, Map<String, String>>> = emptyList(),
+    /** Opens paused: the same source reopened while paused (a quality, sound or engine change) stays paused. */
+    val startPaused: Boolean = false,
 )
 
 /** ClearKey (kid/key) or Widevine/PlayReady (licence server) protection of a source. */

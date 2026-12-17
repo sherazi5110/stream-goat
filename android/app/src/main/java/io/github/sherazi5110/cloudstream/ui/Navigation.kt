@@ -102,8 +102,9 @@ fun TopNav(modifier: Modifier = Modifier) {
                     Modifier.barGlass(RoundedCornerShape(50)).horizontalScroll(rememberScrollState()).padding(6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    // The app's logo (it also goes Home), not a second Home button next to the Home tab.
-                    Box(Modifier.size(44.dp).card(CircleShape, focusScale = 1.08f) { Nav.select(Tab.HOME) }, contentAlignment = Alignment.Center) { Logo(44.dp) }
+                    // Just the app's logo: as a button it only went Home (the tab next to it does), so on Home it seemed to
+                    // do nothing and the remote stopped on it on the way to the tabs.
+                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Logo(44.dp) }
                     if (roomy) Wordmark(Modifier.padding(start = 12.dp, end = 14.dp)) else Spacer(Modifier.width(8.dp))
                     Row(Modifier.background(Color.Black.copy(alpha = 0.25f), RoundedCornerShape(50)).padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)) {

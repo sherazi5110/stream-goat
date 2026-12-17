@@ -120,7 +120,7 @@ object Settings {
 
     /** Preferred maximum quality in pixels; higher sources are ranked below it. 0 = best available. */
     var preferredQuality: Int
-        get() = string("preferred_quality", "1080").toInt()
+        get() = string("preferred_quality", "1080").toIntOrNull() ?: 1080
         set(v) = put("preferred_quality", v)
 
     var dns: DnsProvider
@@ -170,7 +170,7 @@ object Settings {
 
     /** Upper bound for one provider's loadLinks call; links found before it are kept. */
     var sourcesTimeoutSeconds: Int
-        get() = string("sources_timeout", "60").toInt()
+        get() = string("sources_timeout", "60").toIntOrNull() ?: 60
         set(v) = put("sources_timeout", v)
 
     var autoUpdateExtensions: Boolean

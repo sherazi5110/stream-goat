@@ -155,7 +155,10 @@ private fun Details(api: MainAPI, r: LoadResponse) {
         io.github.sherazi5110.cloudstream.Engine.prefetch(api, t.data)
     }
     // Kept when you play an episode and come back (the player replaces this page meanwhile).
-    var season by androidx.compose.runtime.saveable.rememberSaveable(r.url) { mutableStateOf(target?.season ?: seasons.keys.firstOrNull()) }
+    var savedSeason by androidx.compose.runtime.saveable.rememberSaveable(r.url) { mutableStateOf(target?.season ?: seasons.keys.firstOrNull()) }
+    // A season this language doesn't have (the dub has fewer, or Resume is in the other language): its first season,
+    // not an empty episode list.
+    val season = savedSeason.takeIf { it in seasons.keys } ?: seasons.keys.firstOrNull()
     val seasonEpisodes = seasons[season].orEmpty()
     // A long season (One Piece: 1000+ episodes) in ranges of 50, opening on the one with the episode to play next.
     val ranges = remember(seasonEpisodes) { if (seasonEpisodes.size > EPISODE_RANGE) seasonEpisodes.chunked(EPISODE_RANGE) else emptyList() }
@@ -231,8 +234,16 @@ private fun Details(api: MainAPI, r: LoadResponse) {
         }
     }
 
-    val cast = r.actors?.takeIf { it.isNotEmpty() }?.map { Triple(it.actor.name, it.roleString ?: it.voiceActor?.name, it.actor.image) }
-        ?: info?.cast?.takeIf { extras && it.isNotEmpty() }?.map { Triple(it.name, it.role, it.photo) }
+    // Cast photos stayed grey circles: many extensions list the names only. A name without a photo takes TMDB's photo
+    // of that person, and a list with no photos at all gives way to TMDB's cast (with a TMDB key).
+    val tmdbCast = info?.cast?.takeIf { extras && it.isNotEmpty() }
+    val tmdbPhotos = tmdbCast.orEmpty().filter { it.photo != null }.associate { it.name.trim().lowercase() to it.photo }
+    val cast = r.actors?.takeIf { it.isNotEmpty() }?.map { a ->
+        // "//host/…" (no https:) never loaded.
+        val own = a.actor.image?.trim()?.takeIf { it.isNotBlank() && it != "null" }?.let { if (it.startsWith("//")) "https:$it" else it }
+        Triple(a.actor.name, a.roleString ?: a.voiceActor?.name, own ?: tmdbPhotos[a.actor.name.trim().lowercase()])
+    }?.takeIf { list -> tmdbCast == null || list.any { it.third != null } }
+        ?: tmdbCast?.map { Triple(it.name, it.role, it.photo) }
     val similarShown = r.recommendations.isNullOrEmpty() && extras && !info?.similar.isNullOrEmpty()
     val recsShown = !r.recommendations?.let(ContentFilter::filter).isNullOrEmpty()
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -342,7 +353,7 @@ private fun Details(api: MainAPI, r: LoadResponse) {
                         val keys = seasons.keys.toList()
                         if (keys.size > 1 || keys.firstOrNull() != null) Chips(
                             keys.map { k -> (k?.let { "Season $it" } ?: "Episodes") to seasons[k]!!.size }, keys.indexOf(season), edge,
-                        ) { season = keys[it] }
+                        ) { savedSeason = keys[it] }
                         if (ranges.isNotEmpty()) Chips(
                             ranges.map { part -> "${part.first().episode ?: ""}–${part.last().episode ?: ""}".let { l -> if (l == "–") "${ranges.indexOf(part) * EPISODE_RANGE + 1}–${ranges.indexOf(part) * EPISODE_RANGE + part.size}" else l } to null },
                             range.coerceIn(0, ranges.lastIndex), edge,

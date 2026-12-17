@@ -249,9 +249,11 @@ fun LibraryScreen() {
     if (openLibraryDownloads) { openLibraryDownloads = false; tab = 2 }
     // Back inside the list goes to the tabs (My list · History · Downloads) first, then Home.
     val tabFocus = remember { FocusRequester() }
-    val content = backToHeader(tabFocus)
+    // The tabs say when the selection is back on them: else Back, pressed there after a visit to the list, did nothing
+    // the first time.
+    val (content, header) = backToHeaderPair(tabFocus)
     Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(header.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // Local files: phones and tablets with the 64-bit app only (not on TVs or the armeabi-v7a APK).
             (listOf("My list", "History", "Downloads") + listOfNotNull("Local files".takeIf { io.github.sherazi5110.cloudstream.LocalLibrary.available })).forEachIndexed { i, label ->
                 Chip(label, tab == i, if (tab == i) Modifier.focusRequester(tabFocus) else Modifier) { tab = i }

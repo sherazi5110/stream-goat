@@ -374,7 +374,9 @@ fun DownloadChooserDialog() {
         Engine.links(req.api, req.p.data).collect { e ->
             if (e is io.github.sherazi5110.cloudstream.LinkEvent.Link) {
                 val l = e.link
-                val ok = l.source != OfflineApi.SOURCE && (l.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.VIDEO || l.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.M3U8)
+                val ok = l.source != OfflineApi.SOURCE && (l.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.VIDEO || l.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.M3U8 ||
+                    io.github.sherazi5110.cloudstream.Debrid.active && io.github.sherazi5110.cloudstream.Torrents.isTorrent(l) &&
+                    io.github.sherazi5110.cloudstream.Debrid.hashOf(l.url) != null)
                 if (ok && links.none { it.url == l.url }) links.add(l)
             }
             if (e is io.github.sherazi5110.cloudstream.LinkEvent.Done) finished = true
@@ -404,38 +406,48 @@ fun DownloadChooserDialog() {
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
         DialogGlass()
         Column(Modifier.fillMaxWidth(0.92f).then(Modifier.widthIn(max = 980.dp)).fillMaxHeight(0.88f).glassPanel(RoundedCornerShape(22.dp), blur = false).padding(18.dp)) {
-            Text(if (pending != null) "Download: choose the audio" else if (stream == null) "Download: choose a source" else "Download: choose a quality", style = MaterialTheme.typography.titleLarge)
-            Text(if (Engine.playables(req.r).size > 1) "${req.r.name} · ${req.p.label}" else req.r.name, style = MaterialTheme.typography.bodySmall,
-                color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             val sorted = Engine.rank(links.toList())
-            Text(when {
-                pending != null -> "${audios.size} audio languages · the video is saved with the one you pick"
-                stream != null && heights == null -> "Reading ${stream!!.name}'s qualities…"
-                stream != null -> "${stream!!.name} · ${heights!!.size} qualities"
-                !finished && sorted.isEmpty() -> "Looking for sources…"
-                !finished -> "${sorted.size} source(s) so far, still searching…"
-                sorted.isEmpty() -> "No source here can be saved"
-                else -> "${sorted.size} source(s) · ${io.github.sherazi5110.cloudstream.Settings.downloadConnections} connections at once"
-            }, style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 8.dp))
             val tagsOf = remember(sorted.size) { sorted.associate { it.url to SourceFilters.tags(it.name + " " + it.source, it.quality) } }
-            if (stream == null && pending == null && sorted.isNotEmpty()) {
-                androidx.compose.material3.OutlinedTextField(query, { query = it }, singleLine = true,
-                    placeholder = { Text("Search: hindi, english, 1080p, a server's name…") },
-                    leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.Search, null) }, shape = RoundedCornerShape(50),
-                    colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surfaceHigh, focusedContainerColor = Palette.surfaceHigh,
-                        unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
-                    modifier = Modifier.tvKeyboard().fillMaxWidth())
-                val chips = remember(tagsOf) { SourceFilters.chips(tagsOf.values.toList()) }
-                if (chips.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 10.dp)) {
-                    items(chips) { tag ->
-                        val on = tag in picked
-                        Chip(tag, on) { picked = if (on) picked - tag else picked + tag }
+            val chips = remember(tagsOf) { SourceFilters.chips(tagsOf.values.toList()) }
+            val shown = sorted.filter { l -> picked.all { it in tagsOf[l.url].orEmpty() } && SourceFilters.matches("${l.name} ${l.source}", query) }
+            // The title, the search box and the chips scroll with the list: on a phone held sideways they left room
+            // for only a row or two.
+            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                item(key = "#header") {
+                    Column {
+                        Text(if (pending != null) "Download: choose the audio" else if (stream == null) "Download: choose a source" else "Download: choose a quality", style = MaterialTheme.typography.titleLarge)
+                        Text(if (Engine.playables(req.r).size > 1) "${req.r.name} · ${req.p.label}" else req.r.name, style = MaterialTheme.typography.bodySmall,
+                            color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(when {
+                            pending != null -> "${audios.size} audio languages · the video is saved with the one you pick"
+                            stream != null && heights == null -> "Reading ${stream!!.name}'s qualities…"
+                            stream != null -> "${stream!!.name} · ${heights!!.size} qualities"
+                            !finished && sorted.isEmpty() -> "Looking for sources…"
+                            !finished -> "${sorted.size} source(s) so far, still searching…"
+                            sorted.isEmpty() -> "No source here can be saved"
+                            else -> "${sorted.size} source(s) · ${io.github.sherazi5110.cloudstream.Settings.downloadConnections} connections at once"
+                        }, style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(top = 6.dp, bottom = 2.dp))
                     }
                 }
-            }
-            val shown = sorted.filter { l -> picked.all { it in tagsOf[l.url].orEmpty() } && SourceFilters.matches("${l.name} ${l.source}", query) }
-            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (stream == null && pending == null && sorted.isNotEmpty()) {
+                    item(key = "#search") {
+                        androidx.compose.material3.OutlinedTextField(query, { query = it }, singleLine = true,
+                            placeholder = { Text("Search: hindi, english, 1080p, a server's name…") },
+                            leadingIcon = { Icon(androidx.compose.material.icons.Icons.Filled.Search, null) }, shape = RoundedCornerShape(50),
+                            colors = androidx.compose.material3.OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surfaceHigh, focusedContainerColor = Palette.surfaceHigh,
+                                unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
+                            modifier = Modifier.tvKeyboard().fillMaxWidth())
+                    }
+                    if (chips.isNotEmpty()) item(key = "#chips") {
+                        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(vertical = 4.dp)) {
+                            items(chips) { tag ->
+                                val on = tag in picked
+                                Chip(tag, on) { picked = if (on) picked - tag else picked + tag }
+                            }
+                        }
+                    }
+                }
                 val s = stream
                 val waiting = pending
                 if (waiting != null) {

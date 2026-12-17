@@ -156,8 +156,10 @@ class PlayerController(
     private val autoSkipped = mutableSetOf<SkipTimes.Segment>()
 
     val playables = Engine.playables(response)
+    // In the same language only: anime lists every subbed episode, then every dubbed one, so the last subbed
+    // episode went on to the first dubbed one.
     val next: Playable? = playables.indexOfFirst { it.data == playable.data && it.dub == playable.dub }
-        .takeIf { it >= 0 }?.let { playables.getOrNull(it + 1) }
+        .takeIf { it >= 0 }?.let { playables.getOrNull(it + 1) }?.takeIf { it.dub == playable.dub }
 
     init {
         Library.progress(api.name, playable.data)?.let { p ->
@@ -268,7 +270,7 @@ class PlayerController(
         // Ended, or a torrent still joining (it plays on the new player when ready): nothing to reopen.
         if (ended || lastVariantUrl == null && io.github.sherazi5110.cloudstream.Torrents.isTorrent(link)) return true
         restoreTracks = keep
-        play(link, lastVariantUrl)
+        replay(link, lastVariantUrl)
         return true
     }
 
@@ -291,7 +293,7 @@ class PlayerController(
                 is LinkEvent.Link -> {
                     val link = event.link
                     // Torrents play only with torrent streaming on (Settings → Player); otherwise they're counted, to say so.
-                    if (io.github.sherazi5110.cloudstream.Torrents.isTorrent(link) && !io.github.sherazi5110.cloudstream.Torrents.enabled) {
+                    if (!torrentPlayable(link)) {
                         skippedTorrents++
                         return@collect
                     }
@@ -308,10 +310,19 @@ class PlayerController(
                 is LinkEvent.Done -> {
                     searching = false
                     event.error?.let { searchError = it.message ?: it.toString() }
-                    if (autoPlay && current == null) ranked().firstOrNull()?.let { play(it) }
+                    // With a debrid service, first ask it which torrents are ready, so ⚡ Cached ones go first.
+                    val hashes = if (io.github.sherazi5110.cloudstream.Debrid.active) links.filter { io.github.sherazi5110.cloudstream.Torrents.isTorrent(it) }.mapNotNull { io.github.sherazi5110.cloudstream.Debrid.hashOf(it.url) } else emptyList()
+                    if (hashes.isEmpty()) { if (autoPlay && current == null) ranked().firstOrNull()?.let { play(it) } }
+                    else scope.launch {
+                        try { io.github.sherazi5110.cloudstream.Debrid.checkCached(hashes) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
+                        // Closed meanwhile: nothing to start.
+                        if (released) return@launch
+                        debridChecked++
+                        if (autoPlay && current == null) ranked().firstOrNull()?.let { play(it) }
+                    }
                     if (links.isEmpty()) searchError = if (skippedTorrents > 0)
-                        "Only torrent sources were found ($skippedTorrents). Turn on Settings → Player → Torrent streaming, or set the add-on " +
-                            "up with a debrid service (Torrentio: torrentio.strem.fun/configure)."
+                        "Only torrent sources were found ($skippedTorrents). Sign in to a debrid service (Settings → Player → Debrid service) " +
+                            "or turn on Settings → Player → Torrent streaming."
                     else searchError ?: "No sources found"
                 }
             }
@@ -369,7 +380,7 @@ class PlayerController(
                                 Engine.links(other, p.data).collect { e ->
                                     if (e is LinkEvent.Link) withContext(Dispatchers.Main) {
                                         val link = e.link
-                                        if (io.github.sherazi5110.cloudstream.Torrents.isTorrent(link) && !io.github.sherazi5110.cloudstream.Torrents.enabled) return@withContext
+                                        if (!torrentPlayable(link)) return@withContext
                                         if (links.none { it.url == link.url }) { sourceOf[link.url] = other.name; links.add(link); found++; from += other.name; onNewLink() }
                                     }
                                     if (e is LinkEvent.Done) throw kotlinx.coroutines.CancellationException("done")
@@ -411,7 +422,30 @@ class PlayerController(
     }
 
     /** Best first: closest to the preferred quality without going over it; torrents after direct links. */
-    fun ranked(): List<ExtractorLink> = Engine.rank(links.toList()).sortedBy { io.github.sherazi5110.cloudstream.Torrents.isTorrent(it) }
+    fun ranked(): List<ExtractorLink> = Engine.rank(links.toList()).sortedBy { torrentOrder(it) }
+
+    /** Torrents play with torrent streaming on, or through a debrid service. */
+    private fun torrentPlayable(link: ExtractorLink) = !io.github.sherazi5110.cloudstream.Torrents.isTorrent(link) || io.github.sherazi5110.cloudstream.Torrents.enabled || io.github.sherazi5110.cloudstream.Debrid.active && io.github.sherazi5110.cloudstream.Debrid.hashOf(link.url) != null
+
+    /** The debrid service turned a torrent down (not ready there, or signed out) during this playback. */
+    private var debridRefused = false
+
+    /** Torrents the debrid service handles: magnet links with an info hash (a .torrent file address has none). */
+    private fun viaDebrid(link: ExtractorLink) = io.github.sherazi5110.cloudstream.Debrid.active && io.github.sherazi5110.cloudstream.Torrents.isTorrent(link) && io.github.sherazi5110.cloudstream.Debrid.hashOf(link.url) != null
+
+    /** Direct links first; with a debrid service its ⚡ cached torrents count as direct, unknown ones next, not-ready last. */
+    private fun torrentOrder(l: ExtractorLink): Int {
+        if (!io.github.sherazi5110.cloudstream.Torrents.isTorrent(l)) return 0
+        if (!viaDebrid(l)) return 2
+        return when (io.github.sherazi5110.cloudstream.Debrid.hashOf(l.url)?.let { io.github.sherazi5110.cloudstream.Debrid.isCached(it) }) { true -> 0; null -> 1; false -> 2 }
+    }
+
+    /** Bumped when the debrid service said which torrents are cached (the sources list shows ⚡ Cached). */
+    var debridChecked by mutableIntStateOf(0)
+        private set
+    /** What the debrid service is doing for the torrent being started ("Adding it to TorBox…"), else null. */
+    var debridStatus by mutableStateOf<String?>(null)
+        private set
 
     /** Torrent sources left out because torrent streaming is off. */
     private var skippedTorrents = 0
@@ -464,7 +498,7 @@ class PlayerController(
                 }
             }
             variant = v
-            play(link, target)
+            replay(link, target)
         }
     }
 
@@ -497,9 +531,50 @@ class PlayerController(
         }
     }
 
+    /** Set by [replay] for the next [play]: open the source paused. */
+    private var reopenPaused = false
+
+    /** Plays the current source again (a quality, sound, subtitle style or engine change): paused stays paused. */
+    private fun replay(link: ExtractorLink, variantUrl: String?) {
+        reopenPaused = started && !playing && !ended && error == null
+        play(link, variantUrl)
+    }
+
     /** Starts [link] ([variantUrl]: one of its qualities instead), keeping the position when switching mid-playback. */
     fun play(link: ExtractorLink, variantUrl: String? = null) {
+        val startPaused = reopenPaused.also { reopenPaused = false }
         if (variantUrl == null && openTorrent != null && openTorrent != link.url) closeTorrent()
+        if (variantUrl == null) debridStatus = null
+        // A torrent with a debrid service: the service gives a normal HTTPS link for the video, played like any source.
+        if (variantUrl == null && viaDebrid(link)) {
+            grace?.cancel(); watchdog?.cancel()
+            // The last source's qualities don't belong to this one (a debrid link is a single file).
+            mastersJob?.cancel(); master = null; variants = emptyList(); variant = null
+            current = link
+            tried += link.url
+            error = null; ended = false; buffering = true
+            torrentJob?.cancel()
+            // Until the service answers there's no stream address (a failure then moves on to the next source).
+            lastVariantUrl = null
+            debridStatus = "Asking ${io.github.sherazi5110.cloudstream.Debrid.kind?.label ?: "the debrid service"}…"
+            torrentJob = scope.launch {
+                val direct = runCatching {
+                    io.github.sherazi5110.cloudstream.Debrid.resolve(link.url, io.github.sherazi5110.cloudstream.Debrid.Want(season = playable.season, episode = playable.episode)) { step ->
+                        scope.launch { if (current?.url == link.url) debridStatus = step }
+                    }
+                }
+                if (current?.url != link.url) return@launch
+                debridStatus = null
+                direct.onSuccess { url -> play(link, url) }.onFailure { e ->
+                    if (e is kotlinx.coroutines.CancellationException) return@onFailure
+                    if (e is io.github.sherazi5110.cloudstream.Debrid.Problem && (e.notCached || e.signedOut)) debridRefused = true
+                    io.github.sherazi5110.cloudstream.Debrid.note("${link.name}: ${e.message}")
+                    App.toast(e.message ?: "The debrid service couldn't play this torrent")
+                    failover()
+                }
+            }
+            return
+        }
         // A torrent: join it and buffer its start, then play it from this device's own little server.
         if (variantUrl == null && io.github.sherazi5110.cloudstream.Torrents.isTorrent(link)) {
             grace?.cancel(); watchdog?.cancel()
@@ -587,6 +662,7 @@ class PlayerController(
                     Drm(java.util.UUID(d.uuid.toLongs { m, l -> m }, d.uuid.toLongs { _, l -> l }), d.kid, d.key, d.kty, d.licenseUrl, d.keyRequestParameters)
                 },
                 audioFiles = link.audioTracks.map { it.url to (it.headers ?: emptyMap()) },
+                startPaused = startPaused,
             ))
         }
         // A source that hasn't started after 25 s (dead host, endless redirect) gives way to the next one;
@@ -683,8 +759,10 @@ class PlayerController(
     /** A source failed: try the next untried one, like the Linux player. */
     private fun failover() {
         val cur = current
+        // A debrid link that failed isn't handed out again (the service is asked afresh next time).
+        if (cur != null && viaDebrid(cur)) lastVariantUrl?.let { io.github.sherazi5110.cloudstream.Debrid.forget(it) }
         // The same source on the next engine before giving up on it (Auto, or the engine picked failed).
-        if (cur != null && !io.github.sherazi5110.cloudstream.Torrents.isTorrent(cur)) {
+        if (cur != null && (!io.github.sherazi5110.cloudstream.Torrents.isTorrent(cur) || viaDebrid(cur) && lastVariantUrl != null)) {
             val tried = enginesTried[cur.url].orEmpty()
             fallbackOrder().firstOrNull { it !in tried }?.let { nextKind ->
                 android.util.Log.w("player", "${cur.name}: ${engine.kind.label} couldn't play it, trying ${nextKind.label}")
@@ -700,7 +778,9 @@ class PlayerController(
             return
         }
         forcedEngine = null
-        val next = ranked().firstOrNull { it.url !in tried }
+        // After a debrid service said a torrent isn't ready, other torrents it can't vouch for aren't tried one after
+        // another (each would be added to the account): only direct links and ⚡ cached ones.
+        val next = ranked().firstOrNull { it.url !in tried && (!debridRefused || torrentOrder(it) == 0) }
         if (next != null) {
             App.toast("${current?.name ?: "Source"} failed, trying ${next.name}")
             play(next)
@@ -949,7 +1029,7 @@ class PlayerController(
     }
 
     /** Reopens the current source where it is (after changing something that applies when a source opens). */
-    fun reopen() { current?.let { play(it, lastVariantUrl) } }
+    fun reopen() { current?.let { replay(it, lastVariantUrl) } }
     private var lastVariantUrl: String? = null
 
     fun setZoomMode(z: Zoom) {
@@ -1133,7 +1213,7 @@ class PlayerController(
     fun useEngine(kind: EngineKind?) {
         pinnedEngine = kind
         forcedEngine = null
-        current?.let { link -> enginesTried.remove(link.url); play(link, lastVariantUrl) }
+        current?.let { link -> enginesTried.remove(link.url); replay(link, lastVariantUrl) }
     }
 
     /** Records progress for Continue Watching and the episode list. */

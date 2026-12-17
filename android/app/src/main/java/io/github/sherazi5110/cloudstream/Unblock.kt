@@ -108,8 +108,13 @@ object Unblock {
             val response = try {
                 chain.proceed(request)
             } catch (e: IOException) {
+                // Only reads are sent again: a POST (a sign-in token refresh, a sync) may have reached the server
+                // before the connection failed, and sending it twice could do it twice.
+                val safe = request.method == "GET" || request.method == "HEAD"
                 if (chain.call().isCanceled() || e is UnknownHostException || !differs(host)) throw e
+                // The host is learnt either way (next requests use secure DNS); only a read is sent again now.
                 mark(host)
+                if (!safe) throw e
                 return chain.proceed(request)
             }
             if (response.code == 451 && differs(host)) {

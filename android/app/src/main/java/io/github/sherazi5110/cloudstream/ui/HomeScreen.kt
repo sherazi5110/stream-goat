@@ -5,6 +5,7 @@ import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.hazeEffect
 import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.background
@@ -126,7 +127,7 @@ private fun NoExtensions() {
                     io.github.sherazi5110.cloudstream.PluginManager.bumpVersion()
                 }
                 if (failed.isNotEmpty()) PillButton("Try loading them again", null, primary = false, modifier = Modifier.padding(top = 8.dp)) {
-                    kotlinx.coroutines.GlobalScope.launch { runCatching { io.github.sherazi5110.cloudstream.PluginManager.loadAll() }; io.github.sherazi5110.cloudstream.PluginManager.bumpVersion() }
+                    io.github.sherazi5110.cloudstream.App.scope.launch { runCatching { io.github.sherazi5110.cloudstream.PluginManager.loadAll() }; io.github.sherazi5110.cloudstream.PluginManager.bumpVersion() }
                 }
                 return@Column
             }
@@ -152,9 +153,11 @@ internal fun PhoneHome(state: HomeState) {
         item(key = "chips") { SectionChips() }
         item(key = "from") {
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("From", style = MaterialTheme.typography.bodyMedium)
-                SourcePicker(state, plain = true)
-                Spacer(Modifier.weight(1f))
+                // A long extension name gives way (…): on a small phone it pushed the three buttons off the edge.
+                Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("From", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    SourcePicker(state, Modifier.weight(1f, fill = false), plain = true)
+                }
                 HomeSearchButton(compact = true)
                 Spacer(Modifier.width(8.dp))
                 DiscoverButton()
@@ -235,8 +238,9 @@ fun SourcePicker(state: HomeState, modifier: Modifier = Modifier, plain: Boolean
                 .padding(start = if (plain) 6.dp else 14.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            // The arrow keeps its room when the name is cut short.
             Text(state.api?.name ?: "Source", style = MaterialTheme.typography.labelLarge, maxLines = 1,
-                overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 180.dp))
+                overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 180.dp))
             Icon(Icons.Filled.ArrowDropDown, null, tint = Color.White)
         }
         if (open) SourceList(state) { open = false }
@@ -495,6 +499,9 @@ internal fun WideHome(state: HomeState) {
     LaunchedEffect(scrolled) { TopNavState.hiddenOnHome = scrolled }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { TopNavState.hiddenOnHome = false } }
     val scope = rememberCoroutineScope()
+    // TV: Play gets the first selection once per visit to Home. The banner's first page is drawn again each time the
+    // banner slides round to it (and when the rows scroll back up), and it took the selection from the rows below.
+    val firstFocus = remember { mutableStateOf(false) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val heroHeight = (maxHeight * 0.7f).coerceIn(360.dp, 680.dp)
         // The background is always the banner's title: following each selected poster redrew the whole screen on
@@ -508,7 +515,7 @@ internal fun WideHome(state: HomeState) {
                     holding = f.hasFocus
                     if (f.hasFocus) browsing = null
                     if (f.hasFocus && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)) scope.launch { list.animateScrollToItem(0) }
-                }) { HeroInfo(state, featured, pager, heroHeight) }
+                }) { HeroInfo(state, featured, pager, heroHeight, firstFocus) }
             }
             if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp.poster, onFocus = { browsing = null }) }
             item(key = "upnext") { UpNextRow(280.dp.poster) }
@@ -578,7 +585,8 @@ private fun Backdrop(item: SearchResponse?, modifier: Modifier, dim: Boolean) {
 /** Over the backdrop: the extension picker and Catalogs (under the bar), then the title's details and buttons. */
 @Composable
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun HeroInfo(state: HomeState, featured: List<SearchResponse>, pager: androidx.compose.foundation.pager.PagerState, height: androidx.compose.ui.unit.Dp) {
+private fun HeroInfo(state: HomeState, featured: List<SearchResponse>, pager: androidx.compose.foundation.pager.PagerState, height: androidx.compose.ui.unit.Dp,
+    firstFocus: androidx.compose.runtime.MutableState<Boolean>) {
     val rowName = state.sections.firstOrNull()?.list?.name
     Box(Modifier.fillMaxWidth().height(height)) {
         // Drawn after the pager (below), so they're on top of it: the pager covered them and took their taps.
@@ -593,7 +601,7 @@ private fun HeroInfo(state: HomeState, featured: List<SearchResponse>, pager: an
         if (featured.isEmpty()) { pickers(); return@Box }
         // A pager with no picture of its own: swiping (tablets) changes the title; the backdrop follows it.
         HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-            Box(Modifier.fillMaxSize()) { TitleInfo(featured[page], page, rowName, Modifier.align(Alignment.BottomStart), compact = height < 460.dp) }
+            Box(Modifier.fillMaxSize()) { TitleInfo(featured[page], page, rowName, Modifier.align(Alignment.BottomStart), compact = height < 460.dp, firstFocus = firstFocus) }
         }
         pickers()
         if (featured.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 30.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -607,13 +615,25 @@ private fun HeroInfo(state: HomeState, featured: List<SearchResponse>, pager: an
 }
 
 @Composable
-private fun TitleInfo(item: SearchResponse, rank: Int, rowName: String?, modifier: Modifier, compact: Boolean) {
+private fun TitleInfo(item: SearchResponse, rank: Int, rowName: String?, modifier: Modifier, compact: Boolean,
+    firstFocus: androidx.compose.runtime.MutableState<Boolean>) {
     val details = rememberDetails(item.apiName, item.url)
     val info = rememberMetadata(details)
     val art = io.github.sherazi5110.cloudstream.Metadata.artwork
     val scope = rememberCoroutineScope()
     val playFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { if (isTv && rank == 0 && !FocusKeeper.returning) runCatching { playFocus.requestFocus() } }
+    LaunchedEffect(Unit) {
+        if (!isTv || rank != 0 || firstFocus.value) return@LaunchedEffect
+        // The startup intro has the remote: Play is selected once it has gone. The once-per-visit mark is set only
+        // after that wait (a banner reloaded meanwhile, after "Who's watching?", still gets it).
+        androidx.compose.runtime.snapshotFlow { FocusKeeper.introFocused }.first { !it }
+        if (firstFocus.value) return@LaunchedEffect
+        firstFocus.value = true
+        // Not when Back brings the last card back, nor when a card on the page already has the selection (the remote
+        // moved into the rows before the banner had loaded).
+        val elsewhere = FocusKeeper.current?.let { it.alive && it.focused && !it.area.nav } == true
+        if (!FocusKeeper.returning && !elsewhere) runCatching { playFocus.requestFocus() }
+    }
     var bookmarked by remember(item.url) { mutableStateOf(Library.isBookmarked(item.apiName, item.url)) }
     Column(modifier.padding(start = 48.dp, bottom = if (compact) 16.dp else 28.dp, end = 24.dp).widthIn(max = if (compact) 600.dp else 720.dp)) {
         val kicker = listOfNotNull(rowName?.let { "#${rank + 1} in $it" }, details?.tags?.take(3)?.takeIf { it.isNotEmpty() }?.joinToString(", "))
@@ -746,7 +766,9 @@ private fun HomeEditor(state: HomeState, onClose: () -> Unit) {
                     }
                 }
             }
-            Row(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End)) {
+            // Wraps onto a second line on a small phone (Save & show was cut off).
+            androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PillButton("Reset", null, primary = false, compact = true) {
                     api?.let { a -> io.github.sherazi5110.cloudstream.Catalogs.reset(a); entries.clear(); entries.addAll(io.github.sherazi5110.cloudstream.Catalogs.all(a)) }
                 }

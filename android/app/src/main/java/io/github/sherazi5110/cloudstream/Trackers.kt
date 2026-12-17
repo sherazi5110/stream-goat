@@ -48,7 +48,7 @@ object Trackers {
         Service.MAL -> BuildConfig.MAL_CLIENT_ID
         Service.SIMKL -> BuildConfig.SIMKL_CLIENT_ID
     }
-    fun setClientId(s: Service, id: String) { prefs.edit().putString("id_${s.name}", id.trim()).apply(); changed() }
+    fun setClientId(s: Service, id: String) { prefs.edit().putString("id_${s.name}", id.trim()).apply() }
 
     fun token(s: Service): String? = prefs.getString("token_${s.name}", null)
     fun user(s: Service): String? = prefs.getString("user_${s.name}", null)

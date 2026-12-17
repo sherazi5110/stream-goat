@@ -43,6 +43,12 @@ object Podcasts {
     /** Bumped when subscriptions or history change (screens reload). */
     var version by mutableIntStateOf(0)
         private set
+    /**
+     * Bumped when only the place in the episode playing moved (saved every ~10 s): what shows the place (Continue
+     * listening) reloads, not the lists and recommendations (they used to reload, and lose the remote's place, each time).
+     */
+    var progressVersion by mutableIntStateOf(0)
+        private set
 
     private val prefs get() = App.context.getSharedPreferences("podcasts", 0)
     private val country get() = Settings.musicCountry.lowercase().takeIf { it.length == 2 }
@@ -193,13 +199,15 @@ object Podcasts {
             .put("mime", e.mime ?: "").put("image", e.image ?: ""))
             .put("pos", position).put("duration", duration).put("updated", System.currentTimeMillis())
         val rest = runCatching { JSONArray(prefs.getString("history", "[]")) }.getOrDefault(JSONArray())
+        // Already the newest: only its place moved, the history list stays as it is.
+        val placeOnly = rest.optJSONObject(0)?.optJSONObject("episode")?.optString("guid") == e.guid
         val out = JSONArray().put(entry)
         for (i in 0 until rest.length()) {
             val o = rest.optJSONObject(i) ?: continue
             if (o.optJSONObject("episode")?.optString("guid") != e.guid && out.length() < 200) out.put(o)
         }
         prefs.edit().putString("history", out.toString()).apply()
-        version++
+        if (placeOnly) progressVersion++ else version++
     }
 
     fun clearHistory() { prefs.edit().remove("history").apply(); version++ }

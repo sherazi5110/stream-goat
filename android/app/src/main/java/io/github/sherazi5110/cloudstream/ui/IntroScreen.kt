@@ -26,7 +26,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -62,10 +67,17 @@ fun IntroScreen(onDone: () -> Unit) {
         delay(900)
         done()
     }
+    // Any key skips the intro, and only the intro: it takes the selection, so the remote's keys no longer reach Home
+    // under it (OK there started a random title playing).
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { delay(60); runCatching { focus.requestFocus() } }
+    // Showing counts from the first frame (Home waits for it), not only once the intro has the selection.
+    DisposableEffect(Unit) { FocusKeeper.introFocused = true; onDispose { FocusKeeper.introFocused = false } }
     Box(
         Modifier.fillMaxSize().background(Color.Black)
-            .clickable(remember { MutableInteractionSource() }, null) { done() }
-            .onKeyEvent { done(); true },
+            .onPreviewKeyEvent { done(); true }
+            .focusRequester(focus).focusable()
+            .clickable(remember { MutableInteractionSource() }, null) { done() },
         contentAlignment = Alignment.Center,
     ) {
         Waves(Modifier.fillMaxSize(), accent, waves.value)

@@ -5,6 +5,8 @@ import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -71,7 +73,8 @@ fun DonateBanner() {
 @Composable
 fun DonateCard(tv: Boolean, onDonate: () -> Unit, onClose: () -> Unit) {
     val first = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { first.requestFocus() } }
+    // A moment first: the pop-up's window isn't ready at once, and the request failed (nothing was selected on TV).
+    LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { first.requestFocus() } }
     BoxWithConstraints(Modifier.padding(20.dp).widthIn(max = 760.dp).fillMaxWidth()) {
         val wide = tv || maxWidth > 560.dp
         val shape = RoundedCornerShape(26.dp)
@@ -79,6 +82,8 @@ fun DonateCard(tv: Boolean, onDonate: () -> Unit, onClose: () -> Unit) {
             Modifier.fillMaxWidth()
                 .background(Brush.linearGradient(listOf(Color(0xFF120B06), Color(0xFF2A1A0B), Color(0xFF3C1018))), shape)
                 .border(1.dp, CoffeeGold.copy(alpha = 0.5f), shape)
+                // Scrolls on a small phone (or one on its side), where the buttons were cut off.
+                .verticalScroll(rememberScrollState())
                 .padding(if (wide) 28.dp else 20.dp)
         ) {
             val text: @Composable ColumnScope.() -> Unit = {

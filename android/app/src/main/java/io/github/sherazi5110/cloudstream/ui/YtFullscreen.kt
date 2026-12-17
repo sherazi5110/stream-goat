@@ -85,7 +85,8 @@ internal fun YtFullscreen(
     }
     LaunchedEffect(hud, playing, poke, sheet) { if (hud && playing && sheet == null) { delay(4000); hud = false } }
     val playFocus = remember { FocusRequester() }
-    LaunchedEffect(hud) { if (hud) runCatching { delay(50); playFocus.requestFocus() } }
+    // Also when the settings panel closes: its Done button was selected, and on a TV nothing was selected after.
+    LaunchedEffect(hud, sheet == null) { if (hud && sheet == null) runCatching { delay(50); playFocus.requestFocus() } }
     BackHandler { if (sheet != null) sheet = null else onExit() }
 
     val tracks = remember(tracksVersion) { player.currentTracks }
@@ -100,6 +101,9 @@ internal fun YtFullscreen(
     Box(Modifier.fillMaxSize().background(Color.Black)
         .onPreviewKeyEvent { e ->
             if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            if (ytMediaKey(player, e.key)) { poke++; return@onPreviewKeyEvent true }
+            // Volume keys change the volume (before, the first press only showed the controls).
+            if (e.key == Key.VolumeUp || e.key == Key.VolumeDown || e.key == Key.VolumeMute) return@onPreviewKeyEvent false
             if (!hud) {
                 when (e.key) {
                     Key.DirectionLeft -> { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)); true }
@@ -256,4 +260,19 @@ private fun RoundHud(text: String, main: Boolean = false, modifier: Modifier = M
         modifier = modifier.card(shape, focusScale = 1.06f) { onClick() }
             .background(if (main) Palette.accent else Color(0xD6120D15), shape).border(1.dp, if (main) Palette.accent else Color.White.copy(alpha = 0.13f), shape)
             .padding(horizontal = if (main) (if (isTv) 28.dp else 22.dp) else (if (isTv) 22.dp else 16.dp), vertical = if (main) (if (isTv) 16.dp else 13.dp) else (if (isTv) 14.dp else 10.dp)))
+}
+
+/** Play/pause, play, pause, fast-forward and rewind on a remote or keyboard (YouTube has no media session, so before nothing happened). */
+internal fun ytMediaKey(player: Player, key: Key): Boolean = when (key) {
+    Key.MediaPlayPause -> { if (player.isPlaying) player.pause() else player.play(); true }
+    Key.MediaPlay -> { player.play(); true }
+    Key.MediaPause -> { player.pause(); true }
+    Key.MediaFastForward -> { player.seekTo(player.currentPosition + 10_000); true }
+    Key.MediaRewind -> { player.seekTo((player.currentPosition - 10_000).coerceAtLeast(0)); true }
+    else -> false
+}
+
+/** [ytMediaKey] for the YouTube watch page. */
+internal fun Modifier.ytMediaKeys(player: Player): Modifier = onPreviewKeyEvent { e ->
+    e.type == KeyEventType.KeyDown && ytMediaKey(player, e.key)
 }

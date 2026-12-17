@@ -69,8 +69,12 @@ fun RemoteHelpDialog() {
     LaunchedEffect(Unit) { kotlinx.coroutines.delay(60); runCatching { first.requestFocus() } }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         DialogGlass()
-        Column(Modifier.padding(20.dp).widthIn(max = 900.dp).fillMaxWidth().fillMaxHeight(0.92f)
-            .dialogGlass(RoundedCornerShape(22.dp)).padding(20.dp)) {
+        BoxWithConstraints(Modifier.padding(20.dp).widthIn(max = 900.dp).fillMaxWidth().fillMaxHeight(0.92f)) {
+        // Phones: the remote and the mouse texts one under the other, beside narrower keys (side by side, next to
+        // the keys, they were squeezed into a few words a line).
+        val narrow = maxWidth < 600.dp
+        val keysWidth = if (narrow) 100.dp else 150.dp
+        Column(Modifier.fillMaxSize().dialogGlass(RoundedCornerShape(22.dp)).padding(20.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Remote and mouse", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
@@ -79,8 +83,11 @@ fun RemoteHelpDialog() {
                 }
                 PillButton("Close", null, Modifier.focusRequester(first), compact = true) { close() }
             }
-            Row(Modifier.padding(top = 14.dp, bottom = 4.dp)) {
-                Spacer(Modifier.width(150.dp))
+            if (narrow) Row(Modifier.padding(top = 14.dp, bottom = 4.dp)) {
+                Spacer(Modifier.width(keysWidth))
+                Text("REMOTE, THEN MOUSE OR TOUCH", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.weight(1f))
+            } else Row(Modifier.padding(top = 14.dp, bottom = 4.dp)) {
+                Spacer(Modifier.width(keysWidth))
                 Text("REMOTE", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.weight(1f))
                 Text("MOUSE OR TOUCH", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.weight(1f))
             }
@@ -90,13 +97,19 @@ fun RemoteHelpDialog() {
                         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                     part.lines.forEach { l ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Row(Modifier.width(150.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) { l.keys.forEach { KeyCap(it) } }
-                            Text(l.remote, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
-                            Text(l.pointer, style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.weight(1f))
+                            Row(Modifier.width(keysWidth), horizontalArrangement = Arrangement.spacedBy(4.dp)) { l.keys.forEach { KeyCap(it) } }
+                            if (narrow) Column(Modifier.weight(1f)) {
+                                Text(l.remote, style = MaterialTheme.typography.bodyMedium)
+                                Text(l.pointer, style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+                            } else {
+                                Text(l.remote, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f).padding(end = 12.dp))
+                                Text(l.pointer, style = MaterialTheme.typography.bodyMedium, color = Palette.muted, modifier = Modifier.weight(1f))
+                            }
                         }
                     }
                 }
             }
+        }
         }
     }
 }

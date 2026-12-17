@@ -51,30 +51,34 @@ class AvatarMakerPane(initial: String, private val onChange: (String) -> Unit) :
     fun backgroundChanged(colour: String?) { background = colour }
 
     private fun render() {
-        val tabs = AvatarMaker.tabs(recipe.style)
-        tab = tab.coerceIn(0, tabs.lastIndex)
-        tabsRow.children.setAll(tabs.mapIndexed { i, t -> label(t.label, "chip").apply { if (i == tab) styleClass += "selected"; onClick { tab = i; render() } } })
-        val t = tabs[tab]
-        body.children.setAll(t.parts.map { part ->
-            val pane = FlowPane(8.0, 8.0)
-            pane.children.setAll(part.values.map { value ->
-                val selected = (recipe.opts[part.key] ?: "") == value
-                val pick = { set(recipe.copy(opts = recipe.opts + (part.key to value))); render() }
-                if (part.colour) Region().apply {
-                    setMinSize(28.0, 28.0); setMaxSize(28.0, 28.0)
-                    style = "-fx-background-color: #$value; -fx-background-radius: 999; -fx-border-radius: 999; -fx-cursor: hand; " +
-                        "-fx-border-width: ${if (selected) 3 else 1}; -fx-border-color: ${if (selected) "white" else "rgba(255,255,255,0.25)"};"
-                    onClick { pick() }
-                } else StackPane(ImageView(Avatars.picture(recipe.copy(opts = recipe.opts + (part.key to value)), 120))
-                    .apply { fitWidth = 60.0; fitHeight = 60.0 }).apply {
-                    setMinSize(68.0, 68.0); setMaxSize(68.0, 68.0)
-                    style = "-fx-background-color: rgba(255,255,255,0.06); -fx-background-radius: 14; -fx-border-radius: 14; -fx-cursor: hand; " +
-                        (if (selected) "-fx-border-color: -cs-accent; -fx-border-width: 3;" else "")
-                    if (value.isEmpty()) tooltip("None")
-                    onClick { pick() }
-                }
+        // The keyboard focus stays on the same choice.
+        keepFocus(this) {
+            val tabs = AvatarMaker.tabs(recipe.style)
+            tab = tab.coerceIn(0, tabs.lastIndex)
+            tabsRow.children.setAll(tabs.mapIndexed { i, t -> label(t.label, "chip").apply { if (i == tab) styleClass += "selected"; onClick { tab = i; render() } } })
+            val t = tabs[tab]
+            body.children.setAll(t.parts.map { part ->
+                val pane = FlowPane(8.0, 8.0)
+                pane.children.setAll(part.values.map { value ->
+                    val selected = (recipe.opts[part.key] ?: "") == value
+                    val pick = { set(recipe.copy(opts = recipe.opts + (part.key to value))); render() }
+                    if (part.colour) Region().apply {
+                        // The ring and the focus ring from theme.css (".swatch"); an inline border hid the keyboard's focus ring.
+                        styleClass.addAll("swatch", "outlined", "small")
+                        if (selected) styleClass += "selected"
+                        style = "-fx-background-color: #$value;"
+                        onClick { pick() }
+                    } else StackPane(ImageView(Avatars.picture(recipe.copy(opts = recipe.opts + (part.key to value)), 120))
+                        .apply { fitWidth = 60.0; fitHeight = 60.0 }).apply {
+                        setMinSize(68.0, 68.0); setMaxSize(68.0, 68.0)
+                        style = "-fx-background-color: rgba(255,255,255,0.06); -fx-background-radius: 14; -fx-border-radius: 14; -fx-cursor: hand; " +
+                            (if (selected) "-fx-border-color: -cs-accent; -fx-border-width: 3;" else "")
+                        if (value.isEmpty()) tooltip("None")
+                        onClick { pick() }
+                    }
+                })
+                VBox(6.0, label(part.label, "faint", "small"), pane)
             })
-            VBox(6.0, label(part.label, "faint", "small"), pane)
-        })
+        }
     }
 }

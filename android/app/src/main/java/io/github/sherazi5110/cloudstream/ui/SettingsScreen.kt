@@ -133,6 +133,11 @@ private fun SettingsScreenContent() {
     // Back inside a section goes to the section list first (it used to leave Settings for Home at once).
     val selectedRow = remember { androidx.compose.ui.focus.FocusRequester() }
     val (content, list) = backToHeaderPair(selectedRow)
+    // TV: opening Settings (the gear at the top) selects the open section in the list on the left; the selection
+    // stayed on the gear, and it took several presses to reach the list. Not when Back returns to its own place.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (isTv && wide && !FocusKeeper.returning) runCatching { kotlinx.coroutines.delay(50); selectedRow.requestFocus() }
+    }
     Row(Modifier.fillMaxSize().statusBarsPadding()) {
         Column(list.then(if (wide) Modifier.width(300.dp) else Modifier.fillMaxWidth()).fillMaxHeight()
             .verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = LocalBottomInset.current), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -505,6 +510,7 @@ private fun PlayerSection() {
         zoomMode = it; Settings.playerZoom = it
     }
     Hint("The player's resize button switches between Fit, Fill and Stretch with one tap.")
+    DebridSettings()
     TorrentSettings()
 }
 
@@ -914,8 +920,8 @@ private fun TorrentSettings() {
             limit = it; io.github.sherazi5110.cloudstream.Torrents.uploadLimitKb = it
         }
     }
-    Hint("Faster and private: set Torrentio up with a debrid service (Real-Debrid, AllDebrid, Premiumize, TorBox…) at " +
-        "torrentio.strem.fun/configure and install that link instead. Its streams are then ordinary links, no torrenting on this device.")
+    Hint("Faster and private: sign in to a debrid service above (Real-Debrid, TorBox, AllDebrid, Premiumize). Torrent sources " +
+        "then play through it as ordinary links, with no torrenting on this device, and this switch can stay off.")
     if (asking) SimpleDialog("Turn on torrent streaming?", { asking = false }, confirm = "I understand, turn it on", onConfirm = {
         on = true; io.github.sherazi5110.cloudstream.Torrents.enabled = true; asking = false
     }) {
@@ -923,21 +929,22 @@ private fun TorrentSettings() {
             "how BitTorrent works. Your IP address is visible to everyone sharing the same torrent, and in many countries " +
             "copyright holders watch torrents for that. Many people use a VPN.")
         Hint("Only stream what you're allowed to. Uploading is limited (Upload limit, below), and the downloaded file is " +
-            "deleted when you stop watching. A debrid service avoids all this (see below the switch).")
+            "deleted when you stop watching. A debrid service avoids all this (Debrid service, above).")
     }
 }
 
 /** Common languages as chips that add or remove their code in a "hi,en" setting (order kept). */
 @Composable
 private fun LanguageChips(value: String, onChange: (String) -> Unit) {
-    val chosen = value.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }
+    // distinct: a code typed twice ("hi,en,hi" while reordering) would repeat a chip's key and close the app.
+    val chosen = value.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
     // The chosen ones first, in your order (numbered), then the rest.
     val all = listOf("en", "hi", "ur", "ar", "es", "fr", "de", "it", "pt", "tr", "ru", "hr", "sr", "bs", "mk", "sl", "sq", "pl", "cs",
         "sk", "hu", "ro", "bg", "el", "nl", "sv", "no", "da", "fi", "uk", "fa", "he", "ta", "te", "ml", "bn", "pa", "ja", "ko", "zh",
         "id", "ms", "vi", "th")
     val codes = chosen.filter { it in all } + all.filterNot { it in chosen }
     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
-        items(codes.size) { i ->
+        items(codes.size, key = { codes[it] }) { i ->
             val code = codes[i]
             val on = code in chosen || io.github.sherazi5110.cloudstream.Engine.languageName(code).lowercase() in chosen
             val rank = chosen.indexOf(code).takeIf { it >= 0 }?.let { "${it + 1}. " } ?: ""

@@ -428,7 +428,18 @@ object LiveTv {
     }
 
     /** The last check's result for [c], or null if it hasn't been checked (or not in the last 7 days). */
-    fun health(c: Channel): Health? = healthMap()[c.key]?.takeIf { System.currentTimeMillis() - it.at < 7 * 24 * 3600_000L }
+    fun health(c: Channel): Health? = healthOf(c)?.takeIf { System.currentTimeMillis() - it.at < 7 * 24 * 3600_000L }
+
+    /** Results saved under a playlist channel's old key ([oldKey]), by "list:address hash", so checks made before still count. */
+    @Volatile private var oldHealth: Map<String, Health>? = null
+
+    private fun healthOf(c: Channel): Health? = healthMap()[c.key] ?: run {
+        val old = oldHealth ?: synchronized(this) {
+            oldHealth ?: healthMap().entries.mapNotNull { (k, h) -> oldKey.matchEntire(k)?.let { m -> "${m.groupValues[1]}:${m.groupValues[3]}" to h } }
+                .toMap().also { oldHealth = it }
+        }
+        if (old.isEmpty()) null else old["${c.source}:${c.url.hashCode()}"]
+    }
 
     /**
      * The viewer's country (two letters), for region-locked channels: chosen in Settings → Live TV, else the SIM's or
@@ -462,7 +473,7 @@ object LiveTv {
     fun isIptvOrgIndex(url: String) = Regex("""iptv-org\.github\.io/iptv/index(\.\w+)?\.m3u""").containsMatchIn(url)
 
     /** Not checked in the last day: due for the automatic check. */
-    fun stale(c: Channel): Boolean = healthMap()[c.key]?.let { System.currentTimeMillis() - it.at > 24 * 3600_000L } ?: true
+    fun stale(c: Channel): Boolean = healthOf(c)?.let { System.currentTimeMillis() - it.at > 24 * 3600_000L } ?: true
 
     /** Check the channels showing in the background when Live TV opens (each at most once a day). On by default. */
     var autoCheck: Boolean
@@ -524,7 +535,11 @@ object LiveTv {
     fun markNotWorking(key: String, why: String?) = saveHealth(mapOf(key to Health(false, System.currentTimeMillis(), why ?: "didn't play")))
 
     /** A channel that played: counted as working again. */
-    fun markWorking(key: String) { if (healthMap()[key]?.ok == false) saveHealth(mapOf(key to Health(true, System.currentTimeMillis()))) }
+    fun markWorking(key: String) {
+        // Also a "not working" result saved under the channel's old key (before 14.0.3).
+        val old = healthMap()[key] ?: synchronized(channels) { channels.values.firstNotNullOfOrNull { l -> l.firstOrNull { it.key == key } } }?.let { healthOf(it) }
+        if (old?.ok == false) saveHealth(mapOf(key to Health(true, System.currentTimeMillis())))
+    }
 
     private val hlsKnown = java.util.concurrent.ConcurrentHashMap<String, Boolean>()
 
@@ -694,6 +709,7 @@ object LiveTv {
     /** #EXTM3U playlists: attributes, #EXTVLCOPT headers and the "url|Header=value" form. */
     fun parseM3u(sourceId: String, text: String): List<Channel> {
         val out = mutableListOf<Channel>()
+        val used = HashSet<String>()
         var info: String? = null
         var extGroup: String? = null
         val options = mutableMapOf<String, String>()
@@ -739,7 +755,14 @@ object LiveTv {
                         }
                     }
                     if (url.startsWith("http") || url.startsWith("rtmp") || url.startsWith("rtsp") || url.startsWith("udp")) {
-                        out += Channel("$sourceId:${out.size}:${url.hashCode()}", sourceId, name, attrs["tvg-logo"]?.ifBlank { null },
+                        // Keyed by the address and name, not the place in the list: a channel added or removed higher
+                        // up gave every channel after it a new key, losing their favourites, hidden marks, recently
+                        // watched and checks. The same address and name twice get "#2", "#3"… (old keys: [oldKey]).
+                        val base = "$sourceId:" + hex(url.hashCode()) + hex(name.hashCode())
+                        var key = base
+                        var copy = 1
+                        while (!used.add(key)) key = "$base#${++copy}"
+                        out += Channel(key, sourceId, name, attrs["tvg-logo"]?.ifBlank { null },
                             (attrs["group-title"] ?: extGroup)?.split(';')?.map { it.trim() }?.filter { it.isNotEmpty() }?.joinToString(";")?.ifBlank { null },
                             url, headers,
                             attrs["tvg-id"]?.ifBlank { null }, (attrs["tvg-country"]?.ifBlank { null } ?: countryOfId(attrs["tvg-id"]))?.uppercase(),
@@ -752,6 +775,8 @@ object LiveTv {
         }
         return out
     }
+
+    private fun hex(i: Int) = Integer.toHexString(i).padStart(8, '0')
 
     private fun xtream(s: Source): List<Channel> {
         val auth = "username=${enc(s.user.orEmpty())}&password=${enc(s.pass.orEmpty())}"
@@ -803,6 +828,9 @@ object LiveTv {
 
     /** Loads the XMLTV guides of the enabled sources (Xtream ones come with the login). */
     suspend fun loadGuides(force: Boolean = false) = withContext(Dispatchers.IO) {
+        // Live TV reloads when told something changed: told only when a guide was read now (always telling made the
+        // open screen reload over and over, downloading a failing playlist again each time).
+        var loadedAny = false
         for (s in sources().filter { it.enabled }) {
             val urls = when (s.kind) {
                 Kind.M3U -> s.epgUrl ?: guideNamedIn(s)
@@ -830,10 +858,11 @@ object LiveTv {
                 val parsed = parseXmltv(file.inputStream(), wanted.takeIf { it.isNotEmpty() })
                 synchronized(guide) { guide.putAll(parsed) }
                 guideLoaded += url
+                loadedAny = true
             }.onFailure { android.util.Log.w("livetv", "guide $url: $it") }
             }
         }
-        changed()
+        if (loadedAny) changed()
     }
 
     /**
@@ -919,7 +948,29 @@ object LiveTv {
     // ---------- favourites and recently watched (per profile) ----------
 
     private fun keys(name: String): List<String> = runCatching { JSONArray(mine.getString(name, "[]")) }.getOrDefault(JSONArray())
-        .let { a -> (0 until a.length()).map { a.getString(it) } }
+        .let { a -> (0 until a.length()).map { a.getString(it) } }.let(::current)
+
+    /** A playlist channel's key in earlier versions: "list:place in the list:address hash" (it changed with the playlist). */
+    private val oldKey = Regex("""^([^:]+):(\d+):(-?\d+)$""")
+
+    /**
+     * Favourites, hidden and recently watched channels saved under an old key ([oldKey]) still count: each is the
+     * channel of the same playlist with the same address (the one at the same place, if it's still there). Kept as it
+     * is while that playlist isn't loaded, or when it holds no such channel.
+     */
+    private fun current(saved: List<String>): List<String> {
+        if (saved.none { oldKey.matches(it) }) return saved
+        val lists = synchronized(channels) { channels.toMap() }
+        return saved.map { k ->
+            val m = oldKey.matchEntire(k) ?: return@map k
+            val list = lists[m.groupValues[1]] ?: return@map k
+            // A list still read from its saved copy has the old keys itself.
+            if (list.any { it.key == k }) return@map k
+            val hash = m.groupValues[3].toIntOrNull() ?: return@map k
+            val atPlace = m.groupValues[2].toIntOrNull()?.let { list.getOrNull(it) }?.takeIf { it.url.hashCode() == hash }
+            (atPlace ?: list.firstOrNull { it.url.hashCode() == hash })?.key ?: k
+        }.distinct()
+    }
 
     fun favourites(): Set<String> = keys("favourites").toSet()
     fun recent(): List<String> = keys("recent")

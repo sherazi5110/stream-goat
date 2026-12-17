@@ -58,9 +58,30 @@ class PluginClassLoader(val jar: File, val original: File) :
         PluginClassLoader::class.java.classLoader
     ) {
 
+    /**
+     * The translated jar, opened once and closed in [close]. Not url.openStream(): that keeps the jar open in a
+     * JVM-wide cache close() doesn't reach, so Windows couldn't replace or delete it (Update, Reinstall, Delete failed
+     * until the app restarted). Not a new connection per class either: after "Clear translated extensions" deleted
+     * the file (Linux and macOS allow it while it's open), every class not loaded yet failed and extensions broke.
+     */
+    private var own: java.util.jar.JarFile? = null
+    private var closed = false
+    private val ownLock = Any()
+
+    private fun ownBytes(path: String): ByteArray? = synchronized(ownLock) {
+        if (closed) return null
+        val j = own ?: runCatching { java.util.jar.JarFile(jar) }.getOrNull()?.also { own = it } ?: return null
+        runCatching { j.getJarEntry(path)?.let { e -> j.getInputStream(e).use { it.readBytes() } } }.getOrNull()
+    }
+
+    override fun close() {
+        try { super.close() } finally { synchronized(ownLock) { closed = true; runCatching { own?.close() }; own = null } }
+    }
+
     override fun findClass(name: String): Class<*> {
         val path = name.replace('.', '/') + ".class"
-        val bytes = findResource(path)?.openStream()?.use { it.readBytes() }
+        // Not in the jar (or it can't be read): the loader's own lookup, which has the jar open already, then the stubs.
+        val bytes = ownBytes(path)
             ?: return try { super.findClass(name) } catch (e: ClassNotFoundException) { AndroidStubLoader.loadClass(name) }
         // Most classes load as they are; only ones that read Compose's $stable fields are patched.
         if (!ComposeStable.mentions(bytes)) return super.findClass(name)

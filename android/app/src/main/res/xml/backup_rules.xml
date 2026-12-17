@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Android's own backup (Android 11 and older; Android 12+ reads data_extraction_rules.xml): everything is kept
+    (My list, history, profiles, settings) except sign-ins, so they never reach another device or a backup.
+    cloud_backup: Google Drive sign-in and this device's id. wetrakr: WeTrakr sign-in. trackers: AniList, MyAnimeList
+    and Simkl sign-ins. ai_translate: the AI service key. debrid: the debrid service sign-in.
+    Other profiles keep theirs in wetrakr@<profile>.xml and trackers@<profile>.xml: Android's rules can't name them
+    (no wildcards), so those go with the backup. Keys kept among other settings (app_settings, metadata) can't be
+    left out one by one either.
+-->
+<full-backup-content>
+    <exclude domain="sharedpref" path="cloud_backup.xml" />
+    <exclude domain="sharedpref" path="wetrakr.xml" />
+    <exclude domain="sharedpref" path="trackers.xml" />
+    <exclude domain="sharedpref" path="ai_translate.xml" />
+    <exclude domain="sharedpref" path="debrid.xml" />
+    <!-- The Drive sync base belongs with the Drive sign-in: restored alone, the first sync read the left-out sign-ins as deleted. -->
+    <exclude domain="file" path="cloud_sync_base.json" />
+</full-backup-content>

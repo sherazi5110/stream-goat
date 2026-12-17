@@ -135,10 +135,11 @@ object LocalLibrary {
             if (saved.isFile) return@withContext runCatching { read(JSONObject(saved.readText())) }.getOrNull()
             if (!Metadata.hasTmdb) return@withContext null
             val kind = if (t.series) "tv" else "movie"
-            val hit = runCatching {
-                val params = buildMap { put("query", t.name); t.year?.let { put(if (t.series) "first_air_date_year" else "year", it.toString()) } }
-                Metadata.tmdbGet("/search/$kind", params)?.optJSONArray("results")?.optJSONObject(0)
-            }.getOrNull()
+            val params = buildMap { put("query", t.name); t.year?.let { put(if (t.series) "first_air_date_year" else "year", it.toString()) } }
+            // No answer (offline, a timeout, a refused key, a busy server) isn't "not on TMDB": nothing is saved, so
+            // it's looked up again next time instead of staying without a poster until "Scan again".
+            val answer = runCatching { Metadata.tmdbGet("/search/$kind", params) }.getOrNull() ?: return@withContext null
+            val hit = answer.optJSONArray("results")?.optJSONObject(0)
             val id = hit?.optInt("id") ?: 0
             if (id <= 0) { saved.writeText("{}"); return@withContext null }
             val full: JSONObject = Metadata.tmdbGet("/$kind/$id") ?: hit!!

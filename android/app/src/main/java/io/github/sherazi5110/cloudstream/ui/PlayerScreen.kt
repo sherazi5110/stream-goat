@@ -156,13 +156,19 @@ fun PlayerScreen(screen: Screen.Player) {
     var countdownCancelled by remember(c) { mutableStateOf(false) }
     val countdownAt = c.countdownStart()
     val inCountdown = Settings.autoPlayNext && !io.github.sherazi5110.cloudstream.player.SleepTimer.atEnd && countdownAt != null && c.started && c.time >= countdownAt && !c.ended
-    LaunchedEffect(inCountdown) { if (!inCountdown) { countdownLeft = -1; countdownCancelled = false } }
+    // Not when the episode ends: a cancelled countdown stays cancelled, so the end goes back instead of playing on.
+    LaunchedEffect(inCountdown) { if (!inCountdown && !c.ended) { countdownLeft = -1; countdownCancelled = false } }
     LaunchedEffect(inCountdown, countdownCancelled) {
         if (!inCountdown || countdownCancelled) { countdownLeft = -1; return@LaunchedEffect }
         for (n in 10 downTo 1) { countdownLeft = n; delay(1000) }
         c.next?.let { Nav.replace(Screen.Player(c.api, c.response, it)) }
     }
     val playNext: () -> Unit = { c.next?.let { Nav.replace(Screen.Player(c.api, c.response, it)) } }
+    // ←/→ (and ⏪/⏩) with the controls hidden: "+10 s · 12:34 / 45:00" shows the jump (it happened with no sign).
+    var seekShown by remember { mutableStateOf<Long?>(null) }
+    var seekTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(seekTick) { if (seekTick > 0) { delay(900); seekShown = null } }
+    val keySeek: (Long) -> Unit = { ms -> c.seekBy(ms); seekShown = ms; seekTick++ }
 
     DisposableEffect(c) { onDispose { c.release() } }
 
@@ -204,7 +210,8 @@ fun PlayerScreen(screen: Screen.Player) {
         val next = c.next
         val sleep = io.github.sherazi5110.cloudstream.player.SleepTimer
         if (sleep.atEnd) { sleep.off(); io.github.sherazi5110.cloudstream.App.toast("Sleep timer: stopped at the end of the episode"); Nav.back(); return@LaunchedEffect }
-        if (next != null && Settings.autoPlayNext) Nav.replace(Screen.Player(c.api, c.response, next)) else Nav.back()
+        // "Cancel" on the next-episode card means stop here, not play it anyway when the episode ends.
+        if (next != null && Settings.autoPlayNext && !countdownCancelled) Nav.replace(Screen.Player(c.api, c.response, next)) else Nav.back()
     }
     // Chromecast: when a Cast device connects (or is already connected), what's playing moves to it.
     val castCtx = LocalContext.current
@@ -251,7 +258,9 @@ fun PlayerScreen(screen: Screen.Player) {
             controls = false
         }
     }
-    LaunchedEffect(controls, c.started) { if ((!controls || !c.started) && sheet == null) runCatching { rootFocus.requestFocus() } }
+    // Also when a panel closes (one opened from the slow-connection message with the controls hidden): the picture
+    // takes the remote back, instead of nothing having it.
+    LaunchedEffect(controls, c.started, sheet) { if ((!controls || !c.started) && sheet == null) runCatching { rootFocus.requestFocus() } }
     // With the controls hidden the picture holds the remote's selection (OK pauses, ←/→ seek): nothing to put back.
     androidx.compose.runtime.SideEffect { FocusKeeper.paused = c.started && !controls && sheet == null }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { FocusKeeper.paused = false } }
@@ -290,15 +299,21 @@ fun PlayerScreen(screen: Screen.Player) {
             .onPreviewKeyEvent { e ->
                 if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
                 poke++
+                // A panel or the channel list is open (the Sources search box): Space and Page up/down are theirs
+                // (a space typed in the search paused the video instead).
+                val nothingOpen = sheet == null && !liveList && !liveMenu
                 when (e.nativeKeyEvent.keyCode) {
-                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_SPACE -> { c.togglePause(); true }
+                    KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> { c.togglePause(); true }
+                    KeyEvent.KEYCODE_SPACE -> if (nothingOpen) { c.togglePause(); true } else false
                     KeyEvent.KEYCODE_MEDIA_PLAY -> { c.resume(); true }
                     KeyEvent.KEYCODE_MEDIA_PAUSE -> { c.pause(); true }
-                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { c.seekBy(30_000); true }
-                    KeyEvent.KEYCODE_MEDIA_REWIND -> { c.seekBy(-30_000); true }
+                    KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> { keySeek(30_000); true }
+                    KeyEvent.KEYCODE_MEDIA_REWIND -> { keySeek(-30_000); true }
                     KeyEvent.KEYCODE_MEDIA_NEXT -> { c.next?.let { Nav.replace(Screen.Player(c.api, c.response, it)) }; true }
-                    KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> zap(-1)
-                    KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> zap(1)
+                    KeyEvent.KEYCODE_CHANNEL_UP -> zap(-1)
+                    KeyEvent.KEYCODE_CHANNEL_DOWN -> zap(1)
+                    KeyEvent.KEYCODE_PAGE_UP -> if (nothingOpen) zap(-1) else false
+                    KeyEvent.KEYCODE_PAGE_DOWN -> if (nothingOpen) zap(1) else false
                     KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> if (liveList || liveMenu) false
                         // Live TV: OK shows the same controls as films (no pause).
                         else if (liveChannel != null && !controls && sheet == null && c.started) { controls = true; true }
@@ -310,9 +325,9 @@ fun PlayerScreen(screen: Screen.Player) {
                         zap(if (e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_UP) -1 else 1)
                     } else if (!controls && c.started && sheet == null && !liveList && !liveMenu) { controls = true; true } else false
                     KeyEvent.KEYCODE_DPAD_LEFT -> if (liveChannel != null && liveChannels != null && !controls && sheet == null && !liveList && !liveMenu) { liveList = true; true }
-                        else if (!controls && c.started && sheet == null && !liveList && !liveMenu) { c.seekBy(-10_000); true } else false
+                        else if (!controls && c.started && sheet == null && !liveList && !liveMenu) { keySeek(-10_000); true } else false
                     KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_INFO -> if (liveChannel != null && !controls && sheet == null && !liveList && !liveMenu) { showBanner(); true }
-                        else if (e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && !controls && c.started && sheet == null && !liveList && !liveMenu) { c.seekBy(10_000); true } else false
+                        else if (e.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT && !controls && c.started && sheet == null && !liveList && !liveMenu) { keySeek(10_000); true } else false
                     KeyEvent.KEYCODE_MENU -> if (liveChannel != null && sheet == null && !liveList) { liveMenu = true; true }
                         else if (!controls && c.started && sheet == null) { controls = true; true } else false
                     else -> false
@@ -354,18 +369,37 @@ fun PlayerScreen(screen: Screen.Player) {
         } else {
             // On a TV too: a remote sends no pointer events, but a mouse (an air mouse) then works as on a phone:
             // click for the controls, double-click ±10 s, hold and drag for volume and brightness, the wheel for volume.
-            Gestures(locked, onTap = { controls = !controls; poke++ }, onSeek = { c.seekBy(it); poke++ }, onPinch = { pinch = (pinch * it).coerceIn(1f, 4f) })
+            // The picture on a SurfaceView (ExoPlayer, HDR) can't be pinch-zoomed: the zoom isn't counted up unseen
+            // (it jumped in all at once on the next VLC video).
+            Gestures(locked, onTap = { controls = !controls; poke++ }, onSeek = { c.seekBy(it); poke++ }, onPinch = { if (!c.hdrSurface) pinch = (pinch * it).coerceIn(1f, 4f) })
             if (c.buffering && c.error == null) Spinner(Modifier.fillMaxSize())
             if (c.slowWarning && c.error == null) {
-                Row(Modifier.align(Alignment.TopCenter).padding(top = 72.dp).widthIn(max = 640.dp)
-                    .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Your internet seems too slow for this video. A lower quality or another source will play smoother.",
-                        style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                val slowText = "Your internet seems too slow for this video. A lower quality or another source will play smoother."
+                val slowButtons: @Composable () -> Unit = {
                     if (c.variants.size > 1) PillButton("Lower quality", null, primary = false, compact = true) { c.slowWarning = false; sheet = Sheet.QUALITY }
                     PillButton("Sources", null, primary = false, compact = true) { c.slowWarning = false; sheet = Sheet.SOURCES }
                     IconAction(androidx.compose.material.icons.Icons.Filled.Clear, "Dismiss") { c.slowWarning = false }
                 }
+                // A phone held upright: the message above the buttons (beside them it got about 40 dp, a word a line).
+                if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) {
+                    Column(Modifier.align(Alignment.TopCenter).padding(top = 72.dp, start = 12.dp, end = 12.dp)
+                        .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(slowText, style = MaterialTheme.typography.bodyMedium)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { slowButtons() }
+                    }
+                } else Row(Modifier.align(Alignment.TopCenter).padding(top = 72.dp).widthIn(max = 640.dp)
+                    .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(slowText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    slowButtons()
+                }
+            }
+            seekShown?.takeIf { !controls }?.let { ms ->
+                Text("${if (ms < 0) "−" else "+"}${abs(ms) / 1000} s  ·  ${clock(c.time / 1000.0)}" +
+                    (if (c.length > 0 && !c.isLive) " / ${clock(c.length / 1000.0)}" else ""), style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.align(if (ms < 0) Alignment.CenterStart else Alignment.CenterEnd).padding(horizontal = 96.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), RoundedCornerShape(24.dp)).padding(horizontal = 20.dp, vertical = 12.dp))
             }
             c.error?.let {
                 Column(Modifier.align(Alignment.Center).widthIn(max = 560.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(10.dp)).padding(16.dp),
@@ -394,7 +428,8 @@ fun PlayerScreen(screen: Screen.Player) {
             } else if (seg != null && !locked) {
                 // TV: selected as soon as it appears (with the controls showing too), so OK skips.
                 val skipFocus = remember { FocusRequester() }
-                if (isTv) LaunchedEffect(seg) { delay(50); runCatching { skipFocus.requestFocus() } }
+                // Not while a panel is open: it took the remote away from the panel's list.
+                if (isTv) LaunchedEffect(seg, sheet == null) { if (sheet == null) { delay(50); runCatching { skipFocus.requestFocus() } } }
                 PillButton(seg.kind.label + (if (isTv) "  (OK)" else ""), Icons.Filled.SkipNext,
                     Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 110.dp).focusRequester(skipFocus), primary = false) { c.skipSegment() }
             }
@@ -593,9 +628,12 @@ private fun Controls(c: PlayerController, live: io.github.sherazi5110.cloudstrea
                 }
                 sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
             }
+            // A phone held upright (about 360 dp): the buttons and the clock left the title no room at all. There the
+            // glitch report (also a shake away) and the "ends at" time make way.
+            val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
             // Report a glitch: a picture of the player as it is now, the source playing and the last steps.
             val reportCtx = androidx.compose.ui.platform.LocalContext.current
-            RoundIcon(Icons.Filled.BugReport, "Report a glitch", Modifier.padding(end = 8.dp)) {
+            if (!narrow) RoundIcon(Icons.Filled.BugReport, "Report a glitch", Modifier.padding(end = 8.dp)) {
                 io.github.sherazi5110.cloudstream.GlitchReport.start(reportCtx.findActivity())
             }
             if (!isTv) {
@@ -621,8 +659,9 @@ private fun Controls(c: PlayerController, live: io.github.sherazi5110.cloudstrea
                 Spacer(Modifier.width(8.dp))
                 RoundIcon(Icons.Filled.LockOpen, "Lock") { onLock() }
             }
-            val ends = if (c.length > 0 && !c.isLive) " · ends ${timeFormat.format(Date(now + ((c.length - c.time) / c.speed).toLong()))}" else ""
-            Text(timeFormat.format(Date(now)) + ends, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(start = 12.dp))
+            val ends = if (c.length > 0 && !c.isLive && !narrow) " · ends ${timeFormat.format(Date(now + ((c.length - c.time) / c.speed).toLong()))}" else ""
+            Text(timeFormat.format(Date(now)) + ends, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false,
+                modifier = Modifier.padding(start = 12.dp))
         }
         // Middle: −10 · play/pause · +10
         Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -704,6 +743,7 @@ private fun LoadingOverlay(c: PlayerController, onChoose: () -> Unit) {
             Spacer(Modifier.height(24.dp))
             val torrent = c.torrentStatus
             val status = when {
+                c.debridStatus != null && !c.started -> c.debridStatus!!
                 torrent != null && !c.started -> "Torrent · " + (if (torrent.peers == 0 && torrent.ready == 0f) torrent.phase
                     else "${torrent.peers} peer${if (torrent.peers == 1) "" else "s"} · ${"%.1f".format(torrent.bytesPerSecond / 1_048_576.0)} MB/s · buffering ${(torrent.ready * 100).toInt()}%")
                 c.current != null -> "Starting ${c.current!!.name}…"
@@ -761,6 +801,7 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
     Column(trap.then(modifier).fillMaxHeight().width(340.dp).glassPanel(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp), blur = false).padding(vertical = 16.dp)) {
         Text(sheet.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         data class Option(val label: String, val detail: String?, val selected: Boolean, val action: () -> Unit)
+        val exo = c.engine.kind == io.github.sherazi5110.cloudstream.player.EngineKind.EXO
         val options: List<Option> = when (sheet) {
             Sheet.SOURCES -> c.ranked().map { l ->
                 Option(l.name, listOf(l.qualityText(), l.source.takeIf { it != l.name }.orEmpty(), if (l.isM3u8) "HLS" else "").filter { it.isNotBlank() }.joinToString(" · "),
@@ -791,14 +832,19 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
             }
             Sheet.AUDIO -> c.audioTracks().filter { it.id != -1 }.map { t -> Option(t.name, null, t.id == c.audioTrack()) { c.pickAudio(t.id); onClose() } } +
                 Option("Volume boost: ${c.boost}%", "Louder than the device's maximum, for quiet streams", c.boost > 100) { onOpen(Sheet.BOOST) } +
+                // Passthrough and audio sync are VLC's: with ExoPlayer they did nothing, without saying so.
                 Option(if (Settings.passthrough) "Surround passthrough (5.1/7.1): On" else "Surround passthrough (5.1/7.1): Off",
-                    "On: Dolby and DTS go as they are to your receiver or soundbar. Off: the app plays 5.1 itself (all channels on TVs and receivers, mixed to stereo on phones)",
+                    if (exo) "VLC only: with ExoPlayer (playing now) this setting changes nothing. Pick VLC in Player engine to use it"
+                    else "On: Dolby and DTS go as they are to your receiver or soundbar. Off: the app plays 5.1 itself (all channels on TVs and receivers, mixed to stereo on phones)",
                     Settings.passthrough) {
                     Settings.passthrough = !Settings.passthrough
-                    c.reopen()
+                    if (!exo) c.reopen()
                     onClose()
                 } +
-                Option("Sync audio", if (c.audioDelay == 0L) "Earlier or later, to match the lips" else delayText(c.audioDelay), false) { onOpen(Sheet.AUDIO_SYNC) } +
+                Option("Sync audio", if (exo) "VLC only: pick VLC in Player engine to move the sound earlier or later"
+                    else if (c.audioDelay == 0L) "Earlier or later, to match the lips" else delayText(c.audioDelay), false) {
+                    onOpen(if (exo) Sheet.ENGINE else Sheet.AUDIO_SYNC)
+                } +
                 Option("Even out loud and quiet sounds: " + if (Settings.levelAudio) levelName(Settings.levelStrength) else "Off",
                     "Quieter music and explosions, clearer voices (good on TVs)", Settings.levelAudio) { onOpen(Sheet.LEVEL) }
             Sheet.LEVEL -> (0..3).map { v ->

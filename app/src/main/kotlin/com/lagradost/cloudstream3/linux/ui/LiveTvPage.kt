@@ -511,8 +511,9 @@ class LiveTvPage : StackPane(), Refreshable, TopBarActions, Disposable {
                     Playback.open(LiveApi, r, Engine.playables(r).first())
                 }
             } catch (t: Throwable) {
-                if (t is kotlinx.coroutines.CancellationException) throw t
-                Toasts.show("Couldn't play ${c.name}: ${t.message ?: t}")
+                // A timeout (the add-on didn't answer) is a CancellationException too: say so instead of nothing.
+                if (t is kotlinx.coroutines.CancellationException && t !is kotlinx.coroutines.TimeoutCancellationException) throw t
+                Toasts.show("Couldn't play ${c.name}: ${if (t is kotlinx.coroutines.TimeoutCancellationException) "the add-on took too long to answer" else t.message ?: t}")
             }
         }
     }

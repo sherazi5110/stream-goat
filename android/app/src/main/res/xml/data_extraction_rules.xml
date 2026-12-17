@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 12+: the same as backup_rules.xml, for the cloud backup and for moving to a new device. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="cloud_backup.xml" />
+        <exclude domain="sharedpref" path="wetrakr.xml" />
+        <exclude domain="sharedpref" path="trackers.xml" />
+        <exclude domain="sharedpref" path="ai_translate.xml" />
+        <exclude domain="sharedpref" path="debrid.xml" />
+        <!-- The Drive sync base belongs with the Drive sign-in: restored alone, the first sync read the left-out sign-ins as deleted. -->
+        <exclude domain="file" path="cloud_sync_base.json" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="cloud_backup.xml" />
+        <exclude domain="sharedpref" path="wetrakr.xml" />
+        <exclude domain="sharedpref" path="trackers.xml" />
+        <exclude domain="sharedpref" path="ai_translate.xml" />
+        <exclude domain="sharedpref" path="debrid.xml" />
+        <!-- The Drive sync base belongs with the Drive sign-in: restored alone, the first sync read the left-out sign-ins as deleted. -->
+        <exclude domain="file" path="cloud_sync_base.json" />
+    </device-transfer>
+</data-extraction-rules>

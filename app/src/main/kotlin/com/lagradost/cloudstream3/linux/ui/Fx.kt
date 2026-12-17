@@ -12,6 +12,8 @@ import javafx.scene.control.Button
 import javafx.scene.control.Label
 import javafx.scene.control.ScrollPane
 import javafx.scene.control.Tooltip
+import javafx.scene.input.KeyCode
+import javafx.scene.input.KeyEvent
 import javafx.scene.input.ScrollEvent
 import javafx.scene.layout.HBox
 import javafx.scene.layout.Priority
@@ -128,7 +130,141 @@ fun spacer(): Region = Region().apply { HBox.setHgrow(this, Priority.ALWAYS); VB
 fun Region.pad(top: Double, right: Double = top, bottom: Double = top, left: Double = right) =
     apply { padding = Insets(top, right, bottom, left) }
 
-fun <T : Node> T.onClick(action: () -> Unit): T = apply { setOnMouseClicked { if (it.button == javafx.scene.input.MouseButton.PRIMARY) action() } }
+/**
+ * Runs [action] on a click, and on Enter or Space while the node has the keyboard focus: it's reached with Tab and the
+ * arrow keys (or a TV remote), like a button. [focusable] false for what isn't a control (a sheet's dimmed backdrop).
+ * The focus ring is in theme.css (the "clickable" class).
+ */
+fun <T : Node> T.onClick(focusable: Boolean = true, action: () -> Unit): T = apply {
+    setOnMouseClicked { if (it.button == javafx.scene.input.MouseButton.PRIMARY) action() }
+    if (!focusable) return@apply
+    isFocusTraversable = true
+    if ("clickable" !in styleClass) styleClass += "clickable"
+    // Set again (a re-used node): the new action replaces the old one, as for the mouse.
+    properties["onClick.action"] = action
+    if (properties.containsKey("onClick.keys")) return@apply
+    // Like a button: the key going down arms it, letting go runs it. Run on the press, Space's typed character landed
+    // in the text field the action had just focused (a profile's name became " "), and a held key ran it again and again.
+    var armed: KeyCode? = null
+    val keys = javafx.event.EventHandler<KeyEvent> { e ->
+        // Only its own keys: Enter in a button inside it (a row's Copy) is that button's.
+        if (e.target !== this || (e.code != KeyCode.ENTER && e.code != KeyCode.SPACE)) return@EventHandler
+        when (e.eventType) {
+            KeyEvent.KEY_PRESSED -> if (!e.isShortcutDown && !e.isAltDown) {
+                if (armed == null) armed = e.code
+                e.consume()
+            }
+            KeyEvent.KEY_RELEASED -> if (armed == e.code) {
+                armed = null
+                e.consume()
+                @Suppress("UNCHECKED_CAST")
+                (properties["onClick.action"] as? () -> Unit)?.invoke()
+            }
+        }
+    }
+    properties["onClick.keys"] = keys
+    addEventHandler(KeyEvent.KEY_PRESSED, keys)
+    addEventHandler(KeyEvent.KEY_RELEASED, keys)
+    focusedProperty().addListener { _, _, focused -> if (!focused) armed = null }
+}
+
+/** Whether [node] is [ancestor] or inside it. */
+fun isInside(node: Node?, ancestor: Node): Boolean = generateSequence(node) { it.parent }.any { it === ancestor }
+
+/** What Tab reaches inside [root], in Tab order (the order JavaFX uses: depth first, children in order). */
+fun focusables(root: Node): List<Node> = buildList {
+    fun walk(n: Node) {
+        if (!n.isVisible || n.isDisabled) return
+        if (n.isFocusTraversable) add(n)
+        if (n is javafx.scene.Parent) n.childrenUnmodifiable.forEach { walk(it) }
+    }
+    walk(root)
+}
+
+/** Scrolls so [node] (somewhere in the content) is in view; for focus moved by code, which JavaFX doesn't follow. */
+fun ScrollPane.reveal(node: Node) {
+    val content = content ?: return
+    if (!isInside(node, content)) return
+    val b = content.sceneToLocal(node.localToScene(node.layoutBounds)) ?: return
+    val extraY = content.layoutBounds.height - viewportBounds.height
+    if (extraY > 0) {
+        val top = vvalue * extraY
+        when {
+            b.minY < top -> vvalue = (b.minY / extraY).coerceIn(0.0, 1.0)
+            b.maxY > top + viewportBounds.height -> vvalue = ((b.maxY - viewportBounds.height) / extraY).coerceIn(0.0, 1.0)
+        }
+    }
+    val extraX = content.layoutBounds.width - viewportBounds.width
+    if (extraX > 0) {
+        val left = hvalue * extraX
+        when {
+            b.minX < left -> hvalue = (b.minX / extraX).coerceIn(0.0, 1.0)
+            b.maxX > left + viewportBounds.width -> hvalue = ((b.maxX - viewportBounds.width) / extraX).coerceIn(0.0, 1.0)
+        }
+    }
+}
+
+/**
+ * Moves the keyboard focus from [from] to the nearest control in [scope] in the arrow's direction ([code]), the way a
+ * TV remote does, and scrolls it into view. False when there's nothing that way.
+ */
+fun moveFocus(from: Node, code: KeyCode, scope: Node): Boolean {
+    val b = from.localToScene(from.layoutBounds) ?: return false
+    fun gap(a1: Double, a2: Double, b1: Double, b2: Double) = when { b1 > a2 -> b1 - a2; a1 > b2 -> a1 - b2; else -> 0.0 }
+    val best = focusables(scope).filter { it !== from }.mapNotNull { n ->
+        val c = n.localToScene(n.layoutBounds) ?: return@mapNotNull null
+        val along = when (code) {
+            KeyCode.RIGHT -> c.minX - b.maxX
+            KeyCode.LEFT -> b.minX - c.maxX
+            KeyCode.DOWN -> c.minY - b.maxY
+            KeyCode.UP -> b.minY - c.maxY
+            else -> return@mapNotNull null
+        }
+        // Only what lies that way; the nearest wins, and one in line (same row or column) over one off to the side.
+        if (along < -4) return@mapNotNull null
+        val across = if (code == KeyCode.LEFT || code == KeyCode.RIGHT) gap(b.minY, b.maxY, c.minY, c.maxY) else gap(b.minX, b.maxX, c.minX, c.maxX)
+        n to along.coerceAtLeast(0.0) + 2 * across
+    }.minByOrNull { it.second }?.first ?: return false
+    best.requestFocus()
+    generateSequence(best.parent) { it.parent }.filterIsInstance<ScrollPane>().forEach { it.reveal(best) }
+    return true
+}
+
+/** Where the keyboard focus is inside a page: the node, and its place in the tree to find its replacement after a re-render. */
+class FocusSpot(val node: Node, val path: List<Int>)
+
+fun focusSpot(root: javafx.scene.Parent): FocusSpot? {
+    val owner = root.scene?.focusOwner ?: return null
+    val path = ArrayList<Int>()
+    var n: Node = owner
+    while (n !== root) {
+        val parent = n.parent ?: return null
+        path += parent.childrenUnmodifiable.indexOf(n)
+        n = parent
+    }
+    return FocusSpot(owner, path.asReversed())
+}
+
+/**
+ * Gives the keyboard focus back after a re-render: to the same node if it's still there, else to the one now in its
+ * place (same kind), else to [fallback] (e.g. Play). Keyboard and remote users were thrown back to the window's first control.
+ */
+fun restoreFocus(root: javafx.scene.Parent, spot: FocusSpot?, fallback: Node? = null) {
+    val usable = { n: Node -> n.scene != null && n.isFocusTraversable && !n.isDisabled && generateSequence(n) { it.parent }.all { it.isVisible } }
+    val target = spot?.let { s ->
+        s.node.takeIf { isInside(it, root) && usable(it) }
+            ?: s.path.fold(root as Node?) { n, i -> (n as? javafx.scene.Parent)?.childrenUnmodifiable?.getOrNull(i) }
+                ?.takeIf { it.javaClass == s.node.javaClass && usable(it) }
+    } ?: fallback?.takeIf { usable(it) } ?: return
+    if (target.scene?.focusOwner !== target) target.requestFocus()
+}
+
+/** Runs [render] (which rebuilds part of [root]) and keeps the keyboard focus where it was, see [restoreFocus]. */
+inline fun keepFocus(root: javafx.scene.Parent, fallback: () -> Node? = { null }, render: () -> Unit) {
+    val spot = focusSpot(root)
+    render()
+    if (spot != null && !(spot.node.scene != null && spot.node.scene.focusOwner === spot.node)) restoreFocus(root, spot, fallback())
+}
 
 fun animate(property: DoubleProperty, to: Double, millis: Double = 220.0) {
     Timeline(KeyFrame(Duration.millis(millis), KeyValue(property, to, Interpolator.EASE_BOTH))).play()

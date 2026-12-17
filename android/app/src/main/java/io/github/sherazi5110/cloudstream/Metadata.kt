@@ -63,7 +63,24 @@ object Metadata {
 
     var tmdbKey: String
         get() = prefs.getString("tmdb_key", "")!!.trim()
-        set(v) { prefs.edit().putString("tmdb_key", v.trim()).apply(); clearMemory(); changed() }
+        set(v) {
+            val changedKey = v.trim() != tmdbKey
+            prefs.edit().putString("tmdb_key", v.trim()).apply(); clearMemory()
+            // A new key: the "nothing found" answers kept from before it (no key, a wrong one) are asked again.
+            if (changedKey) Thread { forgetMisses() }.start()
+            changed()
+        }
+
+    /** Deletes the kept "nothing found" answers (the found ones stay). */
+    private fun forgetMisses() {
+        runCatching {
+            cacheDir.listFiles()?.forEach { f ->
+                if (f.length() < 64 && runCatching { JSONObject(f.readText()).optBoolean("_none") }.getOrDefault(false)) f.delete()
+            }
+        }
+        clearMemory()
+    }
+
     var tmdbEnabled: Boolean get() = flag("tmdb", true); set(v) = setFlag("tmdb", v)
     var posterRatings: Boolean get() = flag("poster_ratings", true); set(v) = setFlag("poster_ratings", v)
     var artwork: Boolean get() = flag("artwork", true); set(v) = setFlag("artwork", v)
@@ -115,14 +132,19 @@ object Metadata {
         }.build()
         app.baseClient.newCall(request).execute().use { r ->
             if (r.code == 401) throw SecurityException("TMDB refused the API key")
+            r.throwIfBusy()
             if (!r.isSuccessful) return null
             return JSONObject(r.body.string())
         }
     }
 
+    /** A busy or failing server (429, 5xx): not an answer, so [cached] doesn't keep it as "nothing found". */
+    private class Busy(code: Int) : java.io.IOException("the server is busy (HTTP $code)")
+    private fun okhttp3.Response.throwIfBusy() { if (code == 429 || code >= 500) throw Busy(code) }
+
     /** A TMDB request for Discover (its lists and genres), in the chosen language. */
     internal fun tmdbGet(path: String, params: Map<String, String> = emptyMap()): JSONObject? =
-        tmdb(path, params + ("language" to language))
+        try { tmdb(path, params + ("language" to language)) } catch (e: Busy) { null }
 
     /** TMDB's poster or backdrop address for an image path. */
     internal fun tmdbImage(path: String?, size: String) = image(path, size)
@@ -139,7 +161,9 @@ object Metadata {
         }
     }
 
-    private fun image(path: String?, size: String) = path?.takeIf { it.isNotBlank() }?.let { "$imageBase$size$it" }
+    // TMDB's "no picture" is a JSON null, which optString reads as "null": that made ".../w185null" addresses (a cast
+    // member's photo, a missing backdrop that then hid the extension's own) that never load.
+    private fun image(path: String?, size: String) = path?.takeIf { it.isNotBlank() && it != "null" }?.let { "$imageBase$size$it" }
 
     // ---------- caching ----------
 
@@ -147,7 +171,8 @@ object Metadata {
         .digest(parts.joinToString("|").toByteArray()).joinToString("") { "%02x".format(it) }
 
     private suspend fun cached(key: String, compute: suspend () -> JSONObject?): JSONObject? {
-        synchronized(memory) { memory[key] }?.let { return it.takeIf { j -> !j.optBoolean("_none") } }
+        synchronized(memory) { memory[key] }?.takeIf { it.optLong("_until", Long.MAX_VALUE) > System.currentTimeMillis() }
+            ?.let { return it.takeIf { j -> !j.optBoolean("_none") } }
         val file = File(cacheDir, "$key.json")
         if (file.isFile && System.currentTimeMillis() - file.lastModified() < 7 * 24 * 3600_000L) {
             runCatching { JSONObject(file.readText()) }.getOrNull()?.let { j ->
@@ -155,7 +180,15 @@ object Metadata {
                 return j.takeIf { !it.optBoolean("_none") }
             }
         }
-        val value = withContext(Dispatchers.IO) { permits.withPermit { runCatching { compute() }.onFailure { android.util.Log.w("metadata", "$it") }.getOrNull() } }
+        val result = withContext(Dispatchers.IO) { permits.withPermit { runCatching { compute() }.onFailure { android.util.Log.w("metadata", "$it") } } }
+        if (result.isFailure) {
+            // Offline, a timeout, a busy server or a refused TMDB key isn't "not found": it was kept for a week (no
+            // ratings, artwork or cast until then). Now it's only remembered for a minute, then asked again.
+            if (result.exceptionOrNull() !is kotlinx.coroutines.CancellationException)
+                synchronized(memory) { memory[key] = JSONObject().put("_none", true).put("_until", System.currentTimeMillis() + 60_000) }
+            return null
+        }
+        val value = result.getOrNull()
         val stored = value ?: JSONObject().put("_none", true)
         synchronized(memory) { memory[key] = stored }
         runCatching { file.writeText(stored.toString()) }
@@ -337,6 +370,7 @@ object Metadata {
                         kotlinx.coroutines.delay(400)
                         val url = (System.getProperty("cs.jikan") ?: "https://api.jikan.moe/v4") + "/anime?sfw=false&limit=5&q=" + URLEncoder.encode(clean, "UTF-8")
                         app.baseClient.newCall(Request.Builder().url(url).header("Accept", "application/json").build()).execute().use { r ->
+                            r.throwIfBusy()
                             if (r.isSuccessful) JSONObject().put("adult", malAdultMatch(JSONObject(r.body.string()), clean) != null) else null
                         }
                     }
@@ -382,7 +416,7 @@ object Metadata {
         val body = JSONObject().put("query", query).put("variables", JSONObject().put("s", title)).toString()
         val request = Request.Builder().url(anilistBase).post(body.toRequestBody("application/json".toMediaType()))
             .header("Accept", "application/json").build()
-        app.baseClient.newCall(request).execute().use { r -> if (r.isSuccessful) JSONObject(r.body.string()).optJSONObject("data")?.optJSONObject("Media") else null }
+        app.baseClient.newCall(request).execute().use { r -> r.throwIfBusy(); if (r.isSuccessful) JSONObject(r.body.string()).optJSONObject("data")?.optJSONObject("Media") else null }
     }
 
     suspend fun posterRating(item: SearchResponse): String? {
@@ -427,9 +461,12 @@ object Metadata {
         if (!cinemeta || kind == null) return@withContext null
         val type = if (kind == "movie") "movie" else "series"
         val hit = cached(cacheKey("cinemeta-search", type, title, y)) {
+            val enc = java.net.URLEncoder.encode(title, "UTF-8")
+            // Offline or a busy server throws (asked again later); only an answer without this title is "no match".
+            val res = app.get("$cinemetaBase/catalog/$type/top/search=$enc.json", timeout = 8)
+            if (res.code == 429 || res.code >= 500) throw Busy(res.code)
             runCatching {
-                val enc = java.net.URLEncoder.encode(title, "UTF-8")
-                val metas = JSONObject(app.get("$cinemetaBase/catalog/$type/top/search=$enc.json", timeout = 8).text).optJSONArray("metas")
+                val metas = JSONObject(res.text).optJSONArray("metas")
                 val list = (0 until (metas?.length() ?: 0)).mapNotNull { metas!!.optJSONObject(it) }
                 val wanted = normalize(title)
                 list.firstOrNull { o ->
@@ -537,14 +574,17 @@ object Metadata {
         if (cinemeta && imdb != null) {
             val type = if ((info.mediaType ?: kindOf(r.type)) == "tv") "series" else "movie"
             val meta = cached(cacheKey("cinemeta", type, imdb)) {
-                runCatching { JSONObject(app.get("$cinemetaBase/meta/$type/$imdb.json", timeout = 15).text).optJSONObject("meta") }.getOrNull()
+                // Offline or a busy server throws (asked again later), not kept as "no rating" for a week.
+                val res = app.get("$cinemetaBase/meta/$type/$imdb.json", timeout = 15)
+                if (res.code == 429 || res.code >= 500) throw Busy(res.code)
+                runCatching { JSONObject(res.text).optJSONObject("meta") }.getOrNull()
             }
             info = info.copy(imdbRating = meta?.optString("imdbRating")?.toDoubleOrNull())
         }
         if (anilist && isAnime(r.type)) {
             anilistMedia(title)?.let { m ->
                 info = info.copy(anilistScore = m.optInt("averageScore").takeIf { it > 0 }?.div(10.0),
-                    backdrop = info.backdrop ?: m.optString("bannerImage").ifBlank { null },
+                    backdrop = info.backdrop ?: m.optString("bannerImage").takeIf { it.isNotBlank() && it != "null" },
                     overview = info.overview ?: m.optString("description").replace(Regex("<[^>]+>"), "").ifBlank { null })
             }
         }
@@ -566,6 +606,6 @@ object Metadata {
         val body = JSONObject().put("query", query).put("variables", JSONObject().put("s", title)).toString()
         val request = Request.Builder().url(anilistBase).post(body.toRequestBody("application/json".toMediaType()))
             .header("Accept", "application/json").build()
-        app.baseClient.newCall(request).execute().use { r -> if (r.isSuccessful) JSONObject(r.body.string()).optJSONObject("data")?.optJSONObject("Media") else null }
+        app.baseClient.newCall(request).execute().use { r -> r.throwIfBusy(); if (r.isSuccessful) JSONObject(r.body.string()).optJSONObject("data")?.optJSONObject("Media") else null }
     }
 }

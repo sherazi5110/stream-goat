@@ -55,6 +55,9 @@ import kotlin.math.abs
 /** A running player the rest of the app can stop. */
 interface ActivePlayer {
     fun quit(then: (() -> Unit)? = null)
+
+    /** The app is closing: stops, saving the position right away (a save in the background is cut off by the exit). */
+    fun quitForExit()
 }
 
 /** A full-window player that wants every key press, whatever node has focus. */
@@ -99,6 +102,8 @@ class BuiltinPlayer(
     private var muted = false
     private var leaving: (() -> Unit)? = null
     private var finished = false
+    /** The window is closing: the last position is written at once, see [quitForExit]. */
+    private var exiting = false
     private val failed = mutableSetOf<String>()
     private var retryWhenAvailable = false
     /** Position to restore after a source switch, applied once the new source can seek. */
@@ -322,9 +327,12 @@ class BuiltinPlayer(
         // The player for this source (Settings, the player menu, or the other one after a failure).
         val kind = kindFor(link)
         if (engine.kind != kind) {
-            val old = engine
-            engine = makeEngine(kind)
-            releaseEngine(old)
+            // The other player can't start (mpv broken, no VLC): this one carries on.
+            runCatching { makeEngine(kind) }.onSuccess { made ->
+                val old = engine
+                engine = made
+                releaseEngine(old)
+            }
         }
         enginesTried.getOrPut(link.url) { mutableSetOf() } += engine.kind
         val target = if (engine.kind == EngineKind.MPV) streamUrl(link) else url
@@ -362,6 +370,11 @@ class BuiltinPlayer(
         return url to options
     }
 
+    override fun quitForExit() {
+        exiting = true
+        quit()
+    }
+
     override fun quit(then: (() -> Unit)?) {
         if (finished) return
         com.lagradost.cloudstream3.linux.Glitch.playing = null
@@ -373,6 +386,8 @@ class BuiltinPlayer(
     private fun finish() {
         if (finished) return
         finished = true
+        // The screen may sleep again (later player events are ignored once finished, so they can't do it).
+        com.lagradost.cloudstream3.linux.KeepAwake.off()
         record()
         if (duration > 0) trakr?.stopped(percent())
         hideTimer.stop()
@@ -404,7 +419,7 @@ class BuiltinPlayer(
         if (duration <= 0 || position < 5000 || response.type == com.lagradost.cloudstream3.TvType.Live) return
         val entry = WatchEntry(api.name, response.url, response.name, response.posterUrl, playable.data,
             if (all.size > 1) playable.label else null, position / 1000.0, duration / 1000.0, System.currentTimeMillis())
-        ui.launch(Dispatchers.IO) { Library.record(entry) }
+        if (exiting) runCatching { Library.record(entry) } else ui.launch(Dispatchers.IO) { Library.record(entry) }
     }
 
     // ---------- VLC events (arrive on VLC's threads) ----------
@@ -489,8 +504,10 @@ class BuiltinPlayer(
 
     private fun makeEngine(kind: EngineKind): PlayerEngine {
         if (kind == EngineKind.MPV || Vlc.factory == null) {
-            runCatching { MpvEngine(video, events) }.onSuccess { return it }
-                .onFailure { android.util.Log.w("player", "mpv: ${it.message}") }
+            val failed = runCatching { MpvEngine(video, events) }.onSuccess { return it }.exceptionOrNull()
+            android.util.Log.w("player", "mpv: ${failed?.message}")
+            // Neither player: say so (Playback.start shows it), not a crash inside VLC's missing libraries.
+            if (Vlc.factory == null) throw IllegalStateException("mpv couldn't start (${failed?.message}) and VLC isn't installed", failed)
         }
         return VlcEngine(video, events)
     }
@@ -1086,13 +1103,35 @@ class BuiltinPlayer(
 
     override fun handle(e: KeyEvent) {
         if (e.eventType != KeyEvent.KEY_PRESSED) return
+        // Mac: Ctrl+⌘+F is full screen, as everywhere else in the app.
+        if (com.lagradost.cloudstream3.linux.Os.isMac && e.code == KeyCode.F && e.isControlDown && e.isMetaDown) { toggleFullscreen(); e.consume(); return }
+        // Shortcuts (⌘M, Ctrl+C…) aren't the player's letter keys: ⌘M used to mute, Ctrl+C to open the subtitles.
+        if ((e.isShortcutDown || e.isControlDown || e.isAltDown || e.isMetaDown) && (e.code.isLetterKey || e.code.isDigitKey)) return
         showControls()
+        // An open menu (sources, subtitles, audio, speed…): Up/Down move along its rows, Enter or Space picks one,
+        // Left/Right don't seek behind it. Esc closes it (see back()).
+        if (menu.isVisible) when (e.code) {
+            KeyCode.UP -> { menu.move(-1); e.consume(); return }
+            KeyCode.DOWN -> { menu.move(1); e.consume(); return }
+            KeyCode.ENTER, KeyCode.SPACE -> { menu.pick(); e.consume(); return }
+            KeyCode.LEFT, KeyCode.RIGHT -> { e.consume(); return }
+            else -> Unit
+        }
         when (e.code) {
-            KeyCode.SPACE, KeyCode.K -> togglePause()
+            // Space, K, and the keyboard's play/pause key.
+            KeyCode.SPACE, KeyCode.K, KeyCode.PLAY, KeyCode.PAUSE -> togglePause()
+            // Enter (a TV remote's OK) pauses too, unless Tab has moved to a button (Skip intro, Play now).
+            KeyCode.ENTER -> (scene?.focusOwner as? javafx.scene.control.ButtonBase)?.fire() ?: togglePause()
+            KeyCode.STOP -> if (engine.isPlaying) engine.pause()
+            KeyCode.TRACK_NEXT -> playNext()
+            KeyCode.TRACK_PREV -> seekTo(0)
+            KeyCode.REWIND -> skip(-10_000)
+            KeyCode.FAST_FWD -> skip(10_000)
+            KeyCode.MUTE -> toggleMute()
             KeyCode.LEFT, KeyCode.J -> skip(if (e.isShiftDown) -60_000 else -10_000)
             KeyCode.RIGHT, KeyCode.L -> skip(if (e.isShiftDown) 60_000 else 10_000)
-            KeyCode.UP -> if (menu.isVisible) return else setVolume(volume.value.toInt() + 5)
-            KeyCode.DOWN -> if (menu.isVisible) return else setVolume(volume.value.toInt() - 5)
+            KeyCode.UP -> setVolume(volume.value.toInt() + 5)
+            KeyCode.DOWN -> setVolume(volume.value.toInt() - 5)
             KeyCode.M -> toggleMute()
             KeyCode.F, KeyCode.F11 -> toggleFullscreen()
             KeyCode.ESCAPE, KeyCode.BACK_SPACE -> back()
@@ -1252,6 +1291,9 @@ class PlayerMenu : VBox(4.0) {
     private val heading = label("", "player-menu-title")
     private val rows = VBox(2.0)
     private val scroll = pageScroll(rows).apply { styleClass += "player-menu-scroll" }
+    private var items: List<Item> = emptyList()
+    /** The row the arrow keys are on (highlighted); -1 until one is pressed. */
+    private var cursor = -1
 
     init {
         styleClass += "player-menu"
@@ -1263,22 +1305,53 @@ class PlayerMenu : VBox(4.0) {
     }
 
     fun open(kind: String, title: String, items: List<Item>) {
+        // The same menu again with a new list (more sources found): the keyboard stays on its row.
+        val again = isVisible && this.kind == kind
+        // ...the same row by what it is (a better source moves the others down; "Still searching…" goes), not its place.
+        val was = items.getOrNull(cursor)
         this.kind = kind
         heading.text = title
+        this.items = items
         rows.children.setAll(items.map { row(it) })
         isVisible = true
         // Size to the rows (up to a limit, then scroll) every time the list changes;
         // styles must be applied first or the rows measure too small.
         applyCss()
         scroll.prefViewportHeight = minOf(460.0, rows.prefHeight(340.0))
+        cursor = if (!again || was == null) -1 else
+            items.indexOfFirst { it.enabled && it.title == was.title && it.hint == was.hint }.takeIf { it >= 0 }
+                ?: items.indexOfFirst { it.enabled && it.title == was.title }
+        // Scrolled once the new rows are laid out: measured before, they all sat at the top and the list jumped there.
+        layout()
+        highlight()
     }
 
     fun close() {
-        com.lagradost.cloudstream3.linux.KeepAwake.off()
         if (!isVisible) return
         isVisible = false
         kind = null
+        cursor = -1
         onClosed?.invoke()
+    }
+
+    /** Up (-1) or Down (1) to the next row that can be picked; the first press shows the ticked row (or the first). */
+    fun move(step: Int) {
+        val usable = items.indices.filter { items[it].enabled }
+        if (usable.isEmpty()) return
+        cursor = if (cursor !in usable) items.indexOfFirst { it.active && it.enabled }.takeIf { it >= 0 } ?: if (step > 0) usable.first() else usable.last()
+            else usable[(usable.indexOf(cursor) + step).coerceIn(0, usable.lastIndex)]
+        highlight()
+    }
+
+    /** Enter or Space: picks the highlighted row; with none yet, shows where the keys are first. */
+    fun pick() {
+        val item = items.getOrNull(cursor)?.takeIf { it.enabled } ?: return move(1)
+        item.action()
+    }
+
+    private fun highlight() {
+        rows.children.forEachIndexed { i, n -> n.styleClass.remove("highlighted"); if (i == cursor) n.styleClass += "highlighted" }
+        rows.children.getOrNull(cursor)?.let { scroll.reveal(it) }
     }
 
     private fun row(item: Item): Node {
@@ -1293,7 +1366,8 @@ class PlayerMenu : VBox(4.0) {
             styleClass += "player-menu-row"
             if (item.active) styleClass += "active"
             if (item.muted) styleClass += "muted"
-            if (!item.enabled) styleClass += "disabled" else onClick { item.action() }
+            // Rows don't take the keyboard focus: the player's keys move a highlight over them instead (see move()).
+            if (!item.enabled) styleClass += "disabled" else onClick(focusable = false) { item.action() }
         }
     }
 }
