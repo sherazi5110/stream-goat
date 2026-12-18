@@ -465,6 +465,8 @@ internal fun WideHome(state: HomeState) {
     // TV: Play gets the first selection once per visit to Home. The banner's first page is drawn again each time the
     // banner slides round to it (and when the rows scroll back up), and it took the selection from the rows below.
     val firstFocus = remember { mutableStateOf(false) }
+    // Only the remote or keyboard brings the page back up to the banner; a touch never moves it.
+    val inputMode = androidx.compose.ui.platform.LocalInputModeManager.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val heroHeight = (maxHeight * 0.7f).coerceIn(360.dp, 680.dp)
         // The background is always the banner's title: following each selected poster redrew the whole screen on
@@ -476,7 +478,7 @@ internal fun WideHome(state: HomeState) {
             item(key = "banner") {
                 Box(Modifier.onFocusChanged { f ->
                     if (f.hasFocus) browsing = null
-                    if (f.hasFocus && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)) scope.launch { list.animateScrollToItem(0) }
+                    if (f.hasFocus && inputMode.inputMode == androidx.compose.ui.input.InputMode.Keyboard && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)) scope.launch { list.animateScrollToItem(0) }
                 }) { HeroInfo(state, titles, heroHeight, firstFocus) }
             }
             if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp.poster, onFocus = { browsing = null }) }
