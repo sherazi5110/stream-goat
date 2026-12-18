@@ -51,7 +51,7 @@ library and downloads carry over.)*
 > full-screen player with gestures), **Podcasts** (search, follow, recommendations, a half-screen player),
 > **AI subtitles on your own key** (translation, and live subtitles for podcasts), downloads that **pick the audio
 > language** and convert properly, the **remote checked on every new screen**, and many fixes.
-> [14.0.2 fixes](docs/releases/14.0.2.md) · [14.0.1 fixes](docs/releases/14.0.1.md) · [All 14.0 changes](docs/releases/14.0.0.md) · [13.0.0 changes](docs/releases/13.0.0.md) · [13.0.1 fix](docs/releases/13.0.1.md)
+> [14.0.3 changes](docs/releases/14.0.3.md) · [14.0.2 fixes](docs/releases/14.0.2.md) · [14.0.1 fixes](docs/releases/14.0.1.md) · [All 14.0 changes](docs/releases/14.0.0.md) · [13.0.0 changes](docs/releases/13.0.0.md) · [13.0.1 fix](docs/releases/13.0.1.md)
 
 - **One app on every screen:** Android phones, tablets and TV, Windows, Mac (Apple Silicon and Intel), Linux and the
   web, with the same look: a floating top bar on TVs, tablets and computers, chips and a floating bar on phones.
