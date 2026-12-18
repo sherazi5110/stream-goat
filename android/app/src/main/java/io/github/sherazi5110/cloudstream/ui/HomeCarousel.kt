@@ -1,0 +1,221 @@
+package io.github.sherazi5110.cloudstream.ui
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import com.lagradost.cloudstream3.SearchResponse
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.tan
+
+/**
+ * Home's banner: the top titles on a turning 3D ring. The card in front is the button (OK or a tap opens the title
+ * page); ◀ ▶ or a swipe turns the ring, and it turns by itself every few seconds. Landscape cards on TV and tablets,
+ * portrait on phones. Light on purpose: only the front card and two each side are drawn, each is one picture with
+ * a 3D tilt (no blur, no shadows), and nothing moves while the banner is off screen.
+ */
+@Stable
+class CarouselState {
+    /** The ring's turn, in cards (0 = the first title in front). Not wrapped, so it always turns the short way. */
+    val turn = Animatable(0f)
+    /** The title in front, for [n] titles. */
+    fun front(n: Int): Int = if (n == 0) 0 else Math.floorMod(turn.targetValue.roundToInt(), n)
+    var holding by mutableStateOf(false)
+}
+
+@Composable
+fun rememberCarouselState() = remember { CarouselState() }
+
+/** How many titles the ring holds: 10, or 5 on low-memory devices (most older TV boxes). */
+fun carouselTitles(featured: List<SearchResponse>): List<SearchResponse> =
+    featured.take(if (io.github.sherazi5110.cloudstream.Memory.saver) 5 else 10)
+
+private val turnEasing = CubicBezierEasing(0.45f, 0.05f, 0.25f, 1f)
+
+/** Ring position of card [i] when the ring is turned [turn]: −n/2…n/2 cards from the front. */
+internal fun ringOffset(i: Int, turn: Float, n: Int): Float {
+    var d = (i - turn) % n
+    if (d > n / 2f) d -= n
+    if (d < -n / 2f) d += n
+    return d
+}
+
+@Composable
+fun CarouselBanner(
+    titles: List<SearchResponse>,
+    state: CarouselState,
+    landscape: Boolean,
+    modifier: Modifier = Modifier,
+    firstFocus: FocusRequester? = null,
+) {
+    val n = titles.size
+    if (n == 0) return
+    val scope = rememberCoroutineScope()
+    val autoTurn = io.github.sherazi5110.cloudstream.Settings.heroSlider
+    fun turnTo(target: Float) = scope.launch { state.turn.animateTo(target, tween(1100, easing = turnEasing)) }
+    fun step(by: Int) = turnTo(state.turn.targetValue.roundToInt() + by.toFloat())
+    LaunchedEffect(n, state.holding, autoTurn) {
+        while (autoTurn && n > 1 && !state.holding) {
+            delay(5_000)
+            state.turn.animateTo(state.turn.targetValue.roundToInt() + 1f, tween(1100, easing = turnEasing))
+        }
+    }
+    var focused by remember { mutableStateOf(false) }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        val cardW: Dp = if (landscape) (maxWidth * 0.46f).coerceIn(320.dp, 640.dp) else (maxWidth * 0.64f).coerceIn(200.dp, 300.dp)
+        val cardH: Dp = if (landscape) cardW * (9f / 16f) else cardW * 1.5f
+        val density = LocalDensity.current
+        val wPx = with(density) { cardW.toPx() }
+        val slice = 2 * PI / n
+        // The ring's radius: the cards just touch, plus a little space.
+        val radius = (wPx / 2f) / tan(PI / n).toFloat() + wPx * 0.08f
+        val camera = radius * 2.2f
+        Column(Modifier.fillMaxWidth()) {
+            Box(
+                Modifier.fillMaxWidth().height(cardH + 24.dp)
+                    .then(if (firstFocus != null) Modifier.focusRequester(firstFocus) else Modifier)
+                    .onFocusChanged { focused = it.hasFocus; state.holding = it.hasFocus }
+                    .onPreviewKeyEvent { e ->
+                        if (e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+                        when (e.key) {
+                            Key.DirectionLeft -> { step(-1); true }
+                            Key.DirectionRight -> { step(1); true }
+                            else -> false
+                        }
+                    }
+                    .card(RoundedCornerShape(24.dp), focusScale = 1f) { openTitle(titles[state.front(n)]) }
+                    .pointerInput(n) {
+                        var dragged = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { dragged = 0f; state.holding = true },
+                            onDragEnd = { turnTo(state.turn.value.roundToInt().toFloat()); state.holding = focused },
+                            onDragCancel = { turnTo(state.turn.value.roundToInt().toFloat()); state.holding = focused },
+                        ) { change, dx ->
+                            change.consume()
+                            dragged += dx
+                            scope.launch { state.turn.snapTo(state.turn.value - dx / wPx) }
+                        }
+                    }
+                    .pointerInput(n) {
+                        detectTapGestures { pos ->
+                            // A tap on a side card brings it to the front; on the front card it opens the title.
+                            val dx = pos.x - size.width / 2f
+                            val side = when {
+                                abs(dx) < wPx / 2f -> 0
+                                dx < 0 -> -1
+                                else -> 1
+                            }
+                            if (side == 0) openTitle(titles[state.front(n)]) else step(side)
+                        }
+                    },
+                contentAlignment = Alignment.TopCenter,
+            ) {
+                // Only which cards show and their order are read here; their movement is read while drawing, so a
+                // turn redraws the five cards without composing them again each frame.
+                val shown by remember(n) { androidx.compose.runtime.derivedStateOf { (0 until n).filter { abs(ringOffset(it, state.turn.value, n)) <= 2.5f } } }
+                for (i in shown) key(titles[i].url) {
+                    val order by remember(n, i) { androidx.compose.runtime.derivedStateOf { (abs(ringOffset(i, state.turn.value, n)) * 2).roundToInt() } }
+                    val isFront by remember(n, i) { androidx.compose.runtime.derivedStateOf { abs(ringOffset(i, state.turn.value, n)) < 0.5f } }
+                    CarouselCard(titles[i], landscape, front = isFront, ring = focused && isFront,
+                        modifier = Modifier.padding(top = 12.dp).size(cardW, cardH).zIndex(-order.toFloat())
+                            .graphicsLayer {
+                                val d = ringOffset(i, state.turn.value, n)
+                                val a = d * slice
+                                val z = (radius * cos(a) - radius).toFloat()
+                                val scale = (camera / (camera - z)).toFloat()
+                                translationX = (radius * sin(a)).toFloat() * scale
+                                scaleX = scale; scaleY = scale
+                                rotationY = (-a * 180 / PI).toFloat() * 0.9f
+                                cameraDistance = 14f * density.density
+                                alpha = (1f - abs(d) * 0.22f).coerceIn(0f, 1f) * (if (abs(d) > 2f) ((2.5f - abs(d)) * 2f).coerceAtLeast(0f) else 1f)
+                            })
+                }
+            }
+            if (n > 1) Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val front = state.front(n)
+                repeat(n) { i ->
+                    Box(Modifier.size(width = if (i == front) 20.dp else 7.dp, height = 7.dp)
+                        .background(if (i == front) Palette.text else Color.White.copy(alpha = 0.35f), CircleShape))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CarouselCard(item: SearchResponse, landscape: Boolean, front: Boolean, ring: Boolean, modifier: Modifier) {
+    val shape = RoundedCornerShape(if (landscape) 22.dp else 20.dp)
+    val details = rememberDetails(item.apiName, item.url)
+    val info = if (landscape) rememberMetadata(details) else null
+    val art = io.github.sherazi5110.cloudstream.Metadata.artwork
+    val picture = if (landscape) info?.backdrop?.takeIf { art } ?: details?.backgroundPosterUrl ?: details?.posterUrl ?: item.posterUrl
+        else details?.posterUrl ?: item.posterUrl
+    Box(modifier.clip(shape).background(Palette.surface)
+        .then(if (ring) Modifier.border(3.dp, Color.White, shape) else Modifier)) {
+        NetImage(picture, Modifier.fillMaxSize(), details?.posterHeaders ?: item.posterHeaders, placeholder = false)
+        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
+        Column(Modifier.align(Alignment.BottomStart).padding(horizontal = if (landscape) 22.dp else 14.dp, vertical = if (landscape) 18.dp else 14.dp)) {
+            Text(item.name, style = if (landscape) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
+                color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            val facts = listOfNotNull(details?.year?.toString(), details?.duration?.takeIf { it > 0 }?.let { formatMinutes(it) },
+                (details?.score?.toString(10) ?: item.scoreText())?.takeIf { it != "0" }?.let { "★ $it" })
+            if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.8f),
+                maxLines = 1, modifier = Modifier.padding(top = 2.dp))
+            if (front && landscape) (details?.plot?.takeIf { it.isNotBlank() } ?: info?.overview)?.let {
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.85f), maxLines = 2,
+                    overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
+}

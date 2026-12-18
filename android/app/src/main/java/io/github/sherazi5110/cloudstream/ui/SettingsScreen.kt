@@ -372,7 +372,7 @@ private fun AppearanceSection() {
         { it == TextSize.scale }) { TextSize.scale = it; Settings.textScale = it }
     Heading("Home")
     var slider by remember { mutableStateOf(Settings.heroSlider) }
-    SwitchRow("Banner slides through the top titles on its own", "Off: it stays put; you can still swipe it.", slider) { slider = it; Settings.heroSlider = it }
+    SwitchRow("Banner turns through the top titles on its own", "Off: it stays put; you can still turn it with ◀ ▶ or a swipe.", slider) { slider = it; Settings.heroSlider = it }
     var spoiler by remember { mutableStateOf(Settings.antiSpoiler) }
     SwitchRow("Anti-spoiler", "Hide pictures and descriptions of episodes you haven't watched.", spoiler) { spoiler = it; Settings.antiSpoiler = it }
     Heading("Tabs")

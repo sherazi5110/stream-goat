@@ -473,4 +473,28 @@ class TvScreensTest {
             assertTrue("then the first result is selected: ${focused()}", focused()?.contains("Found One") == true)
         } finally { endSearch(n) }
     }
+    @Test fun `home banner - left and right turn the ring, OK opens the title in front`() {
+        val api = object : com.lagradost.cloudstream3.MainAPI() { override var name = "FakeBanner"; override var mainUrl = "https://fake.example" }
+        val titles = (1..7).map { api.newMovieSearchResponse("Banner $it", "https://fake.example/b$it", com.lagradost.cloudstream3.TvType.Movie) }
+        val ring = CarouselState()
+        val start = androidx.compose.ui.focus.FocusRequester()
+        Nav.stack.clear()
+        show {
+            CarouselBanner(titles, ring, landscape = true, firstFocus = start)
+        }
+        rule.runOnIdle { start.requestFocus() }
+        settle()
+        assertTrue("banner not selected", focused() != null)
+        assertTrue(ring.front(titles.size) == 0)
+        press(Key.DirectionRight); settle()
+        assertTrue("right didn't turn: ${ring.front(titles.size)}", ring.front(titles.size) == 1)
+        press(Key.DirectionLeft); press(Key.DirectionLeft); settle()
+        assertTrue("left didn't turn back past the first: ${ring.front(titles.size)}", ring.front(titles.size) == 6)
+        assertTrue("the selection left the banner", focused() != null)
+        press(Key.DirectionCenter); settle()
+        val top = Nav.top
+        assertTrue("OK didn't open the front title: $top", top is Screen.Details && top.url == "https://fake.example/b7")
+        Nav.stack.clear()
+    }
+
 }

@@ -45,8 +45,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -179,38 +177,13 @@ internal fun PhoneHome(state: HomeState) {
     }
 }
 
-/** The phone's hero: a large rounded poster card per top title (swipe for the next), its name and Watch now. */
+/** The phone's hero: the top titles as portrait posters on a turning 3D ring; tap the front one to open it. */
 @Composable
 private fun PhoneHero(state: HomeState) {
-    val featured = state.featured
-    val scope = rememberCoroutineScope()
-    val pager = rememberPagerState { featured.size.coerceAtLeast(1) }
-    val rowName = state.sections.firstOrNull()?.list?.name
+    val titles = carouselTitles(state.featured)
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        if (featured.isEmpty()) { Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(440.dp).background(Palette.surface, RoundedCornerShape(30.dp))); return@Column }
-        HorizontalPager(pager, Modifier.fillMaxWidth(), contentPadding = PaddingValues(horizontal = 16.dp), pageSpacing = 12.dp) { page ->
-            val item = featured[page]
-            val details = rememberDetails(item.apiName, item.url)
-            Box(Modifier.fillMaxWidth().height(460.dp).shadow(20.dp, RoundedCornerShape(30.dp)).clip(RoundedCornerShape(30.dp)).card(RoundedCornerShape(30.dp), focusScale = 1f) { openTitle(item) }) {
-                NetImage(details?.posterUrl ?: item.posterUrl, Modifier.fillMaxSize(), details?.posterHeaders ?: item.posterHeaders)
-                // The poster carries its own title: no second title written over it, only the details and Watch now.
-                Box(Modifier.fillMaxSize().grain().background(Brush.verticalGradient(0f to Color.Transparent, 0.72f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
-                Column(Modifier.align(Alignment.BottomCenter).padding(horizontal = 18.dp, vertical = 18.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    val facts = listOfNotNull(details?.year?.toString(), details?.duration?.takeIf { it > 0 }?.let { formatMinutes(it) },
-                        (details?.score?.toString(10) ?: item.scoreText())?.takeIf { it != "0" }?.let { "★ $it" }, rowName?.let { "#${page + 1} in $it" })
-                    if (facts.isNotEmpty()) Text(facts.joinToString(" · "), style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.8f),
-                        modifier = Modifier.padding(top = 4.dp), maxLines = 1)
-                    PillButton("Watch now", Icons.Filled.PlayArrow, Modifier.padding(top = 14.dp)) { Playback.playFrom(scope, item) }
-                }
-            }
-        }
-        if (featured.size > 1) Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-            repeat(featured.size) { i ->
-                val selected = pager.currentPage == i
-                Box(Modifier.size(width = if (selected) 18.dp else 6.dp, height = 6.dp)
-                    .background(if (selected) Palette.accent else Color.White.copy(alpha = 0.35f), CircleShape))
-            }
-        }
+        if (titles.isEmpty()) { Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(440.dp).background(Palette.surface, RoundedCornerShape(30.dp))); return@Column }
+        CarouselBanner(titles, state.carousel, landscape = false)
     }
 }
 
@@ -479,16 +452,8 @@ internal fun WideHome(state: HomeState) {
     // Every top title can be swiped to (as on phones); the setting and memory saver only stop the automatic sliding.
     // Before, they cut the banner to one title, so tablets and TVs couldn't swipe it at all.
     val featured = state.featured
-    val autoSlide = io.github.sherazi5110.cloudstream.Settings.heroSlider && !io.github.sherazi5110.cloudstream.Memory.saver
-    val pager = rememberPagerState { featured.size.coerceAtLeast(1) }
-    var holding by remember { mutableStateOf(false) }
-    LaunchedEffect(featured.size, holding, autoSlide) {
-        while (autoSlide && featured.size > 1 && !holding) {
-            delay(9_000)
-            pager.animateScrollToPage((pager.currentPage + 1) % featured.size)
-        }
-    }
-    val current = featured.getOrNull(pager.currentPage.coerceIn(0, (featured.size - 1).coerceAtLeast(0)))
+    val titles = carouselTitles(featured)
+    val current = titles.getOrNull(state.carousel.front(titles.size))
     // TV: the poster the remote is on, after a short pause (moving quickly along a row doesn't load each one). Its
     // artwork, title and plot show at the top while the rows are browsed.
     var browsing by remember { mutableStateOf<SearchResponse?>(null) }
@@ -512,10 +477,9 @@ internal fun WideHome(state: HomeState) {
         LazyColumn(Modifier.fillMaxSize(), state = list, contentPadding = PaddingValues(bottom = (if (io.github.sherazi5110.cloudstream.App.isTv) 96.dp else 32.dp) + LocalBottomInset.current)) {
             item(key = "banner") {
                 Box(Modifier.onFocusChanged { f ->
-                    holding = f.hasFocus
                     if (f.hasFocus) browsing = null
                     if (f.hasFocus && (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0)) scope.launch { list.animateScrollToItem(0) }
-                }) { HeroInfo(state, featured, pager, heroHeight, firstFocus) }
+                }) { HeroInfo(state, titles, heroHeight, firstFocus) }
             }
             if (state.continueWatching.isNotEmpty()) item(key = "continue") { ContinueRow(state.continueWatching, 280.dp.poster, onFocus = { browsing = null }) }
             item(key = "upnext") { UpNextRow(280.dp.poster) }
@@ -582,81 +546,31 @@ private fun Backdrop(item: SearchResponse?, modifier: Modifier, dim: Boolean) {
     }
 }
 
-/** Over the backdrop: the extension picker and Catalogs (under the bar), then the title's details and buttons. */
+/** Over the backdrop: the extension picker and Catalogs (under the bar), then the titles' 3D ring. */
 @Composable
-@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
-private fun HeroInfo(state: HomeState, featured: List<SearchResponse>, pager: androidx.compose.foundation.pager.PagerState, height: androidx.compose.ui.unit.Dp,
+private fun HeroInfo(state: HomeState, titles: List<SearchResponse>, height: androidx.compose.ui.unit.Dp,
     firstFocus: androidx.compose.runtime.MutableState<Boolean>) {
-    val rowName = state.sections.firstOrNull()?.list?.name
-    Box(Modifier.fillMaxWidth().height(height)) {
-        // Drawn after the pager (below), so they're on top of it: the pager covered them and took their taps.
-        val pickers: @Composable () -> Unit = {
-            Row(Modifier.statusBarsPadding().padding(start = 48.dp, top = TopNavHeight - 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SourcePicker(state)
-                HomeSearchButton()
-                EditCatalogsButton(state)
-                DiscoverButton()
-            }
-        }
-        if (featured.isEmpty()) { pickers(); return@Box }
-        // A pager with no picture of its own: swiping (tablets) changes the title; the backdrop follows it.
-        HorizontalPager(pager, Modifier.fillMaxSize()) { page ->
-            Box(Modifier.fillMaxSize()) { TitleInfo(featured[page], page, rowName, Modifier.align(Alignment.BottomStart), compact = height < 460.dp, firstFocus = firstFocus) }
-        }
-        pickers()
-        if (featured.size > 1) Row(Modifier.align(Alignment.BottomEnd).padding(end = 48.dp, bottom = 30.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            repeat(featured.size) { i ->
-                val selected = pager.currentPage == i
-                Box(Modifier.size(width = if (selected) 30.dp else 9.dp, height = 9.dp)
-                    .background(if (selected) Palette.text else Color.White.copy(alpha = 0.35f), CircleShape))
-            }
-        }
-    }
-}
-
-@Composable
-private fun TitleInfo(item: SearchResponse, rank: Int, rowName: String?, modifier: Modifier, compact: Boolean,
-    firstFocus: androidx.compose.runtime.MutableState<Boolean>) {
-    val details = rememberDetails(item.apiName, item.url)
-    val info = rememberMetadata(details)
-    val art = io.github.sherazi5110.cloudstream.Metadata.artwork
-    val scope = rememberCoroutineScope()
-    val playFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        if (!isTv || rank != 0 || firstFocus.value) return@LaunchedEffect
-        // The startup intro has the remote: Play is selected once it has gone. The once-per-visit mark is set only
-        // after that wait (a banner reloaded meanwhile, after "Who's watching?", still gets it).
+    val bannerFocus = remember { FocusRequester() }
+    if (titles.isNotEmpty()) LaunchedEffect(Unit) {
+        if (!isTv || firstFocus.value) return@LaunchedEffect
+        // The startup intro has the remote: the banner is selected once it has gone. The once-per-visit mark is set
+        // only after that wait (a banner reloaded meanwhile, after "Who's watching?", still gets it).
         androidx.compose.runtime.snapshotFlow { FocusKeeper.introFocused }.first { !it }
         if (firstFocus.value) return@LaunchedEffect
         firstFocus.value = true
-        // Not when Back brings the last card back, nor when a card on the page already has the selection (the remote
-        // moved into the rows before the banner had loaded).
+        // Not when Back brings the last card back, nor when a card on the page already has the selection.
         val elsewhere = FocusKeeper.current?.let { it.alive && it.focused && !it.area.nav } == true
-        if (!FocusKeeper.returning && !elsewhere) runCatching { playFocus.requestFocus() }
+        if (!FocusKeeper.returning && !elsewhere) runCatching { bannerFocus.requestFocus() }
     }
-    var bookmarked by remember(item.url) { mutableStateOf(Library.isBookmarked(item.apiName, item.url)) }
-    Column(modifier.padding(start = 48.dp, bottom = if (compact) 16.dp else 28.dp, end = 24.dp).widthIn(max = if (compact) 600.dp else 720.dp)) {
-        val kicker = listOfNotNull(rowName?.let { "#${rank + 1} in $it" }, details?.tags?.take(3)?.takeIf { it.isNotEmpty() }?.joinToString(", "))
-        if (kicker.isNotEmpty()) Text(kicker.joinToString("  ·  "), style = MaterialTheme.typography.titleMedium, color = Palette.accent.copy(alpha = 0.95f), maxLines = 1)
-        val logo = details?.logoUrl ?: info?.logo?.takeIf { art }
-        if (logo != null) NetImage(logo, Modifier.padding(vertical = if (compact) 6.dp else 12.dp).height(if (compact) 64.dp else 110.dp).widthIn(max = 520.dp).fillMaxWidth(),
-            contentScale = ContentScale.Fit, alignment = Alignment.CenterStart, placeholder = false)
-        else Text(item.name, style = MaterialTheme.typography.displayLarge.copy(
-            fontSize = androidx.compose.ui.unit.TextUnit(if (compact) 34f else 52f, androidx.compose.ui.unit.TextUnitType.Sp),
-            lineHeight = androidx.compose.ui.unit.TextUnit(if (compact) 38f else 56f, androidx.compose.ui.unit.TextUnitType.Sp)),
-            maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = if (compact) 6.dp else 10.dp))
-        MetaLine(item, details)
-        (details?.plot?.takeIf { it.isNotBlank() } ?: info?.overview)?.let {
-            Text(it, style = MaterialTheme.typography.bodyLarge, color = Palette.text.copy(alpha = 0.78f), maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = if (compact) 6.dp else 12.dp))
-        }
-        Row(Modifier.padding(top = if (compact) 12.dp else 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            PillButton("Play", Icons.Filled.PlayArrow, Modifier.focusRequester(playFocus), compact = compact) { Playback.playFrom(scope, item) }
-            PillButton("More info", Icons.Filled.Info, primary = false, compact = compact) { openTitle(item) }
-            PillButton(if (bookmarked) "In My list" else "My list", if (bookmarked) Icons.Filled.Check else Icons.Filled.Add, primary = false, compact = compact) {
-                bookmarked = Library.toggleBookmark(io.github.sherazi5110.cloudstream.Bookmark(item.apiName, item.url, item.name, item.posterUrl,
-                    item.type?.name, System.currentTimeMillis()))
-            }
+    Box(Modifier.fillMaxWidth().height(height)) {
+        if (titles.isNotEmpty()) CarouselBanner(titles, state.carousel, landscape = true,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), firstFocus = bannerFocus)
+        // Drawn after the ring, so they're on top of it and keep their taps.
+        Row(Modifier.statusBarsPadding().padding(start = 48.dp, top = TopNavHeight - 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SourcePicker(state)
+            HomeSearchButton()
+            EditCatalogsButton(state)
+            DiscoverButton()
         }
     }
 }
