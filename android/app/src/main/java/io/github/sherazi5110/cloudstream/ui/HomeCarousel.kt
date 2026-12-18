@@ -5,7 +5,6 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -44,6 +43,9 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.animation.core.FastOutSlowInEasing
 import kotlin.math.ceil
@@ -181,19 +183,36 @@ fun CarouselBanner(
                             scope.launch { state.turn.animateTo(target, tween(420, easing = FastOutSlowInEasing), initialVelocity = v) }
                             state.holding = focused
                         }
-                        detectHorizontalDragGestures(
-                            onDragStart = {
-                                tracker.resetTracking()
-                                if (n > 1) { state.holding = true; scope.launch { state.turn.stop() } }
-                                startTurn = state.turn.value
-                            },
-                            onDragEnd = { if (n > 1) settle() },
-                            onDragCancel = { if (n > 1) settle() },
-                        ) { change, dx ->
-                            if (n < 2) return@detectHorizontalDragGestures
-                            change.consume()
-                            tracker.addPosition(change.uptimeMillis, change.position)
-                            scope.launch { state.turn.snapTo(state.turn.value - dx / perCard) }
+                        // Takes the finger as soon as it moves more sideways than up or down, before the page's own
+                        // scrolling does, so a slanted swipe turns the ring without moving the page up and down.
+                        // A mostly vertical drag is left to the page.
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            if (n < 2) return@awaitEachGesture
+                            val slop = viewConfiguration.touchSlop / 2f
+                            var sx = 0f; var sy = 0f
+                            var turning = false
+                            try { while (true) {
+                                val e = awaitPointerEvent()
+                                val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                                if (!c.pressed) { if (turning) { turning = false; settle() }; break }
+                                val d = c.positionChange()
+                                if (!turning) {
+                                    if (c.isConsumed) break
+                                    sx += d.x; sy += d.y
+                                    if (abs(sy) > slop * 2 && abs(sy) > abs(sx)) break
+                                    if (abs(sx) > slop && abs(sx) > abs(sy)) {
+                                        turning = true
+                                        tracker.resetTracking()
+                                        state.holding = true
+                                        scope.launch { state.turn.stop() }
+                                        startTurn = state.turn.value
+                                    } else continue
+                                }
+                                c.consume()
+                                tracker.addPosition(c.uptimeMillis, c.position)
+                                scope.launch { state.turn.snapTo(state.turn.value - d.x / perCard) }
+                            } } finally { if (turning && state.holding && !state.turn.isRunning) settle() }
                         }
                     }
                     .pointerInput(n, wPx) {
