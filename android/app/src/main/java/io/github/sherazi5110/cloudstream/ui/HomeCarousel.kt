@@ -44,6 +44,10 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.animation.core.FastOutSlowInEasing
+import kotlin.math.ceil
+import kotlin.math.floor
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -151,16 +155,37 @@ fun CarouselBanner(
                     }
                     .card(androidx.compose.ui.graphics.RectangleShape, focusScale = 1f, focusBorder = false) { openTitle(list[state.front(list.size)]) }
                     .pointerInput(n, wPx) {
-                        var dragged = 0f
+                        // A short, easy swipe: a third of a card's width moves the ring one card, a flick carries it
+                        // on by its speed, and a small push in one direction is enough to go there (no spring back).
+                        val perCard = wPx * 0.35f
+                        val tracker = VelocityTracker()
+                        var startTurn = 0f
+                        fun settle() {
+                            val v = -tracker.calculateVelocity().x / perCard // cards per second
+                            val now = state.turn.value
+                            val moved = now - startTurn
+                            val target = when {
+                                abs(v) > 1.2f -> (if (v > 0) floor(now) + 1f else ceil(now) - 1f) + (v / 6f).coerceIn(-2f, 2f).roundToInt()
+                                moved > 0.15f -> ceil(now)
+                                moved < -0.15f -> floor(now)
+                                else -> now.roundToInt().toFloat()
+                            }
+                            scope.launch { state.turn.animateTo(target, tween(420, easing = FastOutSlowInEasing), initialVelocity = v) }
+                            state.holding = focused
+                        }
                         detectHorizontalDragGestures(
-                            onDragStart = { dragged = 0f; if (n > 1) state.holding = true },
-                            onDragEnd = { turnTo(state.turn.value.roundToInt().toFloat()); state.holding = focused },
-                            onDragCancel = { turnTo(state.turn.value.roundToInt().toFloat()); state.holding = focused },
+                            onDragStart = {
+                                tracker.resetTracking()
+                                if (n > 1) { state.holding = true; scope.launch { state.turn.stop() } }
+                                startTurn = state.turn.value
+                            },
+                            onDragEnd = { if (n > 1) settle() },
+                            onDragCancel = { if (n > 1) settle() },
                         ) { change, dx ->
                             if (n < 2) return@detectHorizontalDragGestures
                             change.consume()
-                            dragged += dx
-                            scope.launch { state.turn.snapTo(state.turn.value - dx / wPx) }
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            scope.launch { state.turn.snapTo(state.turn.value - dx / perCard) }
                         }
                     }
                     .pointerInput(n, wPx) {
