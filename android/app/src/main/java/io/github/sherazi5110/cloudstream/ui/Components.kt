@@ -94,15 +94,17 @@ fun Modifier.card(
     onLongClick: (() -> Unit)? = null,
     /** TV with a mouse: the first click only selects (highlights) it, a second click opens it. The remote's OK opens. */
     selectFirst: Boolean = false,
+    /** False: no white outline when selected (the content draws its own, e.g. the banner's front card). */
+    focusBorder: Boolean = true,
     onClick: () -> Unit,
-): Modifier = this.then(Modifier.cardImpl(shape, focusScale, onFocus, onLongClick, selectFirst, onClick))
+): Modifier = this.then(Modifier.cardImpl(shape, focusScale, onFocus, onLongClick, selectFirst, focusBorder, onClick))
 
 /** Whether the mouse button went down on a card that wasn't selected yet (then that click only selects it). */
 private class PressState { var focused = false; var pressedUnselected = false; var pressedAt = 0L }
 
 @OptIn(ExperimentalFoundationApi::class)
 private fun Modifier.cardImpl(
-    shape: Shape, focusScale: Float, onFocus: (() -> Unit)?, onLongClick: (() -> Unit)?, selectFirst: Boolean, onClick: () -> Unit,
+    shape: Shape, focusScale: Float, onFocus: (() -> Unit)?, onLongClick: (() -> Unit)?, selectFirst: Boolean, focusBorder: Boolean, onClick: () -> Unit,
 ): Modifier = composed {
     var focused by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (focused) focusScale else 1f,
@@ -142,7 +144,7 @@ private fun Modifier.cardImpl(
             FocusKeeper.focusChanged(kept, it.isFocused)
             if (it.isFocused) onFocus?.invoke()
         }
-        .then(if (focused) Modifier.border(3.dp, Color.White, shape) else Modifier)
+        .then(if (focused && focusBorder) Modifier.border(3.dp, Color.White, shape) else Modifier)
         .clip(shape)
         .combinedClickable(onLongClick = onLongClick, onClick = {
             val mouseFirstClick = firstClickSelects && press.pressedUnselected && android.os.SystemClock.uptimeMillis() - press.pressedAt < 2000

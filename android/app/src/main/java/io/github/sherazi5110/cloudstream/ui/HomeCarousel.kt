@@ -69,8 +69,14 @@ import kotlin.math.tan
 class CarouselState {
     /** The ring's turn, in cards (0 = the first title in front). Not wrapped, so it always turns the short way. */
     val turn = Animatable(0f)
-    /** The title in front, for [n] titles. */
-    fun front(n: Int): Int = if (n == 0) 0 else Math.floorMod(turn.targetValue.roundToInt(), n)
+    /** How many titles the ring holds now (set by [CarouselBanner]). */
+    var count by mutableStateOf(0)
+    /**
+     * The title drawn in front (the nearest whole turn). Read as derived state: a turn or a swipe changes it only when
+     * another card reaches the front, so screens reading it don't recompose on every frame.
+     */
+    val front: Int by androidx.compose.runtime.derivedStateOf { if (count == 0) 0 else Math.floorMod(turn.value.roundToInt(), count) }
+    fun front(n: Int): Int = if (n == 0) 0 else Math.floorMod(turn.value.roundToInt(), n)
     var holding by mutableStateOf(false)
 }
 
@@ -102,13 +108,21 @@ fun CarouselBanner(
     val n = titles.size
     if (n == 0) return
     val scope = rememberCoroutineScope()
+    val list by androidx.compose.runtime.rememberUpdatedState(titles)
+    if (state.count != n) state.count = n
+    // Turns by itself (Settings → Appearance → Home), also on low-memory devices: one tilt of five pictures.
     val autoTurn = io.github.sherazi5110.cloudstream.Settings.heroSlider
     fun turnTo(target: Float) = scope.launch { state.turn.animateTo(target, tween(1100, easing = turnEasing)) }
-    fun step(by: Int) = turnTo(state.turn.targetValue.roundToInt() + by.toFloat())
+    fun step(by: Int) { if (n > 1) turnTo(state.turn.targetValue.roundToInt() + by.toFloat()) }
     LaunchedEffect(n, state.holding, autoTurn) {
+        // A turn stopped halfway (the remote arrived, the banner left the screen) finishes, so the card drawn in
+        // front is the one OK opens.
+        if (state.turn.value != state.turn.value.roundToInt().toFloat() && !state.turn.isRunning)
+            launch { state.turn.animateTo(state.turn.value.roundToInt().toFloat(), tween(400, easing = turnEasing)) }.join()
         while (autoTurn && n > 1 && !state.holding) {
             delay(5_000)
-            state.turn.animateTo(state.turn.targetValue.roundToInt() + 1f, tween(1100, easing = turnEasing))
+            // In its own job: a tap or swipe meanwhile cancels this turn, not the loop.
+            launch { state.turn.animateTo(state.turn.value.roundToInt() + 1f, tween(1100, easing = turnEasing)) }.join()
         }
     }
     var focused by remember { mutableStateOf(false) }
@@ -119,7 +133,8 @@ fun CarouselBanner(
         val wPx = with(density) { cardW.toPx() }
         val slice = 2 * PI / n
         // The ring's radius: the cards just touch, plus a little space.
-        val radius = (wPx / 2f) / tan(PI / n).toFloat() + wPx * 0.08f
+        // At least far enough apart that the side cards stand clear of the front one (rings of 2 or 3 titles).
+        val radius = if (n < 2) 0f else maxOf((wPx / 2f) / tan(PI / n).toFloat() + wPx * 0.08f, wPx * 0.75f)
         val camera = radius * 2.2f
         Column(Modifier.fillMaxWidth()) {
             Box(
@@ -134,20 +149,21 @@ fun CarouselBanner(
                             else -> false
                         }
                     }
-                    .card(RoundedCornerShape(24.dp), focusScale = 1f) { openTitle(titles[state.front(n)]) }
-                    .pointerInput(n) {
+                    .card(androidx.compose.ui.graphics.RectangleShape, focusScale = 1f, focusBorder = false) { openTitle(list[state.front(list.size)]) }
+                    .pointerInput(n, wPx) {
                         var dragged = 0f
                         detectHorizontalDragGestures(
-                            onDragStart = { dragged = 0f; state.holding = true },
+                            onDragStart = { dragged = 0f; if (n > 1) state.holding = true },
                             onDragEnd = { turnTo(state.turn.value.roundToInt().toFloat()); state.holding = focused },
                             onDragCancel = { turnTo(state.turn.value.roundToInt().toFloat()); state.holding = focused },
                         ) { change, dx ->
+                            if (n < 2) return@detectHorizontalDragGestures
                             change.consume()
                             dragged += dx
                             scope.launch { state.turn.snapTo(state.turn.value - dx / wPx) }
                         }
                     }
-                    .pointerInput(n) {
+                    .pointerInput(n, wPx) {
                         detectTapGestures { pos ->
                             // A tap on a side card brings it to the front; on the front card it opens the title.
                             val dx = pos.x - size.width / 2f
@@ -156,7 +172,7 @@ fun CarouselBanner(
                                 dx < 0 -> -1
                                 else -> 1
                             }
-                            if (side == 0) openTitle(titles[state.front(n)]) else step(side)
+                            if (side == 0 || n < 2) openTitle(list[state.front(list.size)]) else step(side)
                         }
                     },
                 contentAlignment = Alignment.TopCenter,
@@ -167,7 +183,8 @@ fun CarouselBanner(
                 for (i in shown) key(titles[i].url) {
                     val order by remember(n, i) { androidx.compose.runtime.derivedStateOf { (abs(ringOffset(i, state.turn.value, n)) * 2).roundToInt() } }
                     val isFront by remember(n, i) { androidx.compose.runtime.derivedStateOf { abs(ringOffset(i, state.turn.value, n)) < 0.5f } }
-                    CarouselCard(titles[i], landscape, front = isFront, ring = focused && isFront,
+                    val near by remember(n, i) { androidx.compose.runtime.derivedStateOf { abs(ringOffset(i, state.turn.value, n)) <= 1.5f } }
+                    CarouselCard(titles[i], landscape, front = isFront, ring = focused && isFront, load = near,
                         modifier = Modifier.padding(top = 12.dp).size(cardW, cardH).zIndex(-order.toFloat())
                             .graphicsLayer {
                                 val d = ringOffset(i, state.turn.value, n)
@@ -178,12 +195,14 @@ fun CarouselBanner(
                                 scaleX = scale; scaleY = scale
                                 rotationY = (-a * 180 / PI).toFloat() * 0.9f
                                 cameraDistance = 14f * density.density
+                                // Fades without an extra picture buffer per card.
+                                compositingStrategy = androidx.compose.ui.graphics.CompositingStrategy.ModulateAlpha
                                 alpha = (1f - abs(d) * 0.22f).coerceIn(0f, 1f) * (if (abs(d) > 2f) ((2.5f - abs(d)) * 2f).coerceAtLeast(0f) else 1f)
                             })
                 }
             }
             if (n > 1) Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                val front = state.front(n)
+                val front = state.front
                 repeat(n) { i ->
                     Box(Modifier.size(width = if (i == front) 20.dp else 7.dp, height = 7.dp)
                         .background(if (i == front) Palette.text else Color.White.copy(alpha = 0.35f), CircleShape))
@@ -194,9 +213,13 @@ fun CarouselBanner(
 }
 
 @Composable
-private fun CarouselCard(item: SearchResponse, landscape: Boolean, front: Boolean, ring: Boolean, modifier: Modifier) {
+private fun CarouselCard(item: SearchResponse, landscape: Boolean, front: Boolean, ring: Boolean, load: Boolean, modifier: Modifier) {
     val shape = RoundedCornerShape(if (landscape) 22.dp else 20.dp)
-    val details = rememberDetails(item.apiName, item.url)
+    // The title's page (backdrop, year, plot) is loaded only for the front card and its neighbours, once they get
+    // there; the cards further round show the catalog's own picture.
+    var wanted by remember(item.url) { mutableStateOf(load) }
+    if (load) wanted = true
+    val details = rememberDetails(item.apiName.takeIf { wanted }, item.url)
     val info = if (landscape) rememberMetadata(details) else null
     val art = io.github.sherazi5110.cloudstream.Metadata.artwork
     val picture = if (landscape) info?.backdrop?.takeIf { art } ?: details?.backgroundPosterUrl ?: details?.posterUrl ?: item.posterUrl

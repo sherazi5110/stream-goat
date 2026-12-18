@@ -449,11 +449,9 @@ fun CatalogRow(
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 internal fun WideHome(state: HomeState) {
     val list = state.wideList
-    // Every top title can be swiped to (as on phones); the setting and memory saver only stop the automatic sliding.
-    // Before, they cut the banner to one title, so tablets and TVs couldn't swipe it at all.
     val featured = state.featured
     val titles = carouselTitles(featured)
-    val current = titles.getOrNull(state.carousel.front(titles.size))
+    val current = titles.getOrNull(state.carousel.front)
     // TV: the poster the remote is on, after a short pause (moving quickly along a row doesn't load each one). Its
     // artwork, title and plot show at the top while the rows are browsed.
     var browsing by remember { mutableStateOf<SearchResponse?>(null) }
