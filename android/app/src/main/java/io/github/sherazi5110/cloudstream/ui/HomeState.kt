@@ -34,6 +34,8 @@ class HomeState {
     /** Bumped when the user edits catalogs, so Home reloads. */
     var catalogVersion by mutableStateOf(0)
     var editing by mutableStateOf(false)
+    /** The banner's ring, kept while a title's page is open (Back returns to the same title in front). */
+    val carousel = CarouselState()
     /** Home's scroll position (phone and wide layouts), kept while a title's page is open. */
     val phoneList = androidx.compose.foundation.lazy.LazyListState()
     val wideList = androidx.compose.foundation.lazy.LazyListState()

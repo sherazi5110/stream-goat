@@ -20,7 +20,7 @@ class CloudSignInSheet(private val onDone: () -> Unit) : StackPane(), Disposable
     private var job: Job? = null
 
     init {
-        val scrim = javafx.scene.layout.Region().apply { styleClass += "scrim"; onClick { close() } }
+        val scrim = javafx.scene.layout.Region().apply { styleClass += "scrim"; onClick(false) { close() } }
         val header = hbox(14.0, label("Sign in with Google", "h2"), spacer(), button(null, Icons.CLOSE, "btn-ghost") { close() }.tooltip("Close"))
         val sheet = VBox(16.0, header, content).apply {
             styleClass += "sheet"

@@ -330,9 +330,12 @@ fun ProviderTestsScreen() {
                                 if (!step.ok && failed == null) failed = last
                             }
                         }.onFailure { failed = it.message ?: it.toString() }
-                        r.state = if (failed == null) 2 else 3
-                        r.detail = failed ?: last.ifBlank { "Passed" }
-                        tick++
+                        // Stopped meanwhile: Stop put the row back (it isn't a failure).
+                        if (coroutineContext[Job]?.isActive != false) {
+                            r.state = if (failed == null) 2 else 3
+                            r.detail = failed ?: last.ifBlank { "Passed" }
+                            tick++
+                        }
                     }
                 }
             }.forEach { it.join() }
@@ -349,7 +352,12 @@ fun ProviderTestsScreen() {
             if (rows.isNotEmpty()) LinearProgressIndicator(progress = { done.toFloat() / rows.size }, modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
                 color = Palette.accent, trackColor = Palette.surfaceHigh)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (job != null) PillButton("Stop", Icons.Filled.Stop, primary = false, compact = true) { job?.cancel(); job = null }
+                if (job != null) PillButton("Stop", Icons.Filled.Stop, primary = false, compact = true) {
+                    job?.cancel(); job = null
+                    // The ones being tested stop too: no spinner left turning.
+                    rows.forEach { if (it.state == 1) { it.state = 0; it.detail = "Stopped" } }
+                    tick++
+                }
                 else PillButton(if (done == 0) "Start" else "Run again", Icons.Filled.PlayArrow, compact = true) { start() }
             }
             Hint("Each extension: home page, a search, a title page and its sources, like when you use it. Developers' tool: failures often mean the site is down or moved.")

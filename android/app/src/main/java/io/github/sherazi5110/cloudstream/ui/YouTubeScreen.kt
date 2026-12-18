@@ -142,7 +142,8 @@ private object YtTab {
                     // and a page that adds nothing new (all Shorts) asks the next one.
                     repeat(4) {
                         val row = f.pending.removeFirstOrNull() ?: f.last?.also { f.last = null } ?: run { f.done = true; return@runCatching }
-                        val next = Yt.more(row)
+                        // A page that fails stays to be asked again (Try again went back to the first page).
+                        val next = try { Yt.more(row) } catch (e: Exception) { f.pending.addFirst(row); throw e }
                         if (next != null) { f.pending.addLast(next); if (add(f, next.items) > 0) return@runCatching }
                     }
                     return@runCatching
@@ -327,6 +328,15 @@ private fun Feed(page: YtPage, scope: CoroutineScope, wide: Boolean) {
                 VideoCard(item, shorts) { open(scope, item) }
             }
             if (feed.loading) item(span = { GridItemSpan(maxLineSpan) }) { Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { Spinner() } }
+            // The next page couldn't load: said so, with Try again (the list just stopped there before).
+            val moreError = feed.error
+            if (moreError != null && !feed.loading) item(span = { GridItemSpan(maxLineSpan) }) {
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                    Text("Couldn't load more: $moreError", style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 2,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp))
+                    PillButton("Try again", Icons.Filled.Refresh, primary = false, compact = true) { YtTab.load(App.scope, page, feed) }
+                }
+            }
         }
     }
 }

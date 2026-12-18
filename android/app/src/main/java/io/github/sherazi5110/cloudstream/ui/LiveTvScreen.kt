@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -235,6 +234,16 @@ fun LiveTvScreen() {
         all.isEmpty() && !App.online() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             OfflineState { force = true; version++ }
         }
+        // Online, but no source sent any channel (each one's failure is only logged): say so, with Try again and the
+        // sources, instead of an empty "0 channels" list.
+        all.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                EmptyState("No channels", "Your Live TV sources sent no channels, none is turned on, or this profile's settings hide them all. " +
+                    "Check the sources and the internet connection, then try again.",
+                    button = "Try again") { force = true; version++ }
+                PillButton("Sources", null, primary = false, compact = true) { pickingSource = true }
+            }
+        }
         else -> LiveContent(remember(all, version) { LiveTv.hidden().let { h -> if (h.isEmpty()) all else all.filter { it.key !in h } } }, now, guideVersion, scope, LiveTv.sources().firstOrNull { it.id == sourceId }?.name ?: "All sources",
             onSources = { pickingSource = true }) { force = true; version++ }
     }
@@ -269,8 +278,12 @@ private var shownChannels: Pair<String?, List<LiveTv.Channel>>? = null
 private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int, scope: CoroutineScope, sourceName: String, onSources: () -> Unit, onRefresh: () -> Unit) {
     val wide = isWide
     isWideNow = wide
+    // The three panes beside each other: TVs and tablets. A phone on its side is wide too, but too narrow and short for
+    // them (they were cut off): it gets the phone's list, with the channel's panel from the bottom.
+    val docked = isTv || (wide && androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600)
     var favVersion by remember { mutableIntStateOf(0) }
-    val favourites = remember(favVersion) { LiveTv.favourites() }
+    // Also again with a new list: favourites saved under a channel's old key are matched to its key now (LiveTv.keys).
+    val favourites = remember(favVersion, all) { LiveTv.favourites() }
     // Holding a channel down (or a long OK on the remote) opens its menu: favourites, hide.
     var menuFor by remember { mutableStateOf<LiveTv.Channel?>(null) }
     fun holdFavourite(c: LiveTv.Channel) { menuFor = c }
@@ -285,7 +298,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
             item("▶  Watch") { LivePlayback.play(scope, c, all) }
         }
     }
-    val recentKeys = remember(favVersion) { LiveTv.recent() }
+    val recentKeys = remember(favVersion, all) { LiveTv.recent() }
     // A channel in several groups ("Animation;Kids") is under each of them.
     val groups = remember(all) { all.flatMap { c -> c.groups.ifEmpty { listOf("Other") } }.groupingBy { it }.eachCount().entries.sortedByDescending { it.value }.map { it.key } }
     var filter by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("All") }
@@ -384,16 +397,16 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                         unfocusedBorderColor = Color.White.copy(alpha = 0.11f), focusedBorderColor = Palette.accent),
                     modifier = m.dpadLeaves().tvKeyboard())
     }
-    val toolbar: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // The playlist, the search and the checker as glass pills (the Live TV design).
-                Row(Modifier.widthIn(max = if (wide) 220.dp else 190.dp).card(glass) { onSources() }.glassPill().padding(horizontal = 14.dp, vertical = 11.dp),
+    // The playlist and the checker as glass pills (the Live TV design).
+    val sourcePill: @Composable (Modifier) -> Unit = { m ->
+                Row(m.widthIn(max = if (wide) 220.dp else 190.dp).card(glass) { onSources() }.glassPill().padding(horizontal = 14.dp, vertical = 11.dp),
                     verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).background(Color(0xFF34D399), androidx.compose.foundation.shape.CircleShape))
                     Text("$sourceName ▾", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.padding(start = 8.dp))
                 }
-                if (wide) searchBox(Modifier.weight(1f).widthIn(max = 520.dp))
+    }
+    val checker: @Composable () -> Unit = {
                 val run = checking
                 Row(Modifier.glassPill().padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.size(8.dp).background(if (run != null) Color(0xFFFBBF24) else Color(0xFF34D399), androidx.compose.foundation.shape.CircleShape))
@@ -404,7 +417,19 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                             if (run != null) { checkJob?.cancel(); checking = null; healthVersion++ } else startCheck()
                         }.background(Color.White.copy(alpha = 0.10f), glass).padding(horizontal = 12.dp, vertical = 6.dp))
                 }
-                if (!wide) Spacer(Modifier.weight(1f))
+    }
+    val toolbar: @Composable () -> Unit = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                // Phones: the source's name shrinks (…) so Refresh still fits on a narrow phone (it was pushed off at
+                // 320–360 dp); with room, as before: the pills on the left, Refresh on the right.
+                if (wide) {
+                    sourcePill(Modifier)
+                    searchBox(Modifier.weight(1f).widthIn(max = 520.dp))
+                    checker()
+                } else Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    sourcePill(Modifier.weight(1f, fill = false))
+                    checker()
+                }
                 if (wide) IconAction(Icons.Filled.SettingsRemote, "Remote and mouse guide") { RemoteHelp.show = true }
                 IconAction(Icons.Filled.Refresh, "Refresh") { onRefresh() }
                 if (wide) IconAction(Icons.Filled.Settings, "Live TV sources") {
@@ -461,10 +486,13 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
         }
         // Only the categories with channels in the country showing (Italy's 431 under Australia showed none).
         val shownFilters = remember(filters, counts, filter) { filters.filter { it == "All" || it == filter || (counts[it] ?: 0) > 0 } }
-        LiveChannelList(remember(shown) { LiveTv.mergeSame(shown) }, shownFilters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, { toolbar() }, countryPicker = if (countries.size >= 2) countryPicker else null,
-            onPlay = { c -> LivePlayback.play(scope, c, shown) }, onMenu = { c -> holdFavourite(c) },
+        // CH+ / CH− step through the list as shown (one row per channel): with the unmerged list they went to another
+        // copy of the same channel.
+        val listed = remember(shown) { LiveTv.mergeSame(shown) }
+        LiveChannelList(listed, shownFilters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, { toolbar() }, countryPicker = if (countries.size >= 2) countryPicker else null,
+            onPlay = { c -> LivePlayback.play(scope, c, listed) }, onMenu = { c -> holdFavourite(c) },
             onFavourite = { c -> val adding = c.key !in favourites; LiveTv.toggleFavourite(c); favVersion++
-                App.toast(if (adding) "★ ${c.name} added to favourites" else "${c.name} removed from favourites") }, phone = !wide)
+                App.toast(if (adding) "★ ${c.name} added to favourites" else "${c.name} removed from favourites") }, phone = !docked)
         return
     }
     val listings = remember(shown, now, guideVersion) { LiveListings.of(shown, now) }

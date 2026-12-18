@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
- * Torrent streaming (opt-in, Settings → Player): plays torrent sources (Stremio add-ons like Torrentio, magnet links
+ * Torrent streaming (opt-in, Settings → Metadata & integrations → Torrents): plays torrent sources (Stremio add-ons like Torrentio, magnet links
  * from extensions) while they download. libtorrent fetches the chosen video file in order, its first and last pieces
  * first, and a small web server on this device (127.0.0.1 only) hands the player each part as soon as it's there,
  * waiting for parts not downloaded yet (seeking moves the download there). The files are deleted when playback ends.

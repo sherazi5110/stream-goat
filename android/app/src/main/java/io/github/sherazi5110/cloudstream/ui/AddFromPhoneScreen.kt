@@ -78,7 +78,8 @@ fun AddFromPhoneScreen() {
                     noNetwork -> Text("This TV isn't connected to a home network (Wi-Fi or Ethernet), so a phone can't reach it.",
                         style = MaterialTheme.typography.bodyMedium, color = Palette.error)
                     !PhoneLink.running -> Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("Stopped after 10 minutes.", style = MaterialTheme.typography.bodyMedium)
+                        Text(if (PhoneLink.stoppedForWrongCodes) "Stopped after too many wrong codes." else "Stopped after 10 minutes.",
+                            style = MaterialTheme.typography.bodyMedium)
                         PillButton("Start again", Icons.Filled.Refresh, Modifier.padding(start = 12.dp), compact = true) { noNetwork = !PhoneLink.start() }
                     }
                     else -> Column {

@@ -49,9 +49,15 @@ fun AvatarEditor(initial: String, onSave: (String) -> Unit, onClose: () -> Unit)
     val history = remember { mutableStateListOf<Pair<AvatarMaker.Recipe, String?>>() }
     var tab by remember { mutableStateOf(0) }
     var customColour by remember { mutableStateOf(false) }
-    fun change(r: AvatarMaker.Recipe = recipe, bg: String? = background) {
-        history += recipe to background
-        if (history.size > 50) history.removeAt(0)
+    // Dragging a colour slider changes the background many times a second: the changes in a row from the colour
+    // picker are one Undo step (each was a step, so Undo seemed to do nothing and pushed older steps out).
+    var picking by remember { mutableStateOf(false) }
+    fun change(r: AvatarMaker.Recipe = recipe, bg: String? = background, fromPicker: Boolean = false) {
+        if (!(fromPicker && picking)) {
+            history += recipe to background
+            if (history.size > 50) history.removeAt(0)
+        }
+        picking = fromPicker
         recipe = r; background = bg
     }
     val tabs = AvatarMaker.tabs(recipe.style).map { it.label } + "Background"
@@ -64,6 +70,7 @@ fun AvatarEditor(initial: String, onSave: (String) -> Unit, onClose: () -> Unit)
                 Text("Create your avatar", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                 PillButton("Surprise me", null, primary = false, compact = true) { change(AvatarMaker.surprise(recipe.style)) }
                 PillButton("Undo", Icons.Filled.Refresh, primary = false, compact = true, modifier = Modifier.padding(start = 8.dp)) {
+                    picking = false
                     history.removeLastOrNull()?.let { (r, bg) -> recipe = r; background = bg }
                 }
             }
@@ -99,7 +106,7 @@ fun AvatarEditor(initial: String, onSave: (String) -> Unit, onClose: () -> Unit)
                                 }
                                 Chip("Custom…", false, compact = true) { customColour = !customColour }
                             }
-                            if (customColour) ColourPicker(background ?: ThemeState.accentHex) { change(bg = it) }
+                            if (customColour) ColourPicker(background ?: ThemeState.accentHex) { change(bg = it, fromPicker = true) }
                         } else {
                             t.parts.forEach { part ->
                                 Text(part.label, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 12.dp, bottom = 8.dp))

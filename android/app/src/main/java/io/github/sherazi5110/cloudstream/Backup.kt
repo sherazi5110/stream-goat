@@ -25,24 +25,38 @@ object Backup {
 
     private fun prefs(name: String): SharedPreferences = App.context.getSharedPreferences(name, 0)
 
+    /**
+     * Sign-ins (WeTrakr; AniList, MyAnimeList and Simkl, per profile; the debrid service): left out of backup files,
+     * which get shared and kept around. The Google Drive sync still takes [export] with them (as before: WeTrakr
+     * stays on each device).
+     */
+    private val signIns = Regex("^(wetrakr|trackers)(@.*)?$|^debrid$", RegexOption.IGNORE_CASE)
+
     private val version get() = runCatching { App.context.packageManager.getPackageInfo(App.context.packageName, 0).versionName }.getOrNull() ?: "?"
 
-    fun export(): String {
+    /** One settings store as a backup file holds it (key → typed value). */
+    private fun values(name: String): JSONObject {
+        val values = JSONObject()
+        prefs(name).all.forEach { (k, v) ->
+            values.put(k, when (v) {
+                is String -> JSONObject().put("s", v)
+                is Boolean -> JSONObject().put("b", v)
+                is Int -> JSONObject().put("i", v)
+                is Long -> JSONObject().put("l", v)
+                is Float -> JSONObject().put("f", v.toDouble())
+                is Set<*> -> JSONObject().put("set", JSONArray(v.map { it.toString() }))
+                else -> return@forEach
+            })
+        }
+        return values
+    }
+
+    fun export(withSignIns: Boolean = false): String {
         val stores = JSONObject()
         for (name in names()) {
-            val values = JSONObject()
-            prefs(name).all.forEach { (k, v) ->
-                values.put(k, when (v) {
-                    is String -> JSONObject().put("s", v)
-                    is Boolean -> JSONObject().put("b", v)
-                    is Int -> JSONObject().put("i", v)
-                    is Long -> JSONObject().put("l", v)
-                    is Float -> JSONObject().put("f", v.toDouble())
-                    is Set<*> -> JSONObject().put("set", JSONArray(v.map { it.toString() }))
-                    else -> return@forEach
-                })
-            }
-            if (values.length() > 0) stores.put(name, values)
+            if (!withSignIns && signIns.containsMatchIn(name)) continue
+            val store = values(name)
+            if (store.length() > 0) stores.put(name, store)
         }
         return JSONObject().put("format", FORMAT).put("version", 1).put("app", version)
             .put("created", System.currentTimeMillis()).put("stores", stores).toString(1)
@@ -92,8 +106,9 @@ object Backup {
     /**
      * Writes the synced stores of [merged] that differ from [current] (both content only, see BackupMerge); a
      * store gone from [merged] is emptied. This device's own settings are never touched. Returns the changed stores.
+     * A store that changed here since [current] was read is left as it is and added to [skipped].
      */
-    fun applyContent(merged: JSONObject, current: JSONObject): Set<String> {
+    fun applyContent(merged: JSONObject, current: JSONObject, skipped: MutableSet<String>? = null): Set<String> {
         val changed = mutableSetOf<String>()
         for (name in (merged.keys().asSequence() + current.keys().asSequence()).toSet()) {
             if (skip.containsMatchIn(name)) continue
@@ -103,6 +118,10 @@ object Backup {
             val c = current.optJSONObject(name)
             if (m != null && c != null && BackupMerge.canon(m) == BackupMerge.canon(c)) continue
             if (m == null && c == null) continue
+            // Changed here while the sync downloaded and merged (the player saved your place): writing the merged
+            // copy over it lost that. It's left for the next sync instead.
+            val now = BackupMerge.content(JSONObject().put(name, values(name))).optJSONObject(name)
+            if (BackupMerge.canon(now ?: JSONObject()) != BackupMerge.canon(c ?: JSONObject())) { skipped?.add(name); continue }
             val edit = if (keys == null) prefs(name).edit().clear() else prefs(name).edit().also { e ->
                 // A device's own store: only its shared settings (keys, theme) change; the rest stays this device's.
                 c?.keys()?.asSequence()?.filter { keys.containsMatchIn(it) && m?.has(it) != true }?.forEach { e.remove(it) }

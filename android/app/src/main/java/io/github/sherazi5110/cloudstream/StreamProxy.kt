@@ -13,7 +13,6 @@ import java.net.Socket
 import java.net.URI
 import java.net.URLEncoder
 import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 
 /**
@@ -30,7 +29,15 @@ object StreamProxy {
         /** An unfinished download (its id), served from the phone where saved and from the source elsewhere. */
         val download: String? = null)
 
-    private val targets = ConcurrentHashMap<String, Target>()
+    /**
+     * Every segment of every playlist read gets an address here, so hours of Live TV (a new segment every few
+     * seconds) grew this without end. The least recently used go first, far beyond one film's segments (3 hours in
+     * 2-second parts, with its audio and subtitles, is about 16,000), so nothing playing loses its address.
+     */
+    private val targets: MutableMap<String, Target> = java.util.Collections.synchronizedMap(
+        object : LinkedHashMap<String, Target>(1024, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Target>?) = size > 30_000
+        })
     @Volatile private var server: ServerSocket? = null
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "stream-proxy").apply { isDaemon = true } }
 

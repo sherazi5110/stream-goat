@@ -3,6 +3,7 @@ package io.github.sherazi5110.cloudstream.ui
 import android.annotation.SuppressLint
 import android.graphics.Color as AndroidColor
 import android.view.KeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -35,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -188,13 +191,32 @@ fun WebPlayerScreen(screen: Screen.WebPlayer) {
             message = null
         }
         LaunchedEffect(created) { created.requestFocus() }
+        // It can't play here: the page lets go of the remote, which goes to "Open in…" (on a TV the page kept it, and
+        // the buttons couldn't be reached).
+        val openFocus = remember { FocusRequester() }
+        LaunchedEffect(failed) {
+            if (!failed) return@LaunchedEffect
+            created.isFocusable = false
+            created.isFocusableInTouchMode = false
+            created.clearFocus()
+            delay(50)
+            runCatching { openFocus.requestFocus() }
+        }
         message?.let { text ->
             Column(Modifier.align(Alignment.Center).padding(32.dp).background(Palette.panel.copy(alpha = 0.85f), RoundedCornerShape(16.dp)).padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 if (!failed) Spinner(Modifier.size(36.dp))
                 Text(text, style = MaterialTheme.typography.titleMedium, color = Color.White, textAlign = TextAlign.Center)
-                if (failed) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    PillButton("Open in ${LiveTv.webPage(c) ?: "browser"}", Icons.AutoMirrored.Filled.OpenInNew, compact = true) { openOutside() }
+                // CH+/CH− still change channel while these buttons have the selection (the page's own keys are off).
+                if (failed) Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.onPreviewKeyEvent { e ->
+                    if (e.nativeKeyEvent.action != KeyEvent.ACTION_DOWN) return@onPreviewKeyEvent false
+                    when (e.nativeKeyEvent.keyCode) {
+                        KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_PAGE_UP -> { change(-1); true }
+                        KeyEvent.KEYCODE_CHANNEL_DOWN, KeyEvent.KEYCODE_PAGE_DOWN -> { change(1); true }
+                        else -> false
+                    }
+                }) {
+                    PillButton("Open in ${LiveTv.webPage(c) ?: "browser"}", Icons.AutoMirrored.Filled.OpenInNew, Modifier.focusRequester(openFocus), compact = true) { openOutside() }
                     PillButton("Back", Icons.AutoMirrored.Filled.ArrowBack, primary = false, compact = true) { Nav.back() }
                 }
             }

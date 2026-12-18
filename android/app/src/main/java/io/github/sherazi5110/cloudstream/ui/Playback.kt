@@ -20,7 +20,8 @@ object Playback {
         val last = Library.lastWatched(api.name, response.url) ?: return playables.firstOrNull()
         val i = playables.indexOfFirst { it.data == last.episodeData }
         if (i == -1) return playables.firstOrNull()
-        return if (last.finished) playables.getOrNull(i + 1) ?: playables[i] else playables[i]
+        // The next one in the same language (anime lists the subbed episodes, then the dubbed ones).
+        return if (last.finished) playables.getOrNull(i + 1)?.takeIf { it.dub == playables[i].dub } ?: playables[i] else playables[i]
     }
 
     /** "Resume S1 E2 · 11:08", "Play S1 E3" or "Play". */

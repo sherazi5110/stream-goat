@@ -26,7 +26,7 @@ import java.util.concurrent.Executors
  *
  * Safety: it only listens while the screen is open (and at most [LIFETIME_MS]), only answers devices on the home
  * network (private addresses), and needs the 4-digit code shown on the TV; after [MAX_WRONG] wrong codes the code
- * changes.
+ * changes, and after [MAX_WRONG_TOTAL] in all it stops until it's started again on the TV.
  */
 object PhoneLink {
     enum class Kind(val label: String) {
@@ -44,6 +44,8 @@ object PhoneLink {
     const val FAILED = "failed"
     private const val LIFETIME_MS = 10 * 60_000L
     private const val MAX_WRONG = 5
+    /** Wrong codes in all before it stops (a new code every 5 let someone on the network keep guessing). */
+    private const val MAX_WRONG_TOTAL = 20
     private val PORTS = 8765..8775
 
     val received = mutableStateListOf<Received>()
@@ -54,12 +56,16 @@ object PhoneLink {
         private set
     var running by mutableStateOf(false)
         private set
+    /** It stopped because of too many wrong codes (the TV says so, not "after 10 minutes"). */
+    var stoppedForWrongCodes by mutableStateOf(false)
+        private set
 
     private val main = Handler(Looper.getMainLooper())
     private val random = SecureRandom()
     private var server: ServerSocket? = null
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "phone-link").apply { isDaemon = true } }
     @Volatile private var wrong = 0
+    @Volatile private var wrongTotal = 0
     @Volatile private var nextId = 1
     private val stopLater = Runnable { stop() }
 
@@ -87,6 +93,8 @@ object PhoneLink {
         server = socket
         code = newCode()
         wrong = 0
+        wrongTotal = 0
+        stoppedForWrongCodes = false
         address = "http://${ip.hostAddress}:${socket.localPort}"
         running = true
         pool.execute {
@@ -198,7 +206,11 @@ object PhoneLink {
 
     private fun send(out: OutputStream, body: String) {
         val o = runCatching { JSONObject(body) }.getOrNull() ?: return json(out, 400, JSONObject().put("error", "Bad request"))
-        if (!checkCode(o.optString("code"))) return json(out, 403, JSONObject().put("error", if (wrong == 0) "Too many wrong codes: use the new code on the TV" else "Wrong code: use the 4 digits shown on the TV"))
+        if (!checkCode(o.optString("code"))) return json(out, 403, JSONObject().put("error", when {
+            wrongTotal >= MAX_WRONG_TOTAL -> "Too many wrong codes: it stopped. Press Start again on the TV"
+            wrong == 0 -> "Too many wrong codes: use the new code on the TV"
+            else -> "Wrong code: use the 4 digits shown on the TV"
+        }))
         val links = o.optString("text").split(Regex("[\\s]+")).map { it.trim().trim(',', ';', '"', '\'') }.filter { it.isNotBlank() }.distinct().take(20)
         if (links.isEmpty()) return json(out, 400, JSONObject().put("error", "Paste a link first"))
         val sent = links.map { text -> Received(nextId++, text, classify(text)) }
@@ -209,7 +221,10 @@ object PhoneLink {
     }
 
     private fun status(out: OutputStream, code: String, ids: String) {
-        if (!checkCode(code)) return json(out, 403, JSONObject().put("error", "Wrong code"))
+        // The phone page asks for news every 1.5 s with the code it has: an old code there isn't someone guessing,
+        // so it doesn't count toward the wrong-code stop.
+        if (!java.security.MessageDigest.isEqual(code.trim().toByteArray(), this.code.toByteArray()) || wrongTotal >= MAX_WRONG_TOTAL)
+            return json(out, 403, JSONObject().put("error", "Wrong code"))
         val wanted = ids.split(',').mapNotNull { it.toIntOrNull() }.toSet()
         val items = received.toList().filter { it.id in wanted }
         json(out, 200, JSONObject().put("items", JSONArray(items.map { JSONObject().put("id", it.id).put("state", it.state).put("message", it.message ?: "") })))
@@ -217,8 +232,15 @@ object PhoneLink {
 
     @Synchronized
     private fun checkCode(given: String): Boolean {
+        // Too many wrong codes in all: no code is accepted any more, and it stops (Start again on the TV).
+        if (wrongTotal >= MAX_WRONG_TOTAL) return false
         val ok = java.security.MessageDigest.isEqual(given.trim().toByteArray(), code.toByteArray())
         if (ok) return true
+        if (++wrongTotal >= MAX_WRONG_TOTAL) {
+            val listening = server
+            main.post { if (server === listening) { stoppedForWrongCodes = true; stop() } }
+            return false
+        }
         if (++wrong >= MAX_WRONG) { val fresh = newCode(); main.post { code = fresh }; code = fresh; wrong = 0 }
         return false
     }

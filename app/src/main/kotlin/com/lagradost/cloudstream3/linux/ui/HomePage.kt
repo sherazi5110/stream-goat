@@ -259,7 +259,7 @@ class HomePage : StackPane(), Refreshable, TopBarActions {
             maxWidth = Region.USE_PREF_SIZE
         }
         private val timer = javafx.animation.Timeline(javafx.animation.KeyFrame(javafx.util.Duration.seconds(9.0), {
-            if (onScreen() && inView()) show(index + 1)
+            if (onScreen() && inView() && !keysOnBanner()) show(index + 1)
         })).apply { cycleCount = javafx.animation.Animation.INDEFINITE }
 
         /** Whether some of the banner is visible in the page (not scrolled away). */
@@ -269,14 +269,21 @@ class HomePage : StackPane(), Refreshable, TopBarActions {
         }
 
         /**
-         * Before a slide is removed: if it has the keyboard focus (e.g. its Play button was clicked), give the
-         * focus to the banner itself. Otherwise JavaFX moves the focus to the next button and the page scrolls
-         * to it, which threw the page back to the top every few seconds while scrolling.
+         * Changes the slides ([change]); if the old slide had the keyboard focus (its Play or More Info), the same button
+         * on the slide now shown takes it. The banner itself, the old stand-in, has no ring and takes no Enter or arrows;
+         * leaving it to JavaFX moved the focus to the next button and scrolled the page to it every few seconds.
          */
-        private fun keepFocus() {
-            val owner = scene?.focusOwner ?: return
-            if (generateSequence(owner) { it.parent }.any { it === slides }) requestFocus()
+        private fun keepFocus(change: () -> Unit) {
+            val owner = scene?.focusOwner?.takeIf { isInside(it, slides) }
+            val role = owner?.styleClass?.firstOrNull { it == "hero-play" || it == "hero-info" }
+            change()
+            if (owner == null || (owner.scene != null && isInside(owner, slides))) return
+            val now = slides.children.lastOrNull()?.let { focusables(it) }.orEmpty()
+            (now.firstOrNull { role != null && role in it.styleClass } ?: now.firstOrNull() ?: this).requestFocus()
         }
+
+        /** A keyboard or remote user is on the banner's Play or More Info: the slide stays until they move on. */
+        private fun keysOnBanner() = Nav.window.keyboardInUse && isInside(scene?.focusOwner, this)
         private val loads = mutableListOf<Job>()
 
         init {
@@ -315,11 +322,11 @@ class HomePage : StackPane(), Refreshable, TopBarActions {
                 val r = runCatching { kotlinx.coroutines.withTimeoutOrNull(12_000) { Engine.load(api, item.url) } }.getOrNull() ?: return@launch
                 synchronized(details) { details[item.url] = r }
                 // Upgrade the slide on screen in place.
-                if (items.getOrNull(index)?.url == item.url) { keepFocus(); slides.children.setAll(slide(index)) }
+                if (items.getOrNull(index)?.url == item.url) keepFocus { slides.children.setAll(slide(index)) }
                 val m = com.lagradost.cloudstream3.linux.Metadata
                 if (m.hasTmdb || m.cinemeta || m.anilist) {
                     runCatching { m.details(r) }.getOrNull()?.let { extras[item.url] = it }
-                    if (items.getOrNull(index)?.url == item.url && extras[item.url] != null) { keepFocus(); slides.children.setAll(slide(index)) }
+                    if (items.getOrNull(index)?.url == item.url && extras[item.url] != null) keepFocus { slides.children.setAll(slide(index)) }
                 }
             }
         }
@@ -331,7 +338,7 @@ class HomePage : StackPane(), Refreshable, TopBarActions {
             slides.children += next
             javafx.animation.FadeTransition(javafx.util.Duration.millis(700.0), next).apply {
                 toValue = 1.0
-                setOnFinished { old?.let { keepFocus(); slides.children.remove(it) } }
+                setOnFinished { old?.let { keepFocus { slides.children.remove(it) } } }
                 play()
             }
             renderDots()
@@ -346,7 +353,8 @@ class HomePage : StackPane(), Refreshable, TopBarActions {
                 Region().apply {
                     styleClass += "hero-dot"
                     if (i == index) styleClass += "active"
-                    onClick { if (i != index) show(i) }
+                    // Not Tab stops (they're redrawn with every slide); the banner's Play and More Info buttons are.
+                    onClick(false) { if (i != index) show(i) }
                 }
             })
         }
@@ -415,7 +423,25 @@ class HomePage : StackPane(), Refreshable, TopBarActions {
                 maxWidth = 680.0
                 isPickOnBounds = false
             }
-            val textLayer = StackPane(text).apply { alignment = Pos.BOTTOM_LEFT; pad(TopBar.HEIGHT + 20, 40.0, 128.0, 40.0); isPickOnBounds = false }
+            // A short banner (a small window, or 150% display scaling on a laptop): the extension's name (the top bar shows
+            // it too), then the rank, then the plot make way, so the title and buttons stay below the top bar, not under it.
+            val optional = listOfNotNull(source, rank, plot)
+            val textLayer = object : StackPane(text) {
+                override fun layoutChildren() {
+                    val room = height - snappedTopInset() - snappedBottomInset()
+                    val w = minOf(text.maxWidth, width - snappedLeftInset() - snappedRightInset())
+                    // The height the column gives it: its preferred one at its width, within its min and max (a logo box is at least 90).
+                    fun h(n: Node): Double {
+                        val nw = minOf(w, n.maxWidth(-1.0).takeIf { it > 0 } ?: w)
+                        return maxOf(n.minHeight(nw), minOf(n.prefHeight(nw), n.maxHeight(nw)))
+                    }
+                    val shown = text.children.toMutableList()
+                    fun need() = shown.sumOf { h(it) } + text.spacing * (shown.size - 1)
+                    for (n in optional) if (need() > room) shown -= n
+                    for (n in optional) (n in shown).let { on -> if (n.isManaged != on) { n.isManaged = on; n.isVisible = on } }
+                    super.layoutChildren()
+                }
+            }.apply { alignment = Pos.BOTTOM_LEFT; pad(TopBar.HEIGHT + 20, 40.0, 128.0, 40.0); isPickOnBounds = false }
             layers += textLayer
             if (wide == null) {
                 // Without a wide picture, the poster stands on the right, as before.

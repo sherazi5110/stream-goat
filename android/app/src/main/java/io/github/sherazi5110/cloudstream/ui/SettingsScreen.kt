@@ -8,6 +8,8 @@ import androidx.compose.ui.layout.boundsInRoot
 
 import androidx.compose.ui.layout.onGloballyPositioned
 
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.SmartDisplay
@@ -105,10 +107,41 @@ enum class Section(val title: String, val text: String, val icon: ImageVector) {
     WETRAKR("WeTrakr sync", "Mark what you watch on WeTrakr", Icons.Filled.Sync),
     TRACKING("Tracking", "AniList, MyAnimeList, Simkl", Icons.Filled.Sync),
     HIDDEN("Hidden content", "Titles you hid, with Restore", Icons.Filled.VisibilityOff),
-    METADATA("Metadata & integrations", "TMDB, IMDb ratings, AniList", Icons.Filled.Star),
+    METADATA("Metadata & integrations", "TMDB, IMDb ratings, AniList, debrid, torrents", Icons.Filled.Star),
     NETWORK("Network", "DNS over HTTPS, cookies", Icons.Filled.Public),
     LOGS("App logs", "What the app recorded, to copy or share", Icons.Filled.BugReport),
     ABOUT("About", "Version, source code", Icons.Filled.Info),
+}
+
+/** What Settings search finds: each setting's name (and words people may type for it) → its section. */
+internal val settingsIndex: List<Pair<String, Section>> = listOf(
+    Section.PROFILES to "Who's watching|Profiles|Start|Kids|Adult content|PIN|Lock",
+    Section.HIDDEN to "Hidden titles|Restore hidden",
+    Section.APPEARANCE to "Theme|Themes|Background|Wallpaper|Accent colour|Second colour|Effects|Poster size|App language|Language|Logo|Layout|Text size|Home|Hero slider|Tabs|Memory use|Pictures|Dark mode|Tablet layout",
+    Section.PLAYER to "When you press Play|Autoplay|Play next episode|Player engine|VLC|ExoPlayer|ExoPlayer add-ons|Buffering|Playback|Skip intro|Skip buttons|Preferred quality|HDR|Wait for sources|Audio language|Subtitles|Subtitle language|Online subtitles|OpenSubtitles|Subtitle style|Subtitle size|Subtitle height|Subtitle colour|Sound|Volume boost|Equalizer|Picture|Rotation|Picture size|Zoom|Fit Fill Stretch",
+    Section.LIVETV to "Live TV layout|Add a source|M3U playlist|Xtream Codes|TV guide|EPG|Free channels by country|Live TV options",
+    Section.MUSIC to "Charts|Music country|Music languages|Background play|Music quality|Music setup",
+    Section.YOUTUBE to "YouTube look|Phone or TV look|Quality on Wi-Fi|Quality on mobile data|YouTube playing|YouTube speed|YouTube sign in",
+    Section.WETRAKR to "WeTrakr sync|WeTrakr",
+    Section.TRACKING to "Tracking|AniList|MyAnimeList|MAL|Simkl|Trakt",
+    Section.METADATA to "Debrid service|Real-Debrid|TorBox|AllDebrid|Premiumize|Torrents|Torrent streaming|Magnet|AI subtitle translation|Translate subtitles|API key|Live subtitles|Speech to text|MDBList|TMDB|IMDb ratings|Metadata cache|Use metadata",
+    Section.NETWORK to "DNS over HTTPS|DNS|Cookies|Cloudflare",
+    Section.LOGS to "App logs|Logs|Copy logs|Share logs|Bug report",
+    Section.ABOUT to "About|Version|Source code|Credits|Licence",
+    Section.PROVIDERS to "Extension languages|Preferred media|Media types|Extension updates|Test all extensions|Providers",
+    Section.GENERAL to "Downloads|Download folder|Connections per download|Network blocks|Site addresses|Clone site|GitHub proxy",
+    Section.BACKUP to "App updates|Check for updates|Backup file|Back up|Restore|Google Drive backup|Cloud backup|Sync",
+    Section.EXTENSIONS to "Extensions|Repositories|Stremio add-ons|Your websites",
+).flatMap { (s, names) -> names.split('|').map { it to s } }
+
+/** Settings search: names that start with or contain every typed word, best first; section names too. */
+internal fun searchSettings(query: String): List<Pair<String, Section>> {
+    val words = query.lowercase().split(' ').filter { it.isNotBlank() }
+    if (words.isEmpty()) return emptyList()
+    fun hits(t: String) = words.all { w -> t.lowercase().contains(w) }
+    val bySection = Section.entries.filter { hits(it.title + " " + it.text) }.map { it.title to it }
+    val byName = settingsIndex.filter { hits(it.first) }.sortedBy { if (it.first.lowercase().startsWith(words[0])) 0 else 1 }
+    return (bySection + byName).distinctBy { it.first.lowercase() + it.second }.take(30)
 }
 
 /** Settings (the "More" tab on phones): sections in a list; on wide screens the section shows beside it. */
@@ -133,6 +166,11 @@ private fun SettingsScreenContent() {
     // Back inside a section goes to the section list first (it used to leave Settings for Home at once).
     val selectedRow = remember { androidx.compose.ui.focus.FocusRequester() }
     val (content, list) = backToHeaderPair(selectedRow)
+    // TV: opening Settings (the gear at the top) selects the open section in the list on the left; the selection
+    // stayed on the gear, and it took several presses to reach the list. Not when Back returns to its own place.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        if (isTv && wide && !FocusKeeper.returning) runCatching { kotlinx.coroutines.delay(50); selectedRow.requestFocus() }
+    }
     Row(Modifier.fillMaxSize().statusBarsPadding()) {
         Column(list.then(if (wide) Modifier.width(300.dp) else Modifier.fillMaxWidth()).fillMaxHeight()
             .verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = LocalBottomInset.current), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -140,15 +178,38 @@ private fun SettingsScreenContent() {
                 Text("Settings", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
                 if (!wide) ProfileButton(32.dp)
             }
-            Section.entries.forEach { s ->
+            var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+            androidx.compose.material3.OutlinedTextField(query, { query = it }, singleLine = true,
+                modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(bottom = 8.dp),
+                placeholder = { Text("Search settings") },
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                trailingIcon = if (query.isNotEmpty()) ({ androidx.compose.material3.IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear") } }) else null)
+            fun open(s: Section) = when {
+                s == Section.EXTENSIONS -> Nav.select(Tab.EXTENSIONS)
+                wide -> selected = s
+                else -> Nav.open(Screen.SettingsPage(s.name))
+            }
+            if (query.isNotBlank()) {
+                val found = remember(query) { searchSettings(query) }
+                if (found.isEmpty()) Text("Nothing in Settings matches \"${query.trim()}\"", style = MaterialTheme.typography.bodyMedium,
+                    color = Palette.muted, modifier = Modifier.padding(12.dp))
+                found.forEach { (name, s) ->
+                    Row(Modifier.fillMaxWidth().card(RoundedCornerShape(10.dp), focusScale = 1.02f) { open(s) }
+                        .background(if (wide && s == selected) Palette.accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(10.dp)).padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Icon(s.icon, null, tint = Palette.muted)
+                        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                            Text(name, style = MaterialTheme.typography.titleMedium)
+                            if (name != s.title) Text("in ${s.title}", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+                        }
+                        if (!wide) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Palette.muted)
+                    }
+                }
+            } else Section.entries.forEach { s ->
                 val on = wide && s == selected
                 Row(
                     Modifier.fillMaxWidth().then(if (on) Modifier.focusRequester(selectedRow) else Modifier).card(RoundedCornerShape(10.dp), focusScale = 1.02f) {
-                        when {
-                            s == Section.EXTENSIONS -> Nav.select(Tab.EXTENSIONS)
-                            wide -> selected = s
-                            else -> Nav.open(Screen.SettingsPage(s.name))
-                        }
+                        open(s)
                     }.background(if (on) Palette.accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(10.dp)).padding(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -311,7 +372,7 @@ private fun AppearanceSection() {
         { it == TextSize.scale }) { TextSize.scale = it; Settings.textScale = it }
     Heading("Home")
     var slider by remember { mutableStateOf(Settings.heroSlider) }
-    SwitchRow("Banner slides through the top titles on its own", "Off: it stays put; you can still swipe it.", slider) { slider = it; Settings.heroSlider = it }
+    SwitchRow("Banner turns through the top titles on its own", "Off: it stays put; you can still turn it with ◀ ▶ or a swipe.", slider) { slider = it; Settings.heroSlider = it }
     var spoiler by remember { mutableStateOf(Settings.antiSpoiler) }
     SwitchRow("Anti-spoiler", "Hide pictures and descriptions of episodes you haven't watched.", spoiler) { spoiler = it; Settings.antiSpoiler = it }
     Heading("Tabs")
@@ -505,7 +566,7 @@ private fun PlayerSection() {
         zoomMode = it; Settings.playerZoom = it
     }
     Hint("The player's resize button switches between Fit, Fill and Stretch with one tap.")
-    TorrentSettings()
+    Hint("Debrid services and torrent streaming are in Settings → Metadata & integrations.")
 }
 
 /** Settings → Music: the charts' country and languages, background play, quality, and the setup again. */
@@ -734,6 +795,8 @@ private fun LiveTvSection() {
 
 @Composable
 private fun MetadataSection() {
+    DebridSettings()
+    TorrentSettings()
     AiTranslationSettings()
     Heading("MDBList")
     var mdbKey by remember { mutableStateOf(Settings.mdblistKey) }
@@ -898,7 +961,7 @@ private fun AboutSection() {
     Hint("Profile avatars from DiceBear (dicebear.com): Adventurer and Lorelei by Lisa Wischofsky, Big Smile by Ashley Seo, Micah by Micah Lanier, Personas by Draftbit (CC BY 4.0; Lorelei CC0), Notionists by Zoish (CC0), Avataaars by Pablo Stanley (free for any use).")
 }
 
-/** Settings → Player → Torrents: off until the person has read what it means. */
+/** Settings → Metadata & integrations → Torrents: off until the person has read what it means. */
 @Composable
 private fun TorrentSettings() {
     Heading("Torrents")
@@ -914,8 +977,8 @@ private fun TorrentSettings() {
             limit = it; io.github.sherazi5110.cloudstream.Torrents.uploadLimitKb = it
         }
     }
-    Hint("Faster and private: set Torrentio up with a debrid service (Real-Debrid, AllDebrid, Premiumize, TorBox…) at " +
-        "torrentio.strem.fun/configure and install that link instead. Its streams are then ordinary links, no torrenting on this device.")
+    Hint("Faster and private: sign in to a debrid service above (Real-Debrid, TorBox, AllDebrid, Premiumize). Torrent sources " +
+        "then play through it as ordinary links, with no torrenting on this device, and this switch can stay off.")
     if (asking) SimpleDialog("Turn on torrent streaming?", { asking = false }, confirm = "I understand, turn it on", onConfirm = {
         on = true; io.github.sherazi5110.cloudstream.Torrents.enabled = true; asking = false
     }) {
@@ -923,21 +986,22 @@ private fun TorrentSettings() {
             "how BitTorrent works. Your IP address is visible to everyone sharing the same torrent, and in many countries " +
             "copyright holders watch torrents for that. Many people use a VPN.")
         Hint("Only stream what you're allowed to. Uploading is limited (Upload limit, below), and the downloaded file is " +
-            "deleted when you stop watching. A debrid service avoids all this (see below the switch).")
+            "deleted when you stop watching. A debrid service avoids all this (Debrid service, above).")
     }
 }
 
 /** Common languages as chips that add or remove their code in a "hi,en" setting (order kept). */
 @Composable
 private fun LanguageChips(value: String, onChange: (String) -> Unit) {
-    val chosen = value.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }
+    // distinct: a code typed twice ("hi,en,hi" while reordering) would repeat a chip's key and close the app.
+    val chosen = value.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
     // The chosen ones first, in your order (numbered), then the rest.
     val all = listOf("en", "hi", "ur", "ar", "es", "fr", "de", "it", "pt", "tr", "ru", "hr", "sr", "bs", "mk", "sl", "sq", "pl", "cs",
         "sk", "hu", "ro", "bg", "el", "nl", "sv", "no", "da", "fi", "uk", "fa", "he", "ta", "te", "ml", "bn", "pa", "ja", "ko", "zh",
         "id", "ms", "vi", "th")
     val codes = chosen.filter { it in all } + all.filterNot { it in chosen }
     androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
-        items(codes.size) { i ->
+        items(codes.size, key = { codes[it] }) { i ->
             val code = codes[i]
             val on = code in chosen || io.github.sherazi5110.cloudstream.Engine.languageName(code).lowercase() in chosen
             val rank = chosen.indexOf(code).takeIf { it >= 0 }?.let { "${it + 1}. " } ?: ""

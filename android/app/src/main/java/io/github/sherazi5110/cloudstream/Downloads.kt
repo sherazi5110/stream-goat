@@ -246,7 +246,8 @@ object Downloads {
     }
 
     fun pause(id: String) {
-        jobs.remove(id)?.cancel()
+        // Stays in [jobs] until it has really stopped (it removes itself), so a quick Resume waits for it.
+        jobs[id]?.cancel()
         update(id) { if (it.state == State.DONE) it else it.copy(state = State.PAUSED, speed = 0) }
         schedule()
     }
@@ -258,7 +259,7 @@ object Downloads {
 
     /** Deletes the saved copy (e.g. a broken file) and downloads it again from the extension. */
     fun redownload(id: String) {
-        jobs.remove(id)?.cancel()
+        jobs[id]?.cancel()
         val item = items[id] ?: return
         if (converting(id) != null) return
         item.file?.let { File(it).delete(); File("$it.part").delete(); File("$it.parts").deleteRecursively(); File("$it.audio.part").delete(); File("$it.mux").delete() }
@@ -274,7 +275,7 @@ object Downloads {
 
     /** Stops it and deletes the file and its subtitles. */
     fun delete(id: String) {
-        jobs.remove(id)?.cancel()
+        jobs[id]?.cancel()
         val item = items.remove(id) ?: return
         item.file?.let { File(it).delete(); File("$it.part").delete(); File("$it.parts").deleteRecursively(); File("$it.audio.part").delete(); File("$it.mux").delete() }
         item.audioFile?.let { File(it).delete() }
@@ -290,14 +291,23 @@ object Downloads {
         val waiting = items.values.filter { it.state == State.QUEUED }.sortedBy { it.created }.take((Settings.parallelDownloads - running).coerceAtLeast(0))
         for (item in waiting) {
             items[item.id] = item.copy(state = State.RUNNING)
-            jobs[item.id] = scope.launch {
+            // A run that was paused, deleted or started again a moment ago may still be stopping: this one waits for
+            // it, so two never write the same file.
+            val previous = jobs[item.id]
+            lateinit var job: Job
+            job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
                 try {
+                    previous?.let { withContext(kotlinx.coroutines.NonCancellable) { it.join() } }
+                    ensureActive()
                     run(item.id)
                     update(item.id) { it.copy(state = State.DONE, error = null, speed = 0) }
                     // Keep the title's plot, year and pictures on the phone too, for watching offline.
                     items[item.id]?.let { done -> scope.launch { runCatching { DownloadMeta.fetch(done) } } }
                 } catch (t: Throwable) {
                     if (t is CancellationException) throw t
+                    // Paused or deleted meanwhile (the error is from its connection closing): the item isn't this
+                    // run's any more, so nothing is marked or deleted.
+                    if (!job.isActive) return@launch
                     android.util.Log.w("downloads", "${item.title} ${item.label.orEmpty()}: $t")
                     val current = items[item.id]
                     // A dropped connection or a busy server: try the same link again a few times and carry on from
@@ -314,10 +324,14 @@ object Downloads {
                         update(item.id) { it.copy(state = State.QUEUED, source = null, bytes = 0, total = 0, segmentsDone = 0, segments = 0, chunks = 0, chunksDone = "", speed = 0, retried = true, tries = 0) }
                     } else update(item.id) { it.copy(state = State.FAILED, error = t.message ?: t.toString(), speed = 0) }
                 } finally {
-                    jobs.remove(item.id)
+                    // Only its own entry: after a quick Pause → Resume the new run is registered under the same id
+                    // (removing that left it running where Pause and Delete couldn't reach it).
+                    jobs.remove(item.id, job)
                     schedule()
                 }
             }
+            jobs[item.id] = job
+            job.start()
         }
         if (waiting.isNotEmpty()) { save(); changed() }
     }
@@ -483,30 +497,53 @@ object Downloads {
                 is LinkEvent.Done -> Unit
             }
         }
-        val usable = Engine.rank(links.distinctBy { it.url }).filter { it.type == ExtractorLinkType.VIDEO || it.type == ExtractorLinkType.M3U8 }
+        // Torrents can be saved through a signed-in debrid service (it gives a normal link); direct links still come first.
+        val debrid = Debrid.active
+        val usable = Engine.rank(links.distinctBy { it.url })
+            .filter { it.type == ExtractorLinkType.VIDEO || it.type == ExtractorLinkType.M3U8 || debrid && Torrents.isTorrent(it) && Debrid.hashOf(it.url) != null }
+            .sortedBy { if (Torrents.isTorrent(it)) 1 else 0 }
         val chosen = item.prefName?.let { n -> usable.firstOrNull { it.name == n && it.source == item.prefSource } ?: usable.firstOrNull { it.name == n } }
         // The chosen quality for a single-file source: the best one at or under it.
         val capped = if (item.maxHeight > 0) usable.filter { it.quality in 1..item.maxHeight }.ifEmpty { null } else null
         val link = chosen ?: capped?.firstOrNull() ?: usable.firstOrNull() ?: throw IOException(if (links.isEmpty()) "No sources found" else "No source can be downloaded (only streams like DASH or torrents)")
-        val hls = link.type == ExtractorLinkType.M3U8 || link.url.substringBefore('?').endsWith(".m3u8") || link.url.startsWith("data:", true)
+        val source = if (Torrents.isTorrent(link)) Debrid.resolve(link.url, Debrid.Want(season = item.season, episode = item.episode)) else link.url
+        val hls = link.type == ExtractorLinkType.M3U8 || source.substringBefore('?').endsWith(".m3u8") || source.startsWith("data:", true)
         val base = baseName(item)
-        val ext = if (hls) "mp4" else link.url.substringBefore('?').substringAfterLast('.', "mp4").lowercase().takeIf { it in setOf("mp4", "mkv", "webm", "avi", "mov", "m4v", "ts") } ?: "mp4"
-        val headers = link.getAllHeaders().toMutableMap().apply { if (keys.none { it.equals("user-agent", true) }) put("User-Agent", USER_AGENT) }
-        val subtitleFiles = saveSubtitles(subs, base, headers)
-        return update(item.id) {
-            it.copy(source = link.url, headers = headers, hls = hls, file = File(folder(), "$base.$ext").path, subtitles = subtitleFiles,
-                audio = (item.prefAudio?.removePrefix("#")?.toIntOrNull()?.let { link.audioTracks.getOrNull(it) } ?: link.audioTracks.firstOrNull())?.url)
-        } ?: throw CancellationException()
+        try {
+            val ext = if (hls) "mp4" else source.substringBefore('?').substringAfterLast('.', "mp4").lowercase().takeIf { it in videoExtensions } ?: "mp4"
+            val headers = link.getAllHeaders().toMutableMap().apply { if (keys.none { it.equals("user-agent", true) }) put("User-Agent", USER_AGENT) }
+            val subtitleFiles = saveSubtitles(subs, base, headers)
+            return update(item.id) {
+                it.copy(source = source, headers = headers, hls = hls, file = File(folder(), "$base.$ext").path, subtitles = subtitleFiles,
+                    audio = (item.prefAudio?.removePrefix("#")?.toIntOrNull()?.let { link.audioTracks.getOrNull(it) } ?: link.audioTracks.firstOrNull())?.url)
+            } ?: throw CancellationException()
+        } finally {
+            // The download's file holds the name from now on (or it was given up).
+            synchronized(claimed) { claimed -= base.lowercase() }
+        }
     }
 
-    private fun baseName(item: Item): String {
+    /** File names being given to downloads right now (taken until the download's file is set, see [resolve]). */
+    private val claimed = HashSet<String>()
+    private val videoExtensions = listOf("mp4", "mkv", "webm", "avi", "mov", "m4v", "ts")
+
+    /**
+     * A free file name for the download. Two downloads of the same title at once (from two extensions) got the same
+     * name and wrote into the same file; now every video kind, unfinished parts and the names other downloads in
+     * the list have or are being given count as taken.
+     */
+    private fun baseName(item: Item): String = synchronized(claimed) {
         val clean = { s: String -> s.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), " ").replace(Regex("\\s+"), " ").trim() }
         val code = listOfNotNull(item.season?.let { "S%02d".format(it) }, item.episode?.let { "E%02d".format(it) }).joinToString("")
         val name = listOfNotNull(clean(item.title).take(80), code.ifBlank { item.label?.let(clean) }?.takeIf { item.isEpisode }).joinToString(" ")
+        val listed = items.values.filter { it.id != item.id }.mapNotNull { it.file?.let(::File)?.nameWithoutExtension?.lowercase() }.toSet()
+        fun taken(b: String) = b.lowercase() in claimed || b.lowercase() in listed ||
+            videoExtensions.any { File(folder(), "$b.$it").exists() || File(folder(), "$b.$it.part").exists() }
         var base = name.ifBlank { "video" }
         var n = 2
-        while (File(folder(), "$base.mp4").exists() || File(folder(), "$base.ts").exists() || File(folder(), "$base.mkv").exists()) base = "$name ($n)".also { n++ }
-        return base
+        while (taken(base)) base = "$name ($n)".also { n++ }
+        claimed += base.lowercase()
+        base
     }
 
     /** Up to three subtitle files, in the preferred languages first, beside the video (VLC finds them by name). */
@@ -538,7 +575,16 @@ object Downloads {
         val part = File(file.path + ".part")
         val have = part.length()
         get(item.source!!, item.headers, if (have > 0) "bytes=$have-" else null).use { r ->
-            if (r.code == 416 && have > 0) { place(part, file); return }
+            if (r.code == 416 && have > 0) {
+                // Nothing after what's saved: finished only if that's the whole file (every piece, when it was split).
+                // Otherwise (a different file behind the link, a split download's unfinished copy) it starts over,
+                // instead of keeping a cut-off or broken video as done.
+                val size = r.header("Content-Range")?.substringAfter('/')?.trim()?.toLongOrNull() ?: item.total
+                val whole = size > 0 && size == have && (item.chunks == 0 || (item.chunksDone.length == item.chunks && '0' !in item.chunksDone))
+                if (whole) { place(part, file); return }
+                part.delete()
+                throw IOException("The saved part didn't match the file: starting again")
+            }
             if (!r.isSuccessful) throw IOException("HTTP ${r.code}")
             val append = r.code == 206 && have > 0
             val length = r.body.contentLength()

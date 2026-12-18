@@ -73,14 +73,14 @@ JOHN: Is anyone there?
     }
 
     @Test fun vlcOptions() {
-        val o = SubtitleStyle.vlcOptions(SubtitleStyle.Look(size = "LARGE", color = "#ffeb3b", bold = true, edge = "SHADOW", background = true, backgroundOpacity = 100, height = 2, align = "LEFT"))
+        val o = SubtitleStyle.vlcOptions(SubtitleStyle.Look(size = 125, color = "#ffeb3b", bold = true, edge = "SHADOW", background = true, backgroundOpacity = 100, height = 14, align = "LEFT"))
         assertTrue("--freetype-rel-fontsize=13" in o)
         assertTrue("--freetype-color=${0xffeb3b}" in o)
         assertTrue("--freetype-bold" in o)
         assertTrue("--freetype-outline-thickness=0" in o)
         assertTrue("--freetype-shadow-opacity=200" in o)
         assertTrue("--freetype-background-opacity=255" in o)
-        assertTrue("--sub-margin=90" in o)
+        assertTrue("--sub-margin=98" in o)
         assertTrue("--subsdec-align=1" in o)
         val d = SubtitleStyle.vlcOptions(SubtitleStyle.Look())
         assertTrue("--freetype-outline-thickness=4" in d && "--freetype-background-opacity=0" in d && "--freetype-rel-fontsize=16" in d)

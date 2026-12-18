@@ -59,30 +59,33 @@ class TopBar(private val window: AppWindow) : VBox() {
     }
 
     fun render() {
-        val kids = Profiles.isKids
-        tabs.children.setAll(listOf(Tab.HOME, Tab.LIVE, Tab.LIBRARY).filter { (!kids || it.forKids) && (it != Tab.LIVE || com.lagradost.cloudstream3.linux.LiveTv.availableToProfile) }.map { t ->
-            label(t.label, "nav-tab").apply {
+        // Redrawn on every page change: the keyboard focus stays on the same tab or button.
+        keepFocus(this) {
+            val kids = Profiles.isKids
+            tabs.children.setAll(listOf(Tab.HOME, Tab.LIVE, Tab.LIBRARY).filter { (!kids || it.forKids) && (it != Tab.LIVE || com.lagradost.cloudstream3.linux.LiveTv.availableToProfile) }.map { t ->
+                label(t.label, "nav-tab").apply {
+                    if (t == tab) styleClass += "active"
+                    onClick { window.show(t) }
+                }
+            })
+            fun roundButton(t: Tab, iconName: String, action: () -> Unit) = StackPane(icon(iconName, 20.0)).apply {
+                styleClass += "nav-round"
                 if (t == tab) styleClass += "active"
-                onClick { window.show(t) }
+                onClick { action() }
+                tooltip(t.label)
             }
-        })
-        fun roundButton(t: Tab, iconName: String, action: () -> Unit) = StackPane(icon(iconName, 20.0)).apply {
-            styleClass += "nav-round"
-            if (t == tab) styleClass += "active"
-            onClick { action() }
-            tooltip(t.label)
+            val p = Profiles.current
+            val avatar = StackPane(Avatars.node(p.avatar, 44.0, round = true)).apply {
+                styleClass += "nav-avatar"; onClick { ProfileMenu.show(this) }; tooltip(p.name)
+            }
+            round.children.setAll(listOfNotNull(
+                roundButton(Tab.SEARCH, Icons.SEARCH) { window.searchFrom(tab) },
+                if (!kids) roundButton(Tab.EXTENSIONS, Icons.EXTENSION) { window.show(Tab.EXTENSIONS) } else null,
+                if (!kids) roundButton(Tab.SETTINGS, Icons.SETTINGS) { window.show(Tab.SETTINGS) } else null,
+                StackPane(icon(Icons.FULLSCREEN, 18.0)).apply { styleClass += "nav-round"; onClick { window.stage.isFullScreen = !window.stage.isFullScreen }; tooltip("Fullscreen (F11)") },
+                avatar,
+            ))
         }
-        val p = Profiles.current
-        val avatar = StackPane(Avatars.node(p.avatar, 44.0, round = true)).apply {
-            styleClass += "nav-avatar"; onClick { ProfileMenu.show(this) }; tooltip(p.name)
-        }
-        round.children.setAll(listOfNotNull(
-            roundButton(Tab.SEARCH, Icons.SEARCH) { window.searchFrom(tab) },
-            if (!kids) roundButton(Tab.EXTENSIONS, Icons.EXTENSION) { window.show(Tab.EXTENSIONS) } else null,
-            if (!kids) roundButton(Tab.SETTINGS, Icons.SETTINGS) { window.show(Tab.SETTINGS) } else null,
-            StackPane(icon(Icons.FULLSCREEN, 18.0)).apply { styleClass += "nav-round"; onClick { window.stage.isFullScreen = !window.stage.isFullScreen }; tooltip("Fullscreen (F11)") },
-            avatar,
-        ))
     }
 
     fun pageChanged(node: Node, tab: Tab) {
@@ -93,6 +96,9 @@ class TopBar(private val window: AppWindow) : VBox() {
         actionRow.isVisible = list.isNotEmpty()
         render()
     }
+
+    /** How much of a page running under the bar it hides: the bar, and the controls row when it shows. */
+    val coveredHeight: Double get() = if (actionRow.isVisible) HEIGHT else BAR
 
     /** The bar (and the controls row when it shows) get a solid background over scrolled content. */
     fun setSolid(solid: Boolean) {
@@ -118,7 +124,7 @@ object Popover {
         val bounds = anchor.localToScene(anchor.boundsInLocal)
         val layer = Pane().apply {
             styleClass += "popover-layer"
-            onClick { Nav.window.closeOverlay() }
+            onClick(false) { Nav.window.closeOverlay() }
         }
         panel.styleClass += "popover"
         panel.setOnMouseClicked { it.consume() }

@@ -120,7 +120,7 @@ class PosterCard(
         }
         children.addAll(frame, name)
         frame.hoverGrow()
-        onClick(onOpen)
+        onClick(action = onOpen)
     }
 
     companion object {
@@ -243,7 +243,7 @@ class WideCard(
             FadeTransition(Duration.millis(150.0), play).apply { toValue = 0.0 }.play()
             FadeTransition(Duration.millis(150.0), buttons).apply { toValue = 0.0 }.play()
         }
-        onClick(onOpen)
+        onClick(action = onOpen)
     }
 }
 
@@ -265,7 +265,7 @@ class Shelf(title: String, private val onViewAll: (() -> Unit)? = null, trailing
     init {
         val header = HBox(10.0, label(title, "shelf-title"), spacer()).apply { styleClass += "shelf-header" }
         trailing?.let { header.children += it }
-        onViewAll?.let { header.children += label("View all", "link-button").onClick(it) }
+        onViewAll?.let { header.children += label("View all", "link-button").onClick(action = it) }
         val clip = Rectangle()
         clip.widthProperty().bind(viewport.widthProperty())
         clip.heightProperty().bind(viewport.heightProperty().add(30))
@@ -303,6 +303,8 @@ class Shelf(title: String, private val onViewAll: (() -> Unit)? = null, trailing
         styleClass += "shelf-arrow"
         graphic = icon(path, 22.0)
         setOnAction { action() }
+        // For the mouse (shown on hover): the keyboard moves along the cards, and the row follows (see reveal).
+        isFocusTraversable = false
     }
 
     private fun scrollBy(direction: Int) = move(target - direction * viewport.width * 0.8)
@@ -315,6 +317,16 @@ class Shelf(title: String, private val onViewAll: (() -> Unit)? = null, trailing
 
     fun add(node: Node) {
         row.children += node
+        // A card reached with the arrow keys or Tab slides into view.
+        node.focusedProperty().addListener { _, _, focused -> if (focused) reveal(node) }
+    }
+
+    private fun reveal(node: Node) {
+        val b = node.boundsInParent
+        when {
+            b.minX + target < 0 -> move(-b.minX + 4)
+            b.maxX + target > viewport.width -> move(viewport.width - b.maxX - 4)
+        }
     }
 }
 

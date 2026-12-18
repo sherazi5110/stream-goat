@@ -53,6 +53,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -84,6 +85,13 @@ private object PodcastUi {
     var allFeatured by mutableStateOf(false)
 }
 
+/**
+ * The player docked beside the shows: TVs and tablets. A phone on its side is wide too, but too short for the dock
+ * (its controls were cut off): it gets the phone's mini player and half-screen player instead.
+ */
+private val docked: Boolean
+    @Composable get() = isTv || (isWide && androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600)
+
 private val Red = Color(0xFFF23535)
 private val RedDim = Color(0x2EF23535)
 private val Line = Color.White.copy(alpha = 0.10f)
@@ -97,8 +105,11 @@ private val Surface2 = Color(0xE6241B28)
  */
 @Composable
 fun PodcastsScreen() {
-    val wide = isWide
-    BackHandler(enabled = PodcastUi.open != null || PodcastUi.sheet) { if (PodcastUi.sheet) PodcastUi.sheet = false else PodcastUi.open = null }
+    val wide = docked
+    // Stop closes the player but left the half-screen player marked open: the first Back then did nothing.
+    LaunchedEffect(PodcastPlayer.episode == null) { if (PodcastPlayer.episode == null) PodcastUi.sheet = false }
+    val sheetOpen = PodcastUi.sheet && PodcastPlayer.episode != null && !wide
+    BackHandler(enabled = PodcastUi.open != null || sheetOpen) { if (sheetOpen) PodcastUi.sheet = false else PodcastUi.open = null }
     if (wide) Row(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp, bottom = 18.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Box(Modifier.weight(1f).fillMaxHeight()) { Browse() }
         Dock(Modifier.width(if (isTv) 380.dp else 345.dp).fillMaxHeight())
@@ -122,9 +133,9 @@ fun PodcastsScreen() {
 @Composable
 private fun Browse() {
     val wide = isWide
-    val edge = if (wide) 0.dp else 14.dp
+    // Without the dock (phones, also on their side) the page has its own margin.
+    val edge = if (docked) 0.dp else 14.dp
     PodcastUi.open?.let { ShowPage(it, edge); return }
-    val version = Podcasts.version
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = edge, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item(key = "filters") { FilterBar(wide) }
         item(key = "chips") { TopicChips() }
@@ -132,8 +143,9 @@ private fun Browse() {
         when {
             searched.isNotBlank() -> item(key = "search|$searched") { SearchResults(searched) }
             PodcastUi.topic == "video" -> item(key = "video") { VideoPodcasts(null, full = true) }
-            PodcastUi.page == "following" -> item(key = "following|$version") { Following() }
-            PodcastUi.page == "history" -> item(key = "history|$version") { History() }
+            // Not keyed by Podcasts.version: the list was rebuilt (and the remote's place lost) at every change.
+            PodcastUi.page == "following" -> item(key = "following") { Following() }
+            PodcastUi.page == "history" -> item(key = "history") { History() }
             else -> item(key = "discover|${PodcastUi.topic}") { Discover() }
         }
     }
@@ -162,7 +174,8 @@ private fun FilterBar(wide: Boolean) {
                 cursorBrush = androidx.compose.ui.graphics.SolidColor(Red),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { PodcastUi.searched = PodcastUi.query.trim(); PodcastUi.open = null }),
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 9.dp).remoteStop().dpadLeaves(),
+                // tvKeyboard: OK on a TV remote opens the keyboard (it didn't open here).
+                modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 9.dp).remoteStop().dpadLeaves().tvKeyboard(),
                 decorationBox = { inner -> Box { if (PodcastUi.query.isEmpty()) Text("Search podcasts and episodes…", color = Palette.muted.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); inner() } })
         }
     }
@@ -205,7 +218,7 @@ private fun Loading() = Box(Modifier.fillMaxWidth().padding(24.dp), contentAlign
 @Composable
 private fun Discover() {
     val topic = PodcastUi.topic
-    val going = remember(Podcasts.version) { Podcasts.history().filter { !it.finished && it.position > 30_000 }.take(4) }
+    val going = remember(Podcasts.version, Podcasts.progressVersion) { Podcasts.history().filter { !it.finished && it.position > 30_000 }.take(4) }
     val featured by produceState<List<Podcasts.Show>?>(null, topic) { value = runCatching { Podcasts.top(topic, 40) }.getOrDefault(emptyList()) }
     val forYou by produceState<List<Pair<String, List<Podcasts.Show>>>>(emptyList(), Podcasts.version, topic) {
         value = if (topic != null) emptyList() else runCatching { Podcasts.recommendations() }.getOrDefault(emptyList())
@@ -431,7 +444,8 @@ private fun ShowPage(s: Podcasts.Show, edge: androidx.compose.ui.unit.Dp) {
             null -> item { Loading() }
             else -> {
                 if (e.isEmpty()) item { Text("This podcast's feed has no episodes to play.", color = Palette.muted) }
-                items(e.take(shown), key = { it.guid }) { ep -> EpisodeRow(s, ep, showName = false) }
+                // A feed can repeat an episode's guid: unique keys, or the list closes the app.
+                uniqueItems(e.take(shown), key = { it.guid }) { ep -> EpisodeRow(s, ep, showName = false) }
                 if (e.size > shown) item { PillButton("More episodes", null, primary = false, compact = true) { shown += 40 } }
             }
         }
@@ -623,18 +637,23 @@ private fun MiniPlayer() {
 /** Phones: the player on half the screen, the live subtitles on its top half. */
 @Composable
 private fun PhonePlayer(modifier: Modifier) {
-    Column(modifier.clip(RoundedCornerShape(18.dp)).background(Palette.surface).border(1.dp, Line, RoundedCornerShape(18.dp))
-        .padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.weight(1f)) { DockTabs() }
-            IconAction(Icons.Filled.KeyboardArrowDown, "Fold the player") { PodcastUi.sheet = false }
+    androidx.compose.foundation.layout.BoxWithConstraints(modifier.clip(RoundedCornerShape(18.dp)).background(Palette.surface).border(1.dp, Line, RoundedCornerShape(18.dp))) {
+        // Too short for all of it (a phone on its side): the player scrolls, with the subtitles a set height, so no
+        // control is cut off.
+        val scroll = maxHeight < 320.dp
+        Column(Modifier.fillMaxSize().then(if (scroll) Modifier.verticalScroll(androidx.compose.foundation.rememberScrollState()) else Modifier)
+            .padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { DockTabs() }
+                IconAction(Icons.Filled.KeyboardArrowDown, "Fold the player") { PodcastUi.sheet = false }
+            }
+            // Subtitles, show notes or the queue: all the room the controls leave.
+            Box((if (scroll) Modifier.height(160.dp) else Modifier.weight(1f)).fillMaxWidth()) {
+                when (PodcastUi.dockTab) { "notes" -> NotesPane(); "queue" -> QueuePane(Modifier.fillMaxSize()); else -> LiveSubtitles() }
+            }
+            NowRow()
+            Controls(compact = true)
         }
-        // Subtitles, show notes or the queue: all the room the controls leave.
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (PodcastUi.dockTab) { "notes" -> NotesPane(); "queue" -> QueuePane(Modifier.fillMaxSize()); else -> LiveSubtitles() }
-        }
-        NowRow()
-        Controls(compact = true)
     }
 }
 
@@ -688,8 +707,10 @@ private fun LiveSubtitles() {
     }
     val list = rememberLazyListState()
     LaunchedEffect(now) { runCatching { list.animateScrollToItem((now - 2).coerceAtLeast(0)) } }
+    // Two lines can start at the same moment: their keys repeated and closed the app.
+    val keys = remember(cues) { uniqueKeys(cues) { it.start } }
     LazyColumn(Modifier.fillMaxSize(), state = list, verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(vertical = 16.dp)) {
-        items(cues.size, key = { cues[it].start }) { i ->
+        items(cues.size, key = { keys[it] }) { i ->
             val distance = i - now
             Text(cues[i].text, fontSize = if (i == now) 24.sp else 18.sp, fontWeight = if (i == now) FontWeight.Bold else FontWeight.Medium,
                 color = Color.White.copy(alpha = when { i == now -> 1f; distance < 0 -> (0.55f + distance * 0.12f).coerceAtLeast(0.2f); else -> 0.3f }),

@@ -60,13 +60,25 @@ object Profiles {
 
     private fun changed() { ContentFilter.syncAdult(); listeners.forEach { it() } }
 
+    /**
+     * The list last read, with the saved text it came from. [current] is asked for thousands of times (each title's
+     * watched mark, each row's kids filter), often while scrolling: reading the JSON every time made slow TV boxes
+     * stutter. Read again only when the saved text changes (one immutable pair, so any thread can use it).
+     */
+    @Volatile private var cache: Pair<String?, List<Profile>>? = null
+
     fun all(): List<Profile> {
-        val saved = prefs.getString("list", null)?.let { runCatching { mapper.readValue<List<Profile>>(it) }.getOrNull() }
-        return saved?.takeIf { it.isNotEmpty() } ?: listOf(Profile(DEFAULT, "Me", "smile:blue"))
+        val raw = prefs.getString("list", null)
+        cache?.let { (text, list) -> if (text == raw) return list }
+        val saved = raw?.let { runCatching { mapper.readValue<List<Profile>>(it) }.getOrNull() }
+        val list = saved?.takeIf { it.isNotEmpty() } ?: listOf(Profile(DEFAULT, "Me", "smile:blue"))
+        cache = raw to list
+        return list
     }
 
     private fun save(list: List<Profile>) {
         prefs.edit().putString("list", mapper.writeValueAsString(list)).apply()
+        cache = null
     }
 
     @Volatile private var currentId: String? = null

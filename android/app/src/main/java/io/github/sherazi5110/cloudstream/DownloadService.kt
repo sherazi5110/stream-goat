@@ -23,6 +23,8 @@ class DownloadService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var off: (() -> Unit)? = null
     private var pending = false
+    /** Android ended the service's time ([onTimeout]): no more notification updates from it. */
+    private var ended = false
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -47,6 +49,7 @@ class DownloadService : Service() {
     }
 
     private fun refresh() {
+        if (ended) return
         if (Downloads.active().isEmpty()) {
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -77,17 +80,40 @@ class DownloadService : Service() {
             .build()
     }
 
+    /**
+     * Android 15+: background downloads get 6 hours a day. When they're used up Android asks the service to stop, and
+     * the app was closed with an error when it didn't. It stops now (the notification goes); the downloads carry on
+     * while Android lets the app run, and continue from what's saved when it's opened again.
+     */
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        ended = true
+        timedOut = true
+        off?.invoke(); off = null
+        main.removeCallbacksAndMessages(null)
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
     override fun onDestroy() {
         running = false
         off?.invoke()
+        // A notification update still waiting would put the notification back after the service is gone.
+        main.removeCallbacksAndMessages(null)
         super.onDestroy()
     }
 
     companion object {
+        private fun onScreen(): Boolean = runCatching {
+            android.app.ActivityManager.RunningAppProcessInfo().also { android.app.ActivityManager.getMyMemoryState(it) }.importance <=
+                android.app.ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+        }.getOrDefault(true)
+
         private const val CHANNEL = "downloads"
         private const val ID = 4201
         private const val ACTION_PAUSE_ALL = "pause_all"
         @Volatile private var running = false
+        /** The day's time ran out ([onTimeout]): started again only once the app is on screen (Android allows it then). */
+        @Volatile private var timedOut = false
 
         private fun channel(context: Context) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -99,6 +125,8 @@ class DownloadService : Service() {
         /** Starts the service when downloads are running and it isn't. */
         fun ensure(context: Context) {
             if (running || Downloads.active().isEmpty()) return
+            if (timedOut && !onScreen()) return
+            timedOut = false
             running = true
             runCatching { ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java)) }
                 .onFailure { running = false; android.util.Log.w("downloads", "Couldn't start the download service: $it") }

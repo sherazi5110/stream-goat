@@ -29,8 +29,9 @@ class DetailsPage(
     private val name: String,
     private val poster: String?,
     private val posterHeaders: Map<String, String>?,
-) : StackPane(), Disposable, Refreshable, GlitchNamed {
+) : StackPane(), Disposable, Refreshable, GlitchNamed, DefaultFocus {
     override val glitchName get() = "Details: $name (${api.name})"
+    override fun defaultFocus(): Node? = playSlot.children.firstOrNull()
     private val backdropLayer = StackPane()
     private val content = VBox(30.0).apply { pad(18.0, 40.0, 48.0, 40.0) }
     private var response: LoadResponse? = null
@@ -56,8 +57,10 @@ class DetailsPage(
         unsubscribe = Library.onChange {
             ui.launch {
                 if (response == null) return@launch
-                playSlot.children.setAll(playButton())
-                if (playables.size > 1) renderEpisodes()
+                keepFocus(content, { defaultFocus() }) {
+                    playSlot.children.setAll(playButton())
+                    if (playables.size > 1) renderEpisodes()
+                }
             }
         }
     }
@@ -80,7 +83,10 @@ class DetailsPage(
                 val last = Library.lastWatched(api.name, url)
                 groupIndex = groups().indexOfFirst { g -> g.second.any { it.data == last?.episodeData } }.coerceAtLeast(0)
                 (r.backgroundPosterUrl ?: r.posterUrl)?.let { backdropLayer.children.setAll(backdrop(it, r.posterHeaders, 0.35)) }
+                val waiting = scene?.focusOwner?.let { it === focusables(content).firstOrNull() } == true
                 render()
+                // Opened with the keyboard (the focus waited on Back while loading): on to Play.
+                if (waiting) defaultFocus()?.takeIf { !it.isDisabled }?.requestFocus()
                 // Episodes (or the film) watched on WeTrakr show as watched here too.
                 val snapshot = playables
                 ui.launch {
@@ -94,8 +100,11 @@ class DetailsPage(
                 }
                 enrich(r)
             } catch (t: Throwable) {
-                if (t is kotlinx.coroutines.CancellationException) throw t
-                content.children.setAll(topBar(), emptyState(Icons.INFO, "Couldn't open this title", t.message ?: t.toString(),
+                // A timeout is a CancellationException too, but only of the extension's call: show Retry, not a spinner forever.
+                if (t is kotlinx.coroutines.CancellationException && t !is kotlinx.coroutines.TimeoutCancellationException) throw t
+                val message = if (t is kotlinx.coroutines.TimeoutCancellationException) "${api.name} took too long to answer. Try again in a moment."
+                    else t.message ?: t.toString()
+                content.children.setAll(topBar(), emptyState(Icons.INFO, "Couldn't open this title", message,
                     button("Retry", Icons.REFRESH, "btn-accent") { renderLoading(); load() }))
             }
         }
@@ -149,7 +158,10 @@ class DetailsPage(
         }
     }
 
-    private fun render() {
+    /** Draws the page again; the keyboard focus stays on the same control (Mark as watched, an episode), or goes to Play. */
+    private fun render() = keepFocus(content, { defaultFocus() }) { renderPage() }
+
+    private fun renderPage() {
         val r = response ?: return
         val extra = info
         val meta = listOfNotNull(
@@ -260,7 +272,9 @@ class DetailsPage(
         }
     }
 
-    private fun renderEpisodes() {
+    private fun renderEpisodes() = keepFocus(episodesBox) { renderEpisodeList() }
+
+    private fun renderEpisodeList() {
         val groups = groups()
         // A handful of seasons fit as chips; long-running shows (One Piece…) get a dropdown.
         val selector: Node = if (groups.size <= 8) {
@@ -390,7 +404,7 @@ class MatchSheet(private val r: LoadResponse, private val changed: () -> Unit) :
     private var job: Job? = null
 
     init {
-        val scrim = Region().apply { styleClass += "scrim"; onClick { Nav.window.closeOverlay() } }
+        val scrim = Region().apply { styleClass += "scrim"; onClick(false) { Nav.window.closeOverlay() } }
         HBox.setHgrow(field, javafx.scene.layout.Priority.ALWAYS)
         field.setOnAction { search() }
         val chosen = Metadata.chosenMatch(r.apiName, r.url)

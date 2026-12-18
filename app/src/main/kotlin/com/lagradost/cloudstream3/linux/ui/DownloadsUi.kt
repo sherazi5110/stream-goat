@@ -225,7 +225,7 @@ class DownloadChooser(
     private var picking: com.lagradost.cloudstream3.utils.ExtractorLink? = null
 
     init {
-        val scrim = javafx.scene.layout.Region().apply { styleClass += "scrim"; onClick { close() } }
+        val scrim = javafx.scene.layout.Region().apply { styleClass += "scrim"; onClick(false) { close() } }
         val total = Engine.playables(response).size
         val header = hbox(14.0,
             vbox(4.0, heading, label(Playback.title(response, playable, total), "muted").apply { maxWidth = 600.0 }),
@@ -322,7 +322,7 @@ class DownloadChooser(
 /** "Download these" (a season): one quality for all of them, or the best. */
 class DownloadQualityChooser(private val count: Int, private val onPick: (Int) -> Unit) : StackPane() {
     init {
-        val scrim = javafx.scene.layout.Region().apply { styleClass += "scrim"; onClick { Nav.window.closeOverlay() } }
+        val scrim = javafx.scene.layout.Region().apply { styleClass += "scrim"; onClick(false) { Nav.window.closeOverlay() } }
         val rows = listOf(0 to "Best (your preferred quality)", 1080 to "1080p", 720 to "720p", 480 to "480p", 360 to "360p").map { (h, name) ->
             hbox(14.0, label(if (h == 0) "AUTO" else "${h}p", "quality-pill"), label(name, "bold"), spacer(), icon(Icons.DOWNLOAD, 20.0).apply { styleClass += "accent-icon" }).apply {
                 styleClass += "source-row"

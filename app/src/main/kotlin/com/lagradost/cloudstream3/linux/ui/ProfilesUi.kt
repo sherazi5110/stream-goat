@@ -104,15 +104,17 @@ class ProfilePicker(private val startup: Boolean, private var manage: Boolean = 
     }
 
     private fun render() {
-        val kids = Profiles.isKids
-        title.text = if (manage) "Manage profiles" else "Who's watching?"
-        manageButton.text = if (manage) "Done" else "Manage profiles"
-        manageButton.isVisible = true
-        manageButton.text = if (kids) "Exit kids profile" else manageButton.text
-        manageButton.graphic = icon(if (kids) Icons.LOCK else Icons.EDIT, 18.0)
-        val tiles = Profiles.all().map { p -> tile(p) }.toMutableList()
-        if (!kids && Profiles.all().size < 8) tiles += addTile()
-        grid.children.setAll(tiles)
+        keepFocus(this) {
+            val kids = Profiles.isKids
+            title.text = if (manage) "Manage profiles" else "Who's watching?"
+            manageButton.text = if (manage) "Done" else "Manage profiles"
+            manageButton.isVisible = true
+            manageButton.text = if (kids) "Exit kids profile" else manageButton.text
+            manageButton.graphic = icon(if (kids) Icons.LOCK else Icons.EDIT, 18.0)
+            val tiles = Profiles.all().map { p -> tile(p) }.toMutableList()
+            if (!kids && Profiles.all().size < 8) tiles += addTile()
+            grid.children.setAll(tiles)
+        }
     }
 
     private fun tile(p: Profile): Node {
@@ -175,7 +177,7 @@ class PinPrompt(title: String, private val onCancel: (() -> Unit)? = null, priva
 
     init {
         val cancel = { onCancel?.invoke() ?: Nav.window.closeOverlay() }
-        val scrim = Region().apply { styleClass += "scrim"; onClick { cancel() } }
+        val scrim = Region().apply { styleClass += "scrim"; onClick(false) { cancel() } }
         val box = vbox(16.0, icon(Icons.LOCK, 30.0).apply { styleClass += "accent-icon" }, label(title, "h3"), field, error,
             button("Cancel", null, "btn-ghost") { cancel() }).apply {
             styleClass += "sheet"
@@ -227,7 +229,7 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
     private val error = label("", "error-text")
 
     init {
-        val scrim = Region().apply { styleClass += "scrim"; onClick { Nav.window.closeOverlay() } }
+        val scrim = Region().apply { styleClass += "scrim"; onClick(false) { Nav.window.closeOverlay() } }
         renderAvatar()
         val picture = button("Use a picture…", Icons.IMAGE, "btn-ghost", "btn-small") {
             FileChooser().apply {
@@ -277,38 +279,42 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
     }
 
     private fun renderAvatar() {
-        preview.children.setAll(Avatars.node(avatar, 112.0))
-        val chosen = avatar.substringBefore('|')
-        fun choices(ids: List<String>) = ids.map { id ->
-            StackPane(Avatars.node(id, 54.0)).apply {
-                styleClass += "avatar-choice"
-                if (id == chosen) styleClass += "selected"
-                onClick { avatar = Avatars.withColour(id, Avatars.colourOf(avatar)); maker?.reset(avatar); renderAvatar() }
+        // The keyboard focus stays on the same picture or colour.
+        keepFocus(this) {
+            preview.children.setAll(Avatars.node(avatar, 112.0))
+            val chosen = avatar.substringBefore('|')
+            fun choices(ids: List<String>) = ids.map { id ->
+                StackPane(Avatars.node(id, 54.0)).apply {
+                    styleClass += "avatar-choice"
+                    if (id == chosen) styleClass += "selected"
+                    onClick { avatar = Avatars.withColour(id, Avatars.colourOf(avatar)); maker?.reset(avatar); renderAvatar() }
+                }
             }
-        }
-        Avatars.groups.forEach { (name, ids) -> styles[name]?.children?.setAll(choices(ids)) }
-        // The colour behind the picture: none (see-through), a ready one, or any colour.
-        val current = Avatars.colourOf(avatar)
-        val none = label("None", "chip").apply { if (current == null) styleClass += "selected"; onClick { avatar = Avatars.withColour(avatar, null); maker?.backgroundChanged(null); renderAvatar() } }
-        val swatches = (Accent.entries.map { it.hex } + listOf("#ffffff", "#1f2937")).map { hex ->
-            Region().apply {
-                setMinSize(30.0, 30.0); setMaxSize(30.0, 30.0)
-                style = "-fx-background-color: $hex; -fx-background-radius: 999; -fx-border-radius: 999; -fx-cursor: hand; " +
-                    "-fx-border-width: ${if (hex.equals(current, true)) 3 else 1}; -fx-border-color: ${if (hex.equals(current, true)) "white" else "rgba(255,255,255,0.25)"};"
-                onClick { avatar = Avatars.withColour(avatar, hex); maker?.backgroundChanged(hex); renderAvatar() }
+            Avatars.groups.forEach { (name, ids) -> styles[name]?.children?.setAll(choices(ids)) }
+            // The colour behind the picture: none (see-through), a ready one, or any colour.
+            val current = Avatars.colourOf(avatar)
+            val none = label("None", "chip").apply { if (current == null) styleClass += "selected"; onClick { avatar = Avatars.withColour(avatar, null); maker?.backgroundChanged(null); renderAvatar() } }
+            val swatches = (Accent.entries.map { it.hex } + listOf("#ffffff", "#1f2937")).map { hex ->
+                Region().apply {
+                    // The ring and the focus ring from theme.css (".swatch"); an inline border hid the keyboard's focus ring.
+                    styleClass.addAll("swatch", "outlined")
+                    if (hex.equals(current, true)) styleClass += "selected"
+                    style = "-fx-background-color: $hex;"
+                    onClick { avatar = Avatars.withColour(avatar, hex); maker?.backgroundChanged(hex); renderAvatar() }
+                }
             }
-        }
-        val custom = javafx.scene.control.ColorPicker(current?.let { javafx.scene.paint.Color.web(it) } ?: javafx.scene.paint.Color.web(Theme.accent)).apply {
-            styleClass += "button"; promptText = "Custom"
-            setOnAction {
-                val c = value
-                avatar = Avatars.withColour(avatar, "#%02x%02x%02x".format((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()))
-                maker?.backgroundChanged(Avatars.colourOf(avatar))
-                renderAvatar()
+            val custom = javafx.scene.control.ColorPicker(current?.let { javafx.scene.paint.Color.web(it) } ?: javafx.scene.paint.Color.web(Theme.accent)).apply {
+                styleClass += "button"; promptText = "Custom"
+                setOnAction {
+                    val c = value
+                    avatar = Avatars.withColour(avatar, "#%02x%02x%02x".format((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()))
+                    maker?.backgroundChanged(Avatars.colourOf(avatar))
+                    renderAvatar()
+                }
             }
+            colors.alignment = javafx.geometry.Pos.CENTER_LEFT
+            colors.children.setAll(listOf(none) + swatches + custom)
         }
-        colors.alignment = javafx.geometry.Pos.CENTER_LEFT
-        colors.children.setAll(listOf(none) + swatches + custom)
     }
 
     private fun renderKids() {
@@ -394,7 +400,7 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
 /** A small yes/no sheet. */
 class ConfirmSheet(title: String, message: String, confirm: String, action: () -> Unit) : StackPane() {
     init {
-        val scrim = Region().apply { styleClass += "scrim"; onClick { Nav.window.closeOverlay() } }
+        val scrim = Region().apply { styleClass += "scrim"; onClick(false) { Nav.window.closeOverlay() } }
         val box = vbox(14.0, label(title, "h3"), label(message, "muted").apply { isWrapText = true },
             hbox(10.0, spacer(), button("Cancel", null, "btn-ghost") { Nav.window.closeOverlay() },
                 button(confirm, null, "btn-danger") { Nav.window.closeOverlay(); action() })).apply {

@@ -57,7 +57,8 @@ object Backup {
             if (skip.containsMatchIn(name)) continue
             val edit = prefs(name).edit().clear()
             putAll(edit, stores.getJSONObject(name))
-            edit.commit()
+            // Not saved (a full disk): an error, not "restored" (the old settings came back at the next start).
+            if (!edit.commit()) throw java.io.IOException("Couldn't save the restored settings ($name)")
             n++
         }
         return n
@@ -107,7 +108,7 @@ object Backup {
                 c?.keys()?.asSequence()?.filter { keys.containsMatchIn(it) && m?.has(it) != true }?.forEach { e.remove(it) }
             }
             if (m != null) putAll(edit, m)
-            edit.commit()
+            if (!edit.commit()) throw java.io.IOException("Couldn't save the synced settings ($name)")
             changed += name
         }
         return changed

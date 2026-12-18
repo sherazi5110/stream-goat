@@ -104,41 +104,64 @@ object PluginManager {
         failures
     }
 
+    /**
+     * Extensions whose load() failed after registering something: their sites keep working (as on Android), and their
+     * loader stays open until they're unloaded (Reinstall, Update, Delete), which closes it.
+     */
+    private val partial = ConcurrentHashMap<String, PluginClassLoader>()
+
     /** Port of upstream PluginManager.loadPlugin (app/.../plugins/PluginManager.kt). */
-    fun loadPlugin(file: File, data: PluginData): Result<LoadedPlugin> = runCatching {
-        loaded[file.absolutePath]?.let { return@runCatching it }
+    fun loadPlugin(file: File, data: PluginData): Result<LoadedPlugin> {
+        var opened: PluginClassLoader? = null
+        return runCatching {
+            loaded[file.absolutePath]?.let { return@runCatching it }
 
-        // .jar = cross-platform build, already JVM bytecode. .cs3 = Dalvik, translate first.
-        val jar = if (file.extension == "jar") file else DexTranslator.translate(file)
-        val loader = PluginClassLoader(jar, file)
+            // .jar = cross-platform build, already JVM bytecode. .cs3 = Dalvik, translate first.
+            val jar = if (file.extension == "jar") file else DexTranslator.translate(file)
+            val loader = PluginClassLoader(jar, file).also { opened = it }
 
-        val manifest = loader.getResourceAsStream("manifest.json")?.use {
-            mapper.readValue<BasePlugin.Manifest>(it.readBytes())
-        } ?: BasePlugin.Manifest().apply {
-            name = data.name ?: data.internalName
-            version = data.version
-            pluginClassName = loader.findAnnotatedPluginClass()
+            val manifest = loader.getResourceAsStream("manifest.json")?.use {
+                mapper.readValue<BasePlugin.Manifest>(it.readBytes())
+            } ?: BasePlugin.Manifest().apply {
+                name = data.name ?: data.internalName
+                version = data.version
+                pluginClassName = loader.findAnnotatedPluginClass()
+            }
+            val className = manifest.pluginClassName ?: error("No plugin class found in ${file.name}")
+
+            val instance = loader.loadClass(className).getDeclaredConstructor().newInstance() as BasePlugin
+            instance.filename = file.absolutePath
+            // Files packed under assets/ in the extension (read through resources.assets, as on Android).
+            android.content.res.AssetManager.register(file)
+            (instance as? Plugin)?.let { if (manifest.requiresResources || it.resources == null) it.resources = Resources(android.content.res.AssetManager(file)) }
+
+            synchronized(registerLock) {
+                if (instance is Plugin) instance.load(Platform.context) else instance.load()
+            }
+
+            LoadedPlugin(data.copy(version = manifest.version ?: data.version), manifest, instance, loader).also {
+                loaded[file.absolutePath] = it
+                failures.remove(data.internalName)
+                changed()
+            }
+        }.onFailure {
+            failures[data.internalName] = it
+            System.err.println("Failed to load ${file.name}: $it")
+            opened?.let { loader -> releaseFailed(file.absolutePath, loader) }
         }
-        val className = manifest.pluginClassName ?: error("No plugin class found in ${file.name}")
+    }
 
-        val instance = loader.loadClass(className).getDeclaredConstructor().newInstance() as BasePlugin
-        instance.filename = file.absolutePath
-        // Files packed under assets/ in the extension (read through resources.assets, as on Android).
-        android.content.res.AssetManager.register(file)
-        (instance as? Plugin)?.let { if (manifest.requiresResources || it.resources == null) it.resources = Resources(android.content.res.AssetManager(file)) }
-
-        synchronized(registerLock) {
-            if (instance is Plugin) instance.load(Platform.context) else instance.load()
-        }
-
-        LoadedPlugin(data.copy(version = manifest.version ?: data.version), manifest, instance, loader).also {
-            loaded[file.absolutePath] = it
-            failures.remove(data.internalName)
-            changed()
-        }
-    }.onFailure {
-        failures[data.internalName] = it
-        System.err.println("Failed to load ${file.name}: $it")
+    /**
+     * A failed extension's loader: closed, so Windows doesn't keep its file locked (Reinstall, Update and Delete
+     * couldn't replace it until the app restarted). Kept open while sites it registered before failing still use it.
+     */
+    private fun releaseFailed(path: String, loader: PluginClassLoader) {
+        val registered = APIHolder.allProviders.withLock { APIHolder.allProviders.any { it.sourcePlugin == path } } ||
+            extractorApis.withLock { extractorApis.any { it.sourcePlugin == path } }
+        if (registered) { partial[path] = loader; return }
+        unregister(path)
+        runCatching { loader.close() }
+        android.content.res.AssetManager.unregister(File(path))
     }
 
     /** For the official PluginManager.downloadPlugin: extensions that install other extensions. */
@@ -164,16 +187,27 @@ object PluginManager {
 
     /** Port of upstream unloadPlugin: removes everything the plugin registered. */
     fun unloadPlugin(absolutePath: String) {
+        // One that failed part-way: what it registered goes, and its loader is closed so the file can be replaced.
+        partial.remove(absolutePath)?.let { loader ->
+            unregister(absolutePath)
+            runCatching { loader.close() }
+            android.content.res.AssetManager.unregister(java.io.File(absolutePath))
+            changed()
+        }
         val plugin = loaded.remove(absolutePath) ?: return
         runCatching { plugin.instance.beforeUnload() }
-        val owner = plugin.instance.filename
+        unregister(plugin.instance.filename)
+        runCatching { plugin.loader.close() }
+        android.content.res.AssetManager.unregister(java.io.File(absolutePath))
+        changed()
+    }
+
+    /** Removes the sites, extractors and actions an extension registered. */
+    private fun unregister(owner: String?) {
         APIHolder.apis.filter { it.sourcePlugin == owner }.forEach { APIHolder.removePluginMapping(it) }
         APIHolder.allProviders.withLock { APIHolder.allProviders.removeAll { it.sourcePlugin == owner } }
         extractorApis.withLock { extractorApis.removeAll { it.sourcePlugin == owner } }
         com.lagradost.cloudstream3.actions.VideoClickActionHolder.removeFrom(owner)
-        runCatching { plugin.loader.close() }
-        android.content.res.AssetManager.unregister(java.io.File(absolutePath))
-        changed()
     }
 
     /**

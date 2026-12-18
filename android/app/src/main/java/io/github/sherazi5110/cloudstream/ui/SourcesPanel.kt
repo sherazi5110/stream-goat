@@ -134,6 +134,19 @@ private fun OtherExtensions(c: PlayerController) {
     }
 }
 
+/** For a torrent with a debrid service signed in: "⚡ Cached" (plays at once), "Not ready" (downloading there first) or the service's name. */
+@Composable
+private fun debridTag(l: ExtractorLink): String? {
+    val d = io.github.sherazi5110.cloudstream.Debrid
+    @Suppress("UNUSED_VARIABLE") val redraw = d.cacheVersion
+    if (!d.active || !io.github.sherazi5110.cloudstream.Torrents.isTorrent(l)) return null
+    return when (d.hashOf(l.url)?.let { d.isCached(it) }) {
+        true -> "⚡ Cached"
+        false -> "Not ready on ${d.kind?.label}"
+        null -> d.kind?.label
+    }
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boolean, onPick: (ExtractorLink) -> Unit, onClose: () -> Unit,
@@ -221,7 +234,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
                         Column(Modifier.weight(1f)) {
                             // The whole name, on as many lines as it takes.
                             Text(r.link.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                            val extra = listOfNotNull(r.link.source.takeIf { it != r.link.name }, if (r.link.isM3u8) "HLS" else null)
+                            val extra = listOfNotNull(r.link.source.takeIf { it != r.link.name }, if (r.link.isM3u8) "HLS" else null, debridTag(r.link))
                             androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 (r.tags + extra).forEach { t ->

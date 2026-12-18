@@ -382,7 +382,7 @@ object CloudBackup {
             val all = backups()
             val main = all.firstOrNull { it.shared }
             val old = all.filter { it !== main }
-            val local = withContext(Dispatchers.IO) { BackupMerge.content(Backup.stores(Backup.export())) }
+            val local = withContext(Dispatchers.IO) { BackupMerge.content(Backup.stores(Backup.export(withSignIns = true))) }
             val base = readBase()?.takeIf { main != null && it.fileId == main.id }
             val remoteChanged = main != null && main.modified != base?.stamp
             if (onlyIfChanged && old.isEmpty() && main != null && !remoteChanged &&
@@ -398,7 +398,8 @@ object CloudBackup {
             // newest of each other device is merged in, so nothing is lost; this device's own is older than now.
             val olds = old.filter { it.shared } + old.filter { !it.shared && !it.mine }.groupBy { it.device ?: it.id }.values.map { l -> l.maxBy { it.time } }
             for (o in olds) runCatching { BackupMerge.content(Backup.stores(download(o))) }.getOrNull()?.let { merged = BackupMerge.merge(null, merged, it) }
-            val changedHere = withContext(Dispatchers.IO) { Backup.applyContent(merged, local) }
+            val skipped = mutableSetOf<String>()
+            val changedHere = withContext(Dispatchers.IO) { Backup.applyContent(merged, local, skipped) }
             var fileId = main?.id
             var stamp = main?.modified ?: ""
             if (remote == null || BackupMerge.canon(merged) != BackupMerge.canon(remote)) {
@@ -416,7 +417,15 @@ object CloudBackup {
                 fileId = saved.getString("id")
                 stamp = saved.optString("modifiedTime").ifBlank { backups().firstOrNull { it.id == fileId }?.modified ?: "" }
             }
-            writeBase(fileId!!, stamp, merged)
+            if (skipped.isEmpty()) writeBase(fileId!!, stamp, merged)
+            else {
+                // Stores that changed here during the sync weren't written: their base is what this device had when
+                // the sync began (so what was added here isn't taken for something another device removed), and no
+                // stamp makes the next sync download the shared file again and merge them (new changes kept).
+                val next = JSONObject().also { n -> merged.keys().forEach { n.put(it, merged.get(it)) } }
+                for (name in skipped) local.optJSONObject(name)?.let { next.put(name, it) } ?: next.remove(name)
+                writeBase(fileId!!, "", next)
+            }
             // Merged in: the old files go to Drive's trash (kept there 30 days), so Restore shows one backup.
             for (o in old) runCatching { trash(o) }
             prefs.edit().putLong("last_backup", System.currentTimeMillis()).apply()

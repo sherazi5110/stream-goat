@@ -298,6 +298,10 @@
 .settings-nav-item.active .icon { -fx-background-color: -cs-accent; }
 .swatch { -fx-background-radius: 999; -fx-min-width: 30; -fx-min-height: 30; -fx-max-width: 30; -fx-max-height: 30; -fx-cursor: hand; -fx-border-radius: 999; -fx-border-width: 3; -fx-border-color: transparent; }
 .swatch.selected { -fx-border-color: -cs-text; }
+/* Picture colours (Edit profile, the avatar maker): a faint ring so white and dark ones show; styled here, not inline, so the focus ring shows. */
+.swatch.outlined { -fx-border-width: 1; -fx-border-color: rgba(255,255,255,0.25); }
+.swatch.outlined.selected { -fx-border-width: 3; -fx-border-color: -cs-text; }
+.swatch.small { -fx-min-width: 28; -fx-min-height: 28; -fx-max-width: 28; -fx-max-height: 28; }
 .mode-card {
     -fx-background-radius: 12; -fx-border-radius: 12; -fx-border-color: -cs-line; -fx-border-width: 2;
     -fx-cursor: hand; -fx-padding: 10;
@@ -907,3 +911,74 @@
 .settings-rows .card-row .bold { -fx-font-size: 15px; }
 .settings-nav-item { -fx-font-size: 15px; -fx-padding: 12 16 12 16; -fx-background-radius: 14; }
 .nav-logo { -fx-cursor: hand; }
+
+/* ---------- keyboard focus (Tab, the arrow keys, a TV remote) ----------
+   Shown only while the keyboard is in use: AppWindow sets :keyboard on a key press and clears it on a mouse press.
+   A ring just outside what has the focus, so nothing moves; what has a border of its own keeps it, with the ring as
+   a second one. "clickable" is everything that reacts to clicks and Enter (Fx.onClick). */
+.root:keyboard .clickable:focused, .root:keyboard .btn:focused {
+    -fx-border-color: -cs-accent; -fx-border-width: 2; -fx-border-insets: -3; -fx-border-radius: 13;
+}
+.root:keyboard .nav-tab:focused, .root:keyboard .nav-logo:focused, .root:keyboard .nav-avatar:focused,
+.root:keyboard .switch:focused, .root:keyboard .btn-icon:focused, .root:keyboard .hero-play:focused,
+.root:keyboard .hero-info:focused { -fx-border-radius: 999; }
+.root:keyboard .nav-tab:focused { -fx-text-fill: -cs-text; }
+.root:keyboard .nav-tab.active:focused { -fx-text-fill: -cs-on-accent; }
+.root:keyboard .link-button:focused { -fx-text-fill: -cs-accent; -fx-border-radius: 6; }
+.root:keyboard .settings-nav-item:focused { -fx-text-fill: -cs-text; -fx-border-radius: 17; }
+.root:keyboard .btn-ghost:focused { -fx-border-color: -cs-line, -cs-accent; -fx-border-width: 1, 2; -fx-border-insets: 0, -3; -fx-border-radius: 10, 13; }
+.root:keyboard .btn-ghost.btn-icon:focused { -fx-border-radius: 999, 999; }
+.root:keyboard .btn-ghost.active:focused { -fx-border-color: -cs-accent, -cs-accent; }
+.root:keyboard .loading-screen .btn-ghost:focused { -fx-border-color: rgba(255,255,255,0.22), -cs-accent; }
+/* Chips often sit in a row that scrolls sideways, which cuts the ring off above and below: their own border lights up too. */
+.root:keyboard .chip:focused { -fx-text-fill: -cs-text; -fx-border-color: -cs-accent, -cs-accent; -fx-border-width: 1, 2; -fx-border-insets: 0, -3; -fx-border-radius: 999, 999; }
+.root:keyboard .chip.selected:focused { -fx-text-fill: -cs-on-accent; -fx-border-color: -cs-text, -cs-accent; }
+.root:keyboard .nav-round:focused { -fx-border-color: rgba(255,255,255,0.14), -cs-accent; -fx-border-width: 1, 2; -fx-border-insets: 0, -3; -fx-border-radius: 999, 999; }
+.root:keyboard .nav-round.active:focused { -fx-border-color: transparent, -cs-accent; }
+.root:keyboard .source-row:focused { -fx-border-color: -cs-accent, -cs-accent; -fx-border-width: 1, 2; -fx-border-insets: 0, -3; -fx-border-radius: 12, 15; }
+.root:keyboard .provider-card:focused { -fx-border-color: -cs-accent-glow, -cs-accent; -fx-border-width: 1, 2; -fx-border-insets: 0, -3; -fx-border-radius: 14, 17; }
+.root:keyboard .provider-card.selected:focused { -fx-border-color: -cs-accent, -cs-accent; }
+.root:keyboard .hover-row:focused {
+    -fx-background-color: -cs-chip;
+    -fx-border-color: transparent transparent -cs-line transparent, -cs-accent; -fx-border-width: 1, 2; -fx-border-insets: 0, -3; -fx-border-radius: 0, 13;
+}
+.root:keyboard .mode-card:focused { -fx-border-color: -cs-line, -cs-accent; -fx-border-width: 2, 2; -fx-border-insets: 0, -4; -fx-border-radius: 12, 16; }
+.root:keyboard .mode-card.selected:focused { -fx-border-color: -cs-accent, -cs-accent; }
+.root:keyboard .preset-card:focused { -fx-border-color: rgba(255,255,255,0.10), -cs-accent; -fx-border-width: 1, 2; -fx-border-insets: 0, -3; -fx-border-radius: 12, 15; }
+.root:keyboard .preset-card.selected:focused { -fx-border-color: -cs-accent, -cs-accent; -fx-border-width: 2, 2; -fx-border-insets: 0, -4; -fx-border-radius: 12, 16; }
+.root:keyboard .swatch:focused { -fx-border-color: transparent, -cs-accent; -fx-border-width: 3, 2; -fx-border-insets: 0, -3; -fx-border-radius: 999, 999; }
+.root:keyboard .swatch.selected:focused { -fx-border-color: -cs-text, -cs-accent; }
+.root:keyboard .avatar-choice:focused { -fx-border-color: transparent, -cs-accent; -fx-border-width: 3, 2; -fx-border-insets: 0, -3; -fx-border-radius: 16, 19; }
+.root:keyboard .avatar-choice.selected:focused { -fx-border-color: -cs-accent, -cs-accent; }
+/* Cards cut to their rounded shape (a ring outside would be cut off): their own border lights up, with a glow inside. */
+.root:keyboard .episode-card:focused, .root:keyboard .channel-card:focused {
+    -fx-background-color: -cs-surface-2;
+    -fx-border-color: -cs-accent; -fx-border-width: 1; -fx-border-insets: 0; -fx-border-radius: 12;
+    -fx-effect: innershadow(gaussian, -cs-accent, 10, 0.45, 0, 0);
+}
+/* Posters and Continue Watching cards: lit like when the mouse is over them. */
+.root:keyboard .poster-card:focused { -fx-border-color: transparent; }
+.root:keyboard .poster-card:focused .poster-ring { -fx-border-color: -cs-accent; }
+.root:keyboard .poster-card:focused .poster-title { -fx-text-fill: -cs-text; }
+.root:keyboard .poster-card:focused .poster-frame { -fx-effect: dropshadow(gaussian, -cs-accent-glow, 18, 0.25, 0, 0); }
+.root:keyboard .picker-tile:focused { -fx-border-color: transparent; }
+.root:keyboard .picker-tile:focused .picker-avatar, .root:keyboard .picker-tile:focused .picker-add { -fx-border-color: -cs-text; }
+.root:keyboard .picker-tile:focused .picker-name { -fx-text-fill: -cs-text; }
+/* Live TV guide: blocks sit 4 px apart, so the ring stays close. */
+.root:keyboard .guide-name:focused {
+    -fx-background-color: -cs-surface-3;
+    -fx-border-color: transparent -cs-line -cs-line transparent, -cs-accent; -fx-border-width: 1, 2; -fx-border-insets: 0, -1; -fx-border-radius: 0, 0;
+}
+.root:keyboard .guide-prog:focused { -fx-background-color: -cs-surface-3; -fx-border-radius: 11; }
+.root:keyboard .guide-prog.now:focused {
+    -fx-background-color: -cs-accent-soft;
+    -fx-border-color: -cs-accent, -cs-accent; -fx-border-width: 0 0 0 3, 2; -fx-border-insets: 0, -3; -fx-border-radius: 8, 11;
+}
+.root:keyboard .guide-prog.empty:focused {
+    -fx-background-color: transparent;
+    -fx-border-color: -cs-line, -cs-accent; -fx-border-width: 1, 2; -fx-border-style: dashed, solid; -fx-border-insets: 0, -3; -fx-border-radius: 8, 11;
+}
+
+/* The player's menus: the row the arrow keys are on (Enter picks it), a ring drawn inside the row. */
+.player-menu-row.highlighted { -fx-background-color: -cs-accent, #24242c; -fx-background-insets: 0, 2; -fx-background-radius: 10, 8; }
+.player-menu-row.active.highlighted { -fx-background-color: -cs-accent, derive(-cs-accent, -72%); }

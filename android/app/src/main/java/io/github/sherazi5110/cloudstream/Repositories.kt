@@ -95,12 +95,15 @@ object RepositoryManager {
     /** Accepts https urls, cloudstreamrepo:// links, and cutt.ly / py.md ("!code") shortcodes like the Android app. */
     suspend fun parseRepoUrl(url: String): String? {
         val fixedUrl = url.trim()
+        // cloudstreamrepo:// and https://cs.repo/… first: the plain https case caught cs.repo links (opened from a
+        // web page), so adding the repository from them never worked.
+        val repoLink = Regex("^(cloudstreamrepo://|https://cs\\.repo/\\??)", RegexOption.IGNORE_CASE)
         return when {
-            fixedUrl.contains("^https?://".toRegex()) -> fixedUrl
-            fixedUrl.contains("^(cloudstreamrepo://)|(https://cs\\.repo/\\??)".toRegex()) ->
-                fixedUrl.replace("^(cloudstreamrepo://)|(https://cs\\.repo/\\??)".toRegex(), "").let {
+            fixedUrl.contains(repoLink) ->
+                fixedUrl.replace(repoLink, "").let {
                     if (!it.contains("^https?://".toRegex())) "https://$it" else it
                 }
+            fixedUrl.contains("^https?://".toRegex()) -> fixedUrl
             fixedUrl.matches("^[a-zA-Z0-9!_-]+$".toRegex()) -> runCatching {
                 val (host, code) = if (fixedUrl.startsWith("!")) "py.md" to fixedUrl.removePrefix("!")
                 else "cutt.ly" to fixedUrl

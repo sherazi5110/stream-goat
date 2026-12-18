@@ -46,6 +46,8 @@ class SearchPage : StackPane(), Refreshable {
             hideSuggestions()
             if (pick != null) pickSuggestion(pick) else run()
         }
+        // Up and Down go through the suggestions while they're open (else they leave the box, see AppWindow).
+        field.properties["keys.ownArrows"] = { suggestBox.isVisible }
         field.addEventFilter(javafx.scene.input.KeyEvent.KEY_PRESSED) { e ->
             when (e.code) {
                 javafx.scene.input.KeyCode.DOWN -> if (suggestBox.isVisible) { highlight(highlighted + 1); e.consume() }
@@ -116,7 +118,8 @@ class SearchPage : StackPane(), Refreshable {
             suggestBox.children.setAll(list.mapIndexed { i, text ->
                 hbox(12.0, icon(Icons.SEARCH, 16.0).apply { styleClass += "faint-icon" }, label(text, "suggest-text")).apply {
                     styleClass += "suggest-row"
-                    onClick { pickSuggestion(text) }
+                    // Not Tab stops: the search box's Up/Down/Enter go through these (Tab would close the list).
+                    onClick(false) { pickSuggestion(text) }
                     setOnMouseEntered { highlight(i) }
                 }
             })

@@ -36,7 +36,9 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
         // TV: the on-screen keyboard covers the bottom of the screen instead of resizing the page, which moved the
         // settings up and down (it shook) while it opened.
         if (App.isTv) window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING)
-        handle(intent)
+        // Only a fresh link: reopened from Recents or brought back after Android closed it in the background, the
+        // window gets the old link again, and "Add repository" (or a sign-in) came back each time.
+        if (savedInstanceState == null && intent?.flags?.and(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0) handle(intent)
         // Test builds: once, what the developer log is and why it can't be turned off.
         if (DevLog.enabled && !DevLog.noticeShown()) runCatching {
             android.app.AlertDialog.Builder(this).setTitle("Test build: developer logs")

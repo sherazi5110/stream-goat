@@ -67,6 +67,7 @@ import io.github.sherazi5110.cloudstream.I18n
 import io.github.sherazi5110.cloudstream.Sports
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 
 /** What the Sports tab shows; kept while the app runs, so coming back to the tab is instant. */
 private object SportsState {
@@ -302,8 +303,13 @@ private fun BigScore(m: Sports.Match, modifier: Modifier) {
             if (a.length > 4 || b.length > 4) {
                 Text(a, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center)
                 Text(b, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
-            } else Text("$a:$b", fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = if (isWide) 64.sp else 52.sp,
-                letterSpacing = (-3).sp, color = Color.White)
+            } else {
+                // Longer scores ("10:2", basketball's "112:104") wrapped onto two lines at full size: smaller, on one line.
+                val score = "$a:$b"
+                val scale = when { score.length <= 3 -> 1f; score.length <= 5 -> 0.75f; else -> 0.5f }
+                Text(score, fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = ((if (isWide) 64f else 52f) * scale).sp,
+                    letterSpacing = (-3f * scale).sp, color = Color.White, maxLines = 1, softWrap = false)
+            }
         }
     }
 }
@@ -531,7 +537,9 @@ internal fun SportsShowcase(matches: List<Sports.Match>, events: List<Sports.Eve
  */
 @Composable
 private fun WatchDialog(m: Sports.Match, broadcasts: List<String>, onClose: () -> Unit, onDone: () -> Unit) {
-    val scope = rememberCoroutineScope()
+    // The app's own scope (on the main thread), not this pop-up's: picking a channel closes the pop-up, which cancelled
+    // the channel while it loaded ("was cancelled").
+    val scope = io.github.sherazi5110.cloudstream.App.scope + kotlinx.coroutines.Dispatchers.Main
     val found by androidx.compose.runtime.produceState<io.github.sherazi5110.cloudstream.SportsWatch.Found?>(null, m.id) {
         value = runCatching { io.github.sherazi5110.cloudstream.SportsWatch.find(m, broadcasts) }
             .getOrDefault(io.github.sherazi5110.cloudstream.SportsWatch.Found(emptyList(), emptyList()))

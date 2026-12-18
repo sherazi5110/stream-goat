@@ -19,6 +19,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 
@@ -62,7 +63,8 @@ object PluginManager {
     private val _version = MutableStateFlow(0)
     val version: StateFlow<Int> = _version
     private fun changed() {
-        _version.value++
+        // update {}: extensions load in parallel, and a plain ++ from two at once lost one (screens didn't refresh).
+        _version.update { it + 1 }
     }
 
     /** For other provider sources (Stremio add-ons, profile switches) to refresh screens too. */
@@ -85,8 +87,10 @@ object PluginManager {
             }
         } finally {
             runCatching { android.os.Process.setThreadPriority(Engine.EXTENSION_PRIORITY) }
+            // Counted even if it failed, and with update {} (loaded in parallel, a plain copy lost counts): the
+            // "Loading extensions" progress stayed on for good.
+            _progress.update { it.copy(done = it.done + 1) }
         }
-        _progress.value = _progress.value.let { it.copy(done = it.done + 1) }
     }
 
     /**

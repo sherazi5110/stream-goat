@@ -35,12 +35,15 @@ class LibraryPage : StackPane(), Refreshable {
     }
 
     private fun render() {
-        body.children.setAll(when (tabs.selected) {
-            0 -> continueWatching()
-            1 -> bookmarks()
-            2 -> history()
-            else -> DownloadsUi.page()
-        })
+        // The keyboard focus stays on the same row or card (e.g. after Mark as watched).
+        keepFocus(this) {
+            body.children.setAll(when (tabs.selected) {
+                0 -> continueWatching()
+                1 -> bookmarks()
+                2 -> history()
+                else -> DownloadsUi.page()
+            })
+        }
     }
 
     private fun continueWatching(): Node {

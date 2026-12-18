@@ -18,7 +18,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.MaterialTheme
@@ -155,7 +154,8 @@ fun DiscoverScreen() {
                 else if (a != null && !a.byAi && a.titles.isNotEmpty())
                     Text("The AI didn't answer, so these are title matches for your words.", style = MaterialTheme.typography.bodySmall)
                 if (a != null && a.titles.isNotEmpty()) TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp)) {
-                    items(a.titles, key = { "ask|${it.url}" }) { t -> PosterCard(t, poster) { open(t) } }
+                    // The AI can name a title twice: keys that can't repeat (a repeated key closed the app).
+                    uniqueItems(a.titles, key = { "ask|${it.url}" }) { t -> PosterCard(t, poster) { open(t) } }
                 } }
             }
         }
@@ -165,18 +165,23 @@ fun DiscoverScreen() {
             else if (list.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
                 EmptyState("Nothing to show", "Couldn't reach $source. Check your connection and try again.", Modifier.fillMaxWidth())
             }
-            else list.forEach { row ->
-                item(span = { GridItemSpan(maxLineSpan) }, key = "row|${row.title}") {
-                    Column {
-                        SectionTitle(row.title, action = row.genre?.let { "See all" }, onAction = row.genre?.let { id -> { pickGenre(id, row.title) } })
-                        TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp)) {
-                            items(row.items, key = { "d|${row.title}|${it.url}" }) { t -> PosterCard(t, poster) { open(t) } }
-                        } }
+            else {
+                // Two rows can have the same name, and a row the same title twice: keys that can't repeat (a repeated
+                // key closed the app).
+                val rowKeys = uniqueKeys(list) { "row|${it.title}" }
+                list.forEachIndexed { i, row ->
+                    item(span = { GridItemSpan(maxLineSpan) }, key = rowKeys[i]) {
+                        Column {
+                            SectionTitle(row.title, action = row.genre?.let { "See all" }, onAction = row.genre?.let { id -> { pickGenre(id, row.title) } })
+                            TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(if (isWide) 14.dp else 10.dp)) {
+                                uniqueItems(row.items, key = { "d|${row.title}|${it.url}" }) { t -> PosterCard(t, poster) { open(t) } }
+                            } }
+                        }
                     }
                 }
             }
         } else {
-            items(results.size, key = { "g|" + results[it].url }) { i -> val t = results[i]; PosterCard(t, poster) { open(t) } }
+            uniqueItems(results, key = { "g|" + it.url }) { t -> PosterCard(t, poster) { open(t) } }
             if (loading) item(span = { GridItemSpan(maxLineSpan) }, key = "wait") { Spinner(Modifier.fillMaxWidth().height(160.dp)) }
             if (!loading && results.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }, key = "none") {
                 EmptyState("Nothing found", "Couldn't load this genre from $source.", Modifier.fillMaxWidth())

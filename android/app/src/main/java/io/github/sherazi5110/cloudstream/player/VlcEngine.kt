@@ -22,12 +22,15 @@ class VlcEngine : PlaybackEngine {
     @Volatile private var layout: VLCVideoLayout? = null
     override val view: View? get() = layout
     private var zoom = Zoom.FIT
+    @Volatile private var pauseWhenOpen = false
 
     init {
         player.setEventListener { e ->
             val l = listener ?: return@setEventListener
             when (e.type) {
                 MediaPlayer.Event.Playing -> {
+                    // Reopened while paused (another quality, a sound setting): paused again as soon as it's open.
+                    if (pauseWhenOpen) { pauseWhenOpen = false; VlcThread.run { player.pause() } }
                     l.onPlaying()
                     // Read on the player's own thread: asking libVLC from the main thread while it's busy froze the app.
                     main.postDelayed({ VlcThread.run {
@@ -66,6 +69,7 @@ class VlcEngine : PlaybackEngine {
             }
         }
         zoom = r.zoom
+        pauseWhenOpen = r.startPaused
         // Opening stops the previous source first, which waits for its network reads to end: on its own thread.
         opening = true
         VlcThread.run {

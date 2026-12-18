@@ -101,14 +101,17 @@ class SettingsPage : StackPane(), Refreshable {
     }
 
     fun open(id: String) {
-        current = id
-        renderNav()
-        val c = (categories + subPages).first { it.id == id }
-        val parent = parentOf[id]?.let { p -> categories.first { it.id == p } }
-        val title: Node = if (parent == null) label(c.title, "h2") else hbox(12.0,
-            button("Back", Icons.BACK, "btn-ghost", "btn-small") { open(parent.id) },
-            vbox(0.0, label(parent.title, "faint", "small"), label(c.title, "h2")))
-        body.children.setAll(listOf(title) + safeBuild(c))
+        // Drawn again: the keyboard focus stays on the same control (a nav item, a colour), see keepFocus.
+        keepFocus(this) {
+            current = id
+            renderNav()
+            val c = (categories + subPages).first { it.id == id }
+            val parent = parentOf[id]?.let { p -> categories.first { it.id == p } }
+            val title: Node = if (parent == null) label(c.title, "h2") else hbox(12.0,
+                button("Back", Icons.BACK, "btn-ghost", "btn-small") { open(parent.id) },
+                vbox(0.0, label(parent.title, "faint", "small"), label(c.title, "h2")))
+            body.children.setAll(listOf(title) + safeBuild(c))
+        }
     }
 
     /** One broken section (an unusual extension, a bad setting) must never keep Settings from opening. */
@@ -539,14 +542,16 @@ class SettingsPage : StackPane(), Refreshable {
     private fun multiChips(options: List<String>, label: (String) -> String, get: () -> Set<String>, set: (Set<String>) -> Unit): Node {
         val box = javafx.scene.layout.FlowPane(6.0, 6.0).apply { maxWidth = 460.0 }
         fun render() {
-            val now = get()
-            box.children.setAll(options.map { o ->
-                label(label(o), "chip").apply {
-                    minWidth = Region.USE_PREF_SIZE
-                    if (o in now) styleClass += "selected"
-                    onClick { set(if (o in get()) get() - o else get() + o); render() }
-                }
-            })
+            keepFocus(box) {
+                val now = get()
+                box.children.setAll(options.map { o ->
+                    label(label(o), "chip").apply {
+                        minWidth = Region.USE_PREF_SIZE
+                        if (o in now) styleClass += "selected"
+                        onClick { set(if (o in get()) get() - o else get() + o); render() }
+                    }
+                })
+            }
         }
         render()
         return box
