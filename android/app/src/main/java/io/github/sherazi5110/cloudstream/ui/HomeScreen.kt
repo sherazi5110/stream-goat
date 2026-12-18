@@ -562,7 +562,10 @@ private fun HeroInfo(state: HomeState, titles: List<SearchResponse>, height: and
     }
     Box(Modifier.fillMaxWidth().height(height)) {
         if (titles.isNotEmpty()) CarouselBanner(titles, state.carousel, landscape = true,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), firstFocus = bannerFocus)
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), firstFocus = bannerFocus,
+            // Below the top bar and the source / search buttons.
+            maxHeight = height - 12.dp - TopNavHeight - 56.dp -
+                androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
         // Drawn after the ring, so they're on top of it and keep their taps.
         Row(Modifier.statusBarsPadding().padding(start = 48.dp, top = TopNavHeight - 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SourcePicker(state)
