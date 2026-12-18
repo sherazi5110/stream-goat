@@ -70,21 +70,24 @@ object Backup {
         var n = 0
         for (name in stores.keys()) {
             if (skip.containsMatchIn(name)) continue
+            val was = prefs(name).all
             val edit = prefs(name).edit().clear()
-            putAll(edit, stores.getJSONObject(name))
+            putAll(edit, stores.getJSONObject(name), was)
             edit.commit()
             n++
         }
         return n
     }
 
-    private fun putAll(edit: SharedPreferences.Editor, values: JSONObject) {
+    /** [was]: the store's values before; a whole number saved as a Long there stays a Long (a copy from the desktop
+     *  app writes small numbers as plain whole numbers, and reading one back as a Long crashed: Music). */
+    private fun putAll(edit: SharedPreferences.Editor, values: JSONObject, was: Map<String, *> = emptyMap<String, Any>()) {
         for (k in values.keys()) {
             val o = values.getJSONObject(k)
             when {
                 o.has("s") -> edit.putString(k, o.getString("s"))
                 o.has("b") -> edit.putBoolean(k, o.getBoolean("b"))
-                o.has("i") -> edit.putInt(k, o.getInt("i"))
+                o.has("i") -> if (was[k] is Long) edit.putLong(k, o.getLong("i")) else edit.putInt(k, o.getInt("i"))
                 o.has("l") -> edit.putLong(k, o.getLong("l"))
                 o.has("f") -> edit.putFloat(k, o.getDouble("f").toFloat())
                 o.has("set") -> o.getJSONArray("set").let { a -> edit.putStringSet(k, (0 until a.length()).map { a.getString(it) }.toSet()) }
@@ -122,11 +125,12 @@ object Backup {
             // copy over it lost that. It's left for the next sync instead.
             val now = BackupMerge.content(JSONObject().put(name, values(name))).optJSONObject(name)
             if (BackupMerge.canon(now ?: JSONObject()) != BackupMerge.canon(c ?: JSONObject())) { skipped?.add(name); continue }
+            val was = prefs(name).all
             val edit = if (keys == null) prefs(name).edit().clear() else prefs(name).edit().also { e ->
                 // A device's own store: only its shared settings (keys, theme) change; the rest stays this device's.
                 c?.keys()?.asSequence()?.filter { keys.containsMatchIn(it) && m?.has(it) != true }?.forEach { e.remove(it) }
             }
-            if (m != null) putAll(edit, m)
+            if (m != null) putAll(edit, m, was)
             edit.commit()
             changed += name
         }

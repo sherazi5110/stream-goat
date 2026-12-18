@@ -322,15 +322,18 @@ object Music {
             .putLong("seconds", t.seconds).putLong("position", position).apply()
     }
 
+    /** A saved number, whichever kind of number it was saved as (a settings copy from another device can change it). */
+    private fun android.content.SharedPreferences.number(key: String): Long = (all[key] as? Number)?.toLong() ?: 0L
+
     /** Opening Music with nothing playing: the last song, ready to continue where it stopped (not playing yet). */
     fun restoreLast() {
         if (current != null) return
         val p = placePrefs
         val url = p.getString("url", null) ?: WebHistory.songs.items.firstOrNull()?.id ?: return
-        val t = if (p.getString("url", null) != null) Track(url, p.getString("title", "").orEmpty(), p.getString("artist", "").orEmpty(), p.getString("art", null), p.getLong("seconds", 0))
+        val t = if (p.getString("url", null) != null) Track(url, p.getString("title", "").orEmpty(), p.getString("artist", "").orEmpty(), p.getString("art", null), p.number("seconds"))
             else WebHistory.songs.items.first().let { Track(it.id, it.title, it.subtitle, it.image, 0) }
         queue = listOf(t); current = t; playing = false; loading = false
-        position = p.getLong("position", 0); length = t.seconds * 1000
+        position = p.number("position"); length = t.seconds * 1000
         resumeAt = position
     }
     fun seekTo(ms: Long) { player.time = ms }
