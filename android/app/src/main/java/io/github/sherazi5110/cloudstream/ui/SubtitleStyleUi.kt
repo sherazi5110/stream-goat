@@ -160,7 +160,7 @@ private fun Preview(look: SubtitleStyle.Look, clean: SubtitleStyle.Clean) {
             .padding(10.dp),
         contentAlignment = Alignment.BottomCenter,
     ) {
-        Box(Modifier.fillMaxWidth().padding(bottom = (look.height * 2).dp)) {
+        Box(Modifier.fillMaxWidth().padding(bottom = ((look.height - SubtitleStyle.RAISE_MIN) * 2).dp)) {
             val bg = if (look.background) Color(0xFF000000 or SubtitleStyle.rgb(look.backgroundColor).toLong()).copy(alpha = look.backgroundOpacity / 100f) else Color.Transparent
             Box(Modifier.fillMaxWidth().background(bg, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp)) {
                 val outlined = look.edge == "OUTLINE" || look.edge == "BOTH"
@@ -232,8 +232,13 @@ internal fun SubtitleStylePanel(onApply: (Boolean) -> Unit, onClose: () -> Unit)
                     look.backgroundColor, swatches = true) { v -> set { copy(backgroundColor = v) } }
                 ChoiceRow("Background opacity", listOf(30 to "30%", 60 to "60%", 80 to "80%", 100 to "Solid"), look.backgroundOpacity) { v -> set { copy(backgroundOpacity = v) } }
             }
-            Stepper("Height on screen", if (look.height == 0) "Bottom" else "${look.height}% up", look.height > 0, look.height < SubtitleStyle.RAISE_MAX,
-                minus = { set { copy(height = (height - SubtitleStyle.RAISE_STEP).coerceAtLeast(0)) } },
+            Stepper("Height on screen", when {
+                    look.height == 0 -> "Bottom"
+                    look.height <= SubtitleStyle.RAISE_MIN -> "Lowest"
+                    look.height < 0 -> "${-look.height}% down"
+                    else -> "${look.height}% up"
+                }, look.height > SubtitleStyle.RAISE_MIN, look.height < SubtitleStyle.RAISE_MAX,
+                minus = { set { copy(height = (height - SubtitleStyle.RAISE_STEP).coerceAtLeast(SubtitleStyle.RAISE_MIN)) } },
                 plus = { set { copy(height = (height + SubtitleStyle.RAISE_STEP).coerceAtMost(SubtitleStyle.RAISE_MAX)) } })
             ChoiceRow("", SubtitleStyle.heights, look.height) { v -> set { copy(height = v) } }
             ChoiceRow("Alignment", SubtitleStyle.aligns, look.align) { v -> set { copy(align = v) } }

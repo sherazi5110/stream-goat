@@ -63,6 +63,8 @@ kotlin {
             // jvmCommonMain minus the NewPipe-based YouTube extractor (NewPipe is jitpack-only).
             kotlin.srcDir(upstream.resolve("jvmCommonMain/kotlin"))
             kotlin.exclude("**/YoutubeExtractor.jvmCommon.kt")
+            // Replaced by src/androidShim/.../WebViewResolverPatched.android.kt (survives a WebView renderer crash).
+            kotlin.exclude("**/WebViewResolver.android.kt")
             kotlin.srcDir("src/androidShim/kotlin")
         }
     }

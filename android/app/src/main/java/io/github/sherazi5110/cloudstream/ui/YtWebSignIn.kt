@@ -65,7 +65,7 @@ fun YtWebSignIn(onClose: () -> Unit) {
                         settings.userAgentString = WebSettings.getDefaultUserAgent(c).replace("; wv", "")
                         CookieManager.getInstance().setAcceptCookie(true)
                         CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                        webViewClient = object : WebViewClient() {
+                        webViewClient = object : SafeWebViewClient(onGone = { App.toast("The sign-in page stopped: try again"); onClose() }) {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                                 val scheme = request.url.scheme.orEmpty()
                                 return scheme != "http" && scheme != "https"

@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import io.github.sherazi5110.cloudstream.App
 import io.github.sherazi5110.cloudstream.I18n
 import io.github.sherazi5110.cloudstream.Sports
 import kotlinx.coroutines.delay
@@ -472,7 +473,7 @@ private fun ReaderDialog(title: String, url: String, onClose: () -> Unit) {
                         settings.loadWithOverviewMode = true
                         settings.useWideViewPort = true
                         setBackgroundColor(android.graphics.Color.WHITE)
-                        webViewClient = object : WebViewClient() {
+                        webViewClient = object : SafeWebViewClient(onGone = { web = null; App.toast("The page stopped (the device ran low on memory)"); onClose() }) {
                             override fun onPageFinished(view: WebView?, u: String?) { loading = false }
                             // Links to apps (intent:, market:) aren't web pages: stay on the story.
                             override fun shouldOverrideUrlLoading(view: WebView, request: android.webkit.WebResourceRequest) =

@@ -85,6 +85,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -150,6 +151,8 @@ fun PlayerScreen(screen: Screen.Player) {
     var sheet by remember(screen) { mutableStateOf(if (screen.chooseSource || (!Settings.autoPlay && screen.channel == null)) Sheet.SOURCES else null) }
     var poke by remember { mutableIntStateOf(0) } // any interaction restarts the hide timer
     var pinch by remember { mutableFloatStateOf(1f) }
+    // The speed before a hold for 2× (null: no hold, or it was already 2× or faster).
+    var holdFrom by remember { mutableStateOf<Float?>(null) }
     val rootFocus = remember { FocusRequester() }
     // Next-episode countdown: shown from the credits (or 20 s before the end); seeking back resets it.
     var countdownLeft by remember(c) { mutableIntStateOf(-1) } // -1 = not showing
@@ -371,7 +374,12 @@ fun PlayerScreen(screen: Screen.Player) {
             // click for the controls, double-click ±10 s, hold and drag for volume and brightness, the wheel for volume.
             // The picture on a SurfaceView (ExoPlayer, HDR) can't be pinch-zoomed: the zoom isn't counted up unseen
             // (it jumped in all at once on the next VLC video).
-            Gestures(locked, onTap = { controls = !controls; poke++ }, onSeek = { c.seekBy(it); poke++ }, onPinch = { if (!c.hdrSurface) pinch = (pinch * it).coerceIn(1f, 4f) })
+            Gestures(locked, onTap = { controls = !controls; poke++ }, onSeek = { c.seekBy(it); poke++ }, onPinch = { if (!c.hdrSurface) pinch = (pinch * it).coerceIn(1f, 4f) },
+                // Hold for 2× (not on live channels); the speed goes back to what it was when the finger lifts.
+                onHold = if (c.isLive) null else ({ on ->
+                    if (on) { holdFrom = c.speed.takeIf { it < 2f }; holdFrom?.let { c.setRate(2f) } }
+                    else { holdFrom?.let { if (c.speed == 2f) c.setRate(it) }; holdFrom = null }
+                }))
             if (c.buffering && c.error == null) Spinner(Modifier.fillMaxSize())
             if (c.slowWarning && c.error == null) {
                 val slowText = "Your internet seems too slow for this video. A lower quality or another source will play smoother."
@@ -495,9 +503,14 @@ private fun NextEpisodeCard(c: PlayerController, left: Int, modifier: Modifier, 
     }
 }
 
-/** Swipes, taps and pinch on phones (and a mouse): left side brightness, right side volume, double-tap ±10 s; a mouse wheel: volume. */
+/**
+ * Swipes, taps and pinch on phones (and a mouse): left side brightness, right side volume, double-tap ±10 s; a mouse
+ * wheel: volume. With [onHold], touching and holding plays at 2× until let go (`true` when the hold starts, `false` at
+ * the end).
+ */
 @Composable
-internal fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit, onPinch: (Float) -> Unit, swipes: Boolean = true) {
+internal fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit, onPinch: (Float) -> Unit, swipes: Boolean = true,
+                      onHold: ((Boolean) -> Unit)? = null) {
     val context = LocalContext.current
     val activity = remember { context.findActivity() }
     val audio = remember { context.getSystemService(Context.AUDIO_SERVICE) as AudioManager }
@@ -505,10 +518,22 @@ internal fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit
     var seekFlash by remember { mutableStateOf<Long?>(null) }
     LaunchedEffect(indicator) { if (indicator != null) { delay(900); indicator = null } }
     LaunchedEffect(seekFlash) { if (seekFlash != null) { delay(600); seekFlash = null } }
+    var holding by remember { mutableStateOf(false) }
+    val hold by rememberUpdatedState(onHold)
+    val canHold = onHold != null && !locked
 
     Box(Modifier.fillMaxSize()
-        .pointerInput(locked) {
+        .pointerInput(locked, canHold) {
             detectTapGestures(
+                // Hold for 2×: starts once the touch counts as a long press, ends when the finger lifts (or the touch
+                // turns into a swipe). A hold isn't a tap, so the controls don't toggle after it.
+                onPress = {
+                    if (canHold) {
+                        tryAwaitRelease()
+                        if (holding) { holding = false; hold?.invoke(false) }
+                    }
+                },
+                onLongPress = if (canHold) ({ _ -> holding = true; hold?.invoke(true) }) else null,
                 onTap = { onTap() },
                 onDoubleTap = { p -> if (!locked) { val ms = if (p.x < size.width / 2) -10_000L else 10_000L; onSeek(ms); seekFlash = ms } },
             )
@@ -575,6 +600,12 @@ internal fun Gestures(locked: Boolean, onTap: () -> Unit, onSeek: (Long) -> Unit
                     Box(Modifier.align(Alignment.BottomCenter).width(4.dp).fillMaxHeight(level).background(Color.White, RoundedCornerShape(2.dp)))
                 }
             }
+        }
+        if (holding) Row(Modifier.align(Alignment.TopCenter).padding(top = 48.dp)
+            .background(Color.Black.copy(alpha = 0.55f), RoundedCornerShape(50)).padding(horizontal = 16.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("2×", style = MaterialTheme.typography.titleMedium, color = Color.White)
+            Icon(Icons.Filled.FastForward, null, tint = Color.White)
         }
         seekFlash?.let { ms ->
             Text(if (ms < 0) "−10 s" else "+10 s", style = MaterialTheme.typography.titleLarge,

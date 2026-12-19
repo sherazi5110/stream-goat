@@ -4,6 +4,7 @@ import com.lagradost.cloudstream3.linux.Profiles
 import javafx.geometry.Insets
 import javafx.geometry.Pos
 import javafx.scene.Node
+import javafx.scene.control.ScrollPane
 import javafx.scene.layout.HBox
 import javafx.scene.layout.Pane
 import javafx.scene.layout.Region
@@ -126,14 +127,27 @@ object Popover {
             styleClass += "popover-layer"
             onClick(false) { Nav.window.closeOverlay() }
         }
-        panel.styleClass += "popover"
-        panel.setOnMouseClicked { it.consume() }
-        panel.applyCss()
-        panel.autosize()
-        layer.children += panel
+        val top = bounds.maxY + 8
+        // Never taller than the room under the anchor: a long menu (many extensions) scrolls instead of running off
+        // the bottom of the window, where its last rows could not be reached.
+        val room = (anchor.scene.height - top - 12).coerceAtLeast(160.0)
+        val box: ScrollPane = (panel as? ScrollPane ?: ScrollPane(panel).apply {
+            isFitToWidth = true
+            hbarPolicy = ScrollPane.ScrollBarPolicy.NEVER
+            vbarPolicy = ScrollPane.ScrollBarPolicy.AS_NEEDED
+        }).apply { maxHeight = if (maxHeight > 0) minOf(maxHeight, room) else room }
+        // Arrow keys move through the rows: keep the focused one in view.
+        val follow = javafx.beans.value.ChangeListener<Node?> { _, _, now -> if (now != null) reveal(box, now) }
+        anchor.scene.focusOwnerProperty().addListener(follow)
+        layer.sceneProperty().addListener { _, _, scene -> if (scene == null) anchor.scene?.focusOwnerProperty()?.removeListener(follow) }
+        box.styleClass += "popover"
+        box.setOnMouseClicked { it.consume() }
+        box.applyCss()
+        box.autosize()
+        layer.children += box
         val sceneWidth = anchor.scene.width
-        panel.layoutY = bounds.maxY + 8
-        panel.layoutXProperty().bind(panel.widthProperty().map { w ->
+        box.layoutY = top
+        box.layoutXProperty().bind(box.widthProperty().map { w ->
             if (alignRight) (bounds.maxX - w.toDouble()).coerceAtLeast(8.0) else bounds.minX.coerceAtMost(sceneWidth - w.toDouble() - 8)
         })
         Nav.window.showOverlay(layer)
@@ -146,6 +160,23 @@ object Popover {
             if (selected) styleClass += "selected"
             onClick { Nav.window.closeOverlay(); action() }
         }
+
+    /** Scrolls [box] just enough to show [node], when it is one of its rows. */
+    private fun reveal(box: ScrollPane, node: Node) {
+        val content = box.content ?: return
+        if (generateSequence(node.parent) { it.parent }.none { it === content }) return
+        val extra = content.layoutBounds.height - box.viewportBounds.height
+        if (extra <= 0) return
+        val r = content.sceneToLocal(node.localToScene(node.layoutBounds)) ?: return
+        val viewTop = box.vvalue * extra
+        val viewBottom = viewTop + box.viewportBounds.height
+        val target = when {
+            r.minY < viewTop -> r.minY
+            r.maxY > viewBottom -> r.maxY - box.viewportBounds.height
+            else -> return
+        }
+        box.vvalue = (target / extra).coerceIn(0.0, 1.0)
+    }
 
     fun separator(): Node = Region().apply { styleClass += "popover-separator" }
 

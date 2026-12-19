@@ -47,6 +47,8 @@ object SubtitleStyle {
     const val SCALE_MIN = 50
     const val SCALE_MAX = 250
     const val SCALE_STEP = 10
+    /** Below 0 the subtitles go lower than the usual place, down to the picture's bottom edge (ExoPlayer leaves 8%). */
+    const val RAISE_MIN = -8
     const val RAISE_MAX = 40
     const val RAISE_STEP = 2
     /** Quick picks for the size (% of Normal); −/+ go between and beyond them. */
@@ -58,7 +60,7 @@ object SubtitleStyle {
     val edges = listOf("OUTLINE" to "Outline", "SHADOW" to "Shadow", "BOTH" to "Outline + shadow", "NONE" to "None")
     val outlines = listOf(2 to "Thin", 4 to "Normal", 6 to "Thick")
     /** Quick picks for the height (% of the picture above the usual place). */
-    val heights = listOf(0 to "Bottom", 6 to "Raised", 14 to "Higher", 22 to "High")
+    val heights = listOf(RAISE_MIN to "Lowest", 0 to "Bottom", 6 to "Raised", 14 to "Higher", 22 to "High")
     /** The height for the old Bottom…High setting (0–3). */
     fun raiseOf(old: Int) = when (old) { 1 -> 6; 2 -> 14; 3 -> 22; else -> 0 }
     val aligns = listOf("CENTER" to "Centre", "LEFT" to "Left", "RIGHT" to "Right")
@@ -73,9 +75,9 @@ object SubtitleStyle {
     fun exoTextSize(size: Int) = 0.0533f * size.coerceIn(SCALE_MIN, SCALE_MAX) / 100f
 
     /** ExoPlayer: the space under the subtitles as a share of the picture's height, for [Look.height]. */
-    fun exoBottom(height: Int) = 0.08f + height.coerceIn(0, RAISE_MAX) / 100f
+    fun exoBottom(height: Int) = (0.08f + height.coerceIn(RAISE_MIN, RAISE_MAX) / 100f).coerceAtLeast(0f)
 
-    /** libVLC: pixels from the bottom for [Look.height] (about 1% of a 720-line picture per step). */
+    /** libVLC: pixels from the bottom for [Look.height] (about 1% of a 720-line picture per step); libVLC's own place is already at the bottom. */
     fun margin(height: Int) = height.coerceIn(0, RAISE_MAX) * 7
 
     fun rgb(hex: String): Int = hex.removePrefix("#").toIntOrNull(16)?.and(0xffffff) ?: 0xffffff

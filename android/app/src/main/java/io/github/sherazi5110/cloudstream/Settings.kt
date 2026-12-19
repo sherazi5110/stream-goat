@@ -260,7 +260,7 @@ object Settings {
         set(v) = put("subtitle_scale", v)
     /** How far the subtitles sit above the bottom, in % of the picture's height (the player's −/+); before it existed, from Bottom…High. */
     var subtitleRaise: Int
-        get() = string("subtitle_raise", "").toIntOrNull()?.coerceIn(0, io.github.sherazi5110.cloudstream.player.SubtitleStyle.RAISE_MAX)
+        get() = string("subtitle_raise", "").toIntOrNull()?.coerceIn(io.github.sherazi5110.cloudstream.player.SubtitleStyle.RAISE_MIN, io.github.sherazi5110.cloudstream.player.SubtitleStyle.RAISE_MAX)
             ?: io.github.sherazi5110.cloudstream.player.SubtitleStyle.raiseOf(subtitleHeight)
         set(v) = put("subtitle_raise", v)
     /** Text alignment: CENTER, LEFT, RIGHT. */
