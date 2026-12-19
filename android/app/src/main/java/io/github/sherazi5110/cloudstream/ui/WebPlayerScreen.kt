@@ -125,7 +125,11 @@ fun WebPlayerScreen(screen: Screen.WebPlayer) {
                             }
                         }
                     }, "StreamGoat")
-                    webViewClient = object : WebViewClient() {
+                    // The page's renderer can die (low memory on TVs): the app stays open and offers the other ways to watch.
+                    webViewClient = object : SafeWebViewClient(onGone = {
+                        failed = true
+                        message = "The web player stopped (the device ran low on memory). Try again, or open ${c.name} elsewhere."
+                    }) {
                         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                             // Links inside the player (the channel name, "Watch on YouTube") open outside, not over the player.
                             if (request.isForMainFrame && embed?.kind != "youtube-page") {
