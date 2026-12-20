@@ -145,9 +145,10 @@ fun CarouselBanner(
         val slice = 2 * PI / n
         // The ring's radius: the cards just touch, plus a little space.
         // At least far enough apart that the side cards stand clear of the front one (rings of 2 or 3 titles).
-        // Every card is the front card's size, so the side cards stand out at the sides, turned, as designed (shrinking
-        // them pulled the ring in, and they hid behind the big front card).
-        val radius = if (n < 2) 0f else maxOf((wPx / 2f) / tan(PI / n).toFloat() + wPx * 0.08f, wPx * 0.75f)
+        // Side cards are drawn smaller than the front one (sideSize), so the ring is sized for them.
+        val sideSize = if (landscape) 0.75f else 0.85f
+        val ringW = wPx * (1f + sideSize) / 2f
+        val radius = if (n < 2) 0f else maxOf((ringW / 2f) / tan(PI / n).toFloat() + ringW * 0.08f, ringW * 0.75f)
         val camera = radius * 2.2f
         Column(Modifier.fillMaxWidth()) {
             Box(
@@ -241,7 +242,8 @@ fun CarouselBanner(
                                 val d = ringOffset(i, state.turn.value, n)
                                 val a = d * slice
                                 val z = (radius * cos(a) - radius).toFloat()
-                                val scale = (camera / (camera - z)).toFloat()
+                                // The card in front is the big one; the others shrink as they turn away from it.
+                                val scale = (camera / (camera - z)).toFloat() * (1f - (1f - sideSize) * abs(d).coerceAtMost(1f))
                                 translationX = (radius * sin(a)).toFloat() * scale
                                 scaleX = scale; scaleY = scale
                                 rotationY = (-a * 180 / PI).toFloat() * 0.9f
