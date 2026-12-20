@@ -142,13 +142,17 @@ fun CarouselBanner(
         val cardH: Dp = if (landscape) cardW * (9f / 16f) else cardW * 1.5f
         val density = LocalDensity.current
         val wPx = with(density) { cardW.toPx() }
-        val slice = 2 * PI / n
+        // Spaced as a ring of 10 even when it holds fewer (5 in Saver mode), so it looks and turns the same, just with
+        // fewer titles. Only cards within 2.5 places of the front show, faded out at 2.5, so with 5 or more a card
+        // goes round the back unseen. Smaller rings (2–4 titles) keep their own spacing.
+        val slots = if (n >= 5) maxOf(n, 10) else n
+        val slice = 2 * PI / slots
         // The ring's radius: the cards just touch, plus a little space.
         // At least far enough apart that the side cards stand clear of the front one (rings of 2 or 3 titles).
         // Side cards are drawn smaller than the front one (sideSize), so the ring is sized for them.
         val sideSize = if (landscape) 0.75f else 0.85f
         val ringW = wPx * (1f + sideSize) / 2f
-        val radius = if (n < 2) 0f else maxOf((ringW / 2f) / tan(PI / n).toFloat() + ringW * 0.08f, ringW * 0.75f)
+        val radius = if (n < 2) 0f else maxOf((ringW / 2f) / tan(PI / slots).toFloat() + ringW * 0.08f, ringW * 0.75f)
         val camera = radius * 2.2f
         Column(Modifier.fillMaxWidth()) {
             Box(
