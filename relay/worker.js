@@ -1,20 +1,31 @@
 // Stream Goat phone remote: the relay between the TV app and the phone page, for when they aren't on the same Wi-Fi.
 //
-// GET /              the phone page (the app's android/app/src/main/assets/remote/index.html, put in by build.mjs)
+// GET /              the phone page: the app's android/app/src/main/assets/remote/index.html at a fixed commit
+//                    (PAGE_URL; change the commit to update it)
 // GET /ws?role=tv|phone&room=ID   a WebSocket into the room ID (one Durable Object per room)
 //
 // The relay only passes messages along. They are encrypted on the phone and the TV with a key that's only in the QR
 // code after "#" (never sent to any server), so it can't read or change them.
 import { DurableObject } from "cloudflare:workers";
 
-const PAGE = "__PAGE__";
+const PAGE_URL = "https://raw.githubusercontent.com/sherazi5110/stream-goat/3dbb98950d282aaeff0513cb1184dfe98a874c4c/android/app/src/main/assets/remote/index.html";
+let page = null;
+
+async function loadPage() {
+  if (page) return page;
+  const r = await fetch(PAGE_URL, { cf: { cacheTtl: 86400, cacheEverything: true } });
+  if (!r.ok) throw new Error("page " + r.status);
+  return (page = await r.text());
+}
 const ROOM = /^[A-Za-z0-9_-]{16,64}$/;
 
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (url.pathname === "/" || url.pathname === "/index.html") {
-      return new Response(PAGE, {
+      let html;
+      try { html = await loadPage(); } catch (e) { return new Response("The remote page couldn't load. Try again in a moment.", { status: 502 }); }
+      return new Response(html, {
         headers: {
           "content-type": "text/html; charset=utf-8",
           "cache-control": "no-cache",

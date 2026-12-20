@@ -1,6 +1,6 @@
-# Deploy: node build.mjs && npx wrangler deploy
+# Deploy: npx wrangler deploy
 name = "stream-goat-remote"
-main = "dist/worker.js"
+main = "worker.js"
 compatibility_date = "2025-06-01"
 workers_dev = true
 
