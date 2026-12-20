@@ -167,6 +167,24 @@ fun PlayerScreen(screen: Screen.Player) {
         c.next?.let { Nav.replace(Screen.Player(c.api, c.response, it)) }
     }
     val playNext: () -> Unit = { c.next?.let { Nav.replace(Screen.Player(c.api, c.response, it)) } }
+    // Settings → Phone remote: the phone's player buttons act on this playback.
+    DisposableEffect(c) {
+        io.github.sherazi5110.cloudstream.PhoneRemote.player = c
+        io.github.sherazi5110.cloudstream.PhoneRemote.playNext = playNext
+        onDispose {
+            if (io.github.sherazi5110.cloudstream.PhoneRemote.player === c) {
+                io.github.sherazi5110.cloudstream.PhoneRemote.player = null
+                io.github.sherazi5110.cloudstream.PhoneRemote.playNext = null
+            }
+        }
+    }
+    // The phone's Subtitles / Audio / Speed buttons open those menus here.
+    val remoteSheet = io.github.sherazi5110.cloudstream.PhoneRemote.sheetRequest
+    LaunchedEffect(remoteSheet) {
+        if (remoteSheet == null) return@LaunchedEffect
+        io.github.sherazi5110.cloudstream.PhoneRemote.sheetRequest = null
+        sheet = when (remoteSheet) { "subtitles" -> Sheet.SUBTITLES; "audio" -> Sheet.AUDIO; else -> Sheet.SPEED }
+    }
     // ←/→ (and ⏪/⏩) with the controls hidden: "+10 s · 12:34 / 45:00" shows the jump (it happened with no sign).
     var seekShown by remember { mutableStateOf<Long?>(null) }
     var seekTick by remember { mutableIntStateOf(0) }

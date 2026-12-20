@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0B0D14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Stream Goat remote</title>
+<style>
+  :root {
+    --bg: #0B0D14; --text: #F4F5F8; --muted: #A3A9B8; --accent: #FFC83D; --on-accent: #1A1405;
+    --glass: rgba(255,255,255,0.06); --line: rgba(255,255,255,0.10); --danger: #F87171;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; }
+  body {
+    font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: var(--text); background: radial-gradient(120% 70% at 50% 0%, #1E2A55 0%, var(--bg) 60%) fixed, var(--bg);
+    -webkit-user-select: none; user-select: none; overscroll-behavior: none;
+  }
+  button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+  .app { max-width: 460px; margin: 0 auto; min-height: 100%; display: flex; flex-direction: column;
+    padding: calc(env(safe-area-inset-top) + 14px) 18px calc(env(safe-area-inset-bottom) + 88px); }
+  .top { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+  .logo { width: 34px; height: 34px; border-radius: 10px; background: var(--accent); color: var(--on-accent);
+    display: grid; place-items: center; font-weight: 800; }
+  .top h1 { font-size: 17px; margin: 0; font-weight: 700; }
+  .top .sub { font-size: 12px; color: var(--muted); display: flex; align-items: center; gap: 6px; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; background: #4ADE80; }
+  .dot.off { background: var(--danger); }
+  .glass { background: var(--glass); border: 1px solid var(--line); border-radius: 20px; }
+  .hidden { display: none !important; }
+
+  /* Connect */
+  .connect { flex: 1; display: flex; flex-direction: column; justify-content: center; text-align: center; padding-bottom: 60px; }
+  .connect h2 { font-size: 26px; margin: 14px 0 6px; }
+  .connect p { color: var(--muted); margin: 0 0 26px; line-height: 1.45; }
+  .codes { display: flex; gap: 12px; justify-content: center; margin-bottom: 20px; }
+  .codes input { width: 60px; height: 72px; text-align: center; font-size: 32px; font-weight: 700; color: var(--text);
+    background: var(--glass); border: 1px solid var(--line); border-radius: 16px; outline: none; caret-color: var(--accent); }
+  .codes input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255,200,61,0.2); }
+  .primary { background: var(--accent); color: var(--on-accent); font-weight: 700; border-radius: 999px; padding: 15px 22px; font-size: 16px; }
+  .primary:disabled { opacity: .5; }
+  .err { color: var(--danger); min-height: 22px; margin-top: 12px; font-size: 14px; }
+
+  /* Remote */
+  .pad { position: relative; width: 280px; height: 280px; margin: 8px auto 26px; border-radius: 50%; }
+  .pad .arrow { position: absolute; width: 33%; height: 33%; display: grid; place-items: center; border-radius: 50%; }
+  .pad .arrow:active, .key:active, .round:active { background: rgba(255,255,255,0.12); }
+  .pad .up { top: 2%; left: 33.5%; } .pad .down { bottom: 2%; left: 33.5%; }
+  .pad .left { left: 2%; top: 33.5%; } .pad .right { right: 2%; top: 33.5%; }
+  .pad .ok { position: absolute; inset: 30%; border-radius: 50%; background: var(--accent); color: var(--on-accent);
+    font-weight: 800; font-size: 20px; box-shadow: 0 10px 30px rgba(255,200,61,0.25); }
+  .pad .ok:active { transform: scale(0.96); }
+  svg { width: 26px; height: 26px; fill: currentColor; }
+  .row3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }
+  .key { height: 64px; border-radius: 18px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px;
+    font-size: 12px; color: var(--muted); }
+  .key svg { color: var(--text); }
+  .vol { display: flex; align-items: center; justify-content: space-between; padding: 8px; border-radius: 999px; margin-bottom: 14px; }
+  .round { width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; }
+  .vol .label { color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 8px; }
+
+  .mini { display: flex; align-items: center; gap: 12px; padding: 10px; border-radius: 18px; text-align: left; width: 100%; }
+  .mini img, .poster { width: 44px; height: 62px; border-radius: 10px; object-fit: cover; background: #1b2035; flex: none; }
+  .mini .t { flex: 1; min-width: 0; }
+  .mini .t b, .np b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .mini .t span { color: var(--muted); font-size: 13px; }
+  .bar { height: 4px; background: rgba(255,255,255,0.14); border-radius: 4px; overflow: hidden; margin-top: 6px; }
+  .bar i { display: block; height: 100%; background: var(--accent); width: 0; }
+
+  /* Playing */
+  .np { display: flex; gap: 14px; align-items: center; padding: 14px; margin-bottom: 18px; }
+  .np .poster { width: 74px; height: 104px; border-radius: 14px; }
+  .np span { color: var(--muted); font-size: 14px; }
+  .seek { position: relative; height: 34px; touch-action: none; }
+  .seek .track { position: absolute; left: 0; right: 0; top: 15px; height: 5px; background: rgba(255,255,255,0.14); border-radius: 5px; }
+  .seek .fill { position: absolute; left: 0; top: 15px; height: 5px; background: var(--accent); border-radius: 5px; }
+  .seek .knob { position: absolute; top: 8px; width: 19px; height: 19px; margin-left: -9px; border-radius: 50%; background: var(--accent);
+    box-shadow: 0 0 0 5px rgba(255,200,61,0.2); }
+  .times { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; margin-bottom: 18px; font-variant-numeric: tabular-nums; }
+  .transport { display: flex; justify-content: center; align-items: center; gap: 26px; margin-bottom: 20px; }
+  .transport .round { width: 62px; height: 62px; }
+  .transport .big { width: 82px; height: 82px; background: var(--accent); color: var(--on-accent); }
+  .transport .big svg { width: 36px; height: 36px; }
+  .chips { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
+  .chip { padding: 11px 16px; border-radius: 999px; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .chip.on, .chip.accent { background: var(--accent); color: var(--on-accent); border-color: transparent; }
+  .chip svg { width: 18px; height: 18px; }
+  h3 { font-size: 13px; color: var(--muted); font-weight: 600; margin: 8px 0 10px; text-transform: uppercase; letter-spacing: .06em; }
+  .empty { text-align: center; color: var(--muted); padding: 60px 20px; line-height: 1.5; }
+
+  /* Keyboard */
+  .field { display: flex; gap: 10px; padding: 8px 8px 8px 16px; border-radius: 999px; align-items: center; margin-bottom: 10px; }
+  .field input { flex: 1; min-width: 0; background: none; border: 0; outline: none; color: var(--text); font-size: 17px; padding: 10px 0; -webkit-user-select: text; user-select: text; }
+  .field .primary { padding: 11px 18px; font-size: 15px; }
+  .note { color: var(--muted); font-size: 13px; margin: 0 4px 22px; }
+  .recent button { display: flex; width: 100%; align-items: center; gap: 12px; padding: 13px 6px; border-bottom: 1px solid var(--line); text-align: left; }
+  .recent svg { width: 20px; height: 20px; color: var(--muted); }
+
+  /* Tabs */
+  .tabs { position: fixed; left: 0; right: 0; bottom: 0; padding: 8px 18px calc(env(safe-area-inset-bottom) + 10px);
+    background: linear-gradient(to top, var(--bg) 70%, rgba(11,13,20,0)); }
+  .tabs nav { max-width: 424px; margin: 0 auto; display: grid; grid-template-columns: repeat(3, 1fr); padding: 6px; border-radius: 22px;
+    background: rgba(20,24,38,0.85); border: 1px solid var(--line); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
+  .tabs button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 0; border-radius: 16px; font-size: 12px; color: var(--muted); }
+  .tabs button.on { color: var(--accent); background: rgba(255,200,61,0.10); }
+  .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 100px); transform: translateX(-50%); background: #262c42;
+    padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<svg style="display:none">
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M7.4 15.4 12 10.8l4.6 4.6L18 14l-6-6-6 6z"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M7.4 8.6 12 13.2l4.6-4.6L18 10l-6 6-6-6z"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="M15.4 16.6 10.8 12l4.6-4.6L14 6l-6 6 6 6z"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="M8.6 16.6 13.2 12 8.6 7.4 10 6l6 6-6 6z"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M3 18h18v-2H3zm0-5h18v-2H3zm0-7v2h18V6z"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M19 13H5v-2h14z"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><path d="M16.5 12A4.5 4.5 0 0 0 14 8v2.2l2.5 2.5zM19 12c0 .9-.2 1.8-.5 2.6l1.5 1.5A8.8 8.8 0 0 0 21 12c0-4.3-3-7.9-7-8.8v2.1c2.9.9 5 3.5 5 6.7zM4.3 3 3 4.3 7.7 9H3v6h4l5 5v-6.7l4.3 4.3c-.7.5-1.4.9-2.3 1.2v2.1a9 9 0 0 0 3.7-1.8l2 2 1.3-1.3-9-9zM12 4 9.9 6.1 12 8.2z"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1c2.9.9 5 3.5 5 6.7s-2.1 5.8-5 6.7v2.1c4-.9 7-4.5 7-8.8s-3-7.9-7-8.8z"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><path d="M6 19h4V5H6zm8-14v14h4V5z"/></symbol>
+  <symbol id="i-rew" viewBox="0 0 24 24"><path d="M11.99 5V1l-5 5 5 5V7c3.31 0 6 2.69 6 6s-2.69 6-6 6-6-2.69-6-6h-2c0 4.42 3.58 8 8 8s8-3.58 8-8-3.58-8-8-8z"/></symbol>
+  <symbol id="i-fwd" viewBox="0 0 24 24"><path d="M12 5V1l5 5-5 5V7c-3.31 0-6 2.69-6 6s2.69 6 6 6 6-2.69 6-6h2c0 4.42-3.58 8-8 8s-8-3.58-8-8 3.58-8 8-8z"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="m6 18 8.5-6L6 6zM16 6v12h2V6z"/></symbol>
+  <symbol id="i-skip" viewBox="0 0 24 24"><path d="m4 18 8.5-6L4 6zm9-12v12l8.5-6z"/></symbol>
+  <symbol id="i-cc" viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 7H9.5v-.5h-2v3h2V13H11v1a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1zm7 0h-1.5v-.5h-2v3h2V13H18v1a1 1 0 0 1-1 1h-3a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1z"/></symbol>
+  <symbol id="i-audio" viewBox="0 0 24 24"><path d="M12 3v10.6A4 4 0 1 0 14 17V7h4V3z"/></symbol>
+  <symbol id="i-speed" viewBox="0 0 24 24"><path d="m20.4 8.6-1.2 1.9a8 8 0 0 1-.2 7.5H5a8 8 0 0 1 10.6-11.1l1.9-1.2A10 10 0 0 0 3.3 19a2 2 0 0 0 1.7 1h14a2 2 0 0 0 1.7-1 10 10 0 0 0-.3-10.4zm-9.8 6.8a2 2 0 0 0 2.8 0l5.7-8.5-8.5 5.7a2 2 0 0 0 0 2.8z"/></symbol>
+  <symbol id="i-remote" viewBox="0 0 24 24"><path d="M15 9H9a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V10a1 1 0 0 0-1-1zm-3 6a2 2 0 1 1 0-4 2 2 0 0 1 0 4zM7.05 6.05l1.41 1.41a5 5 0 0 1 7.08 0l1.41-1.41a7 7 0 0 0-9.9 0zM12 1C8.96 1 6.21 2.23 4.22 4.22l1.41 1.41a9 9 0 0 1 12.73 0l1.41-1.41A10.96 10.96 0 0 0 12 1z"/></symbol>
+  <symbol id="i-kbd" viewBox="0 0 24 24"><path d="M20 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm-9 3h2v2h-2zm0 3h2v2h-2zM8 8h2v2H8zm0 3h2v2H8zm-1 2H5v-2h2zm0-3H5V8h2zm9 7H8v-2h8zm0-4h-2v-2h2zm0-3h-2V8h2zm3 3h-2v-2h2zm0-3h-2V8h2z"/></symbol>
+  <symbol id="i-history" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.9 3.9.1.1L9 12H6a7 7 0 1 1 2.1 5l-1.4 1.4A9 9 0 1 0 13 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8z"/></symbol>
+</svg>
+
+<div class="app">
+  <div class="top">
+    <div class="logo">SG</div>
+    <div>
+      <h1>Stream Goat</h1>
+      <div class="sub"><span class="dot off" id="dot"></span><span id="status">Not connected</span></div>
+    </div>
+  </div>
+
+  <!-- Connect -->
+  <section class="connect hidden" id="connect">
+    <div class="logo" style="width:64px;height:64px;border-radius:20px;font-size:24px;margin:0 auto">SG</div>
+    <h2>Connect to your TV</h2>
+    <p>Enter the 4-digit code shown on the TV in<br>Settings → Phone remote.</p>
+    <div class="codes" id="codes">
+      <input inputmode="numeric" maxlength="1" autocomplete="one-time-code" aria-label="Digit 1">
+      <input inputmode="numeric" maxlength="1" aria-label="Digit 2">
+      <input inputmode="numeric" maxlength="1" aria-label="Digit 3">
+      <input inputmode="numeric" maxlength="1" aria-label="Digit 4">
+    </div>
+    <button class="primary" id="pairBtn">Connect</button>
+    <div class="err" id="pairErr"></div>
+  </section>
+
+  <!-- Remote -->
+  <section class="hidden" id="tab-remote">
+    <div class="pad glass">
+      <button class="arrow up" data-key="up" aria-label="Up"><svg><use href="#i-up"/></svg></button>
+      <button class="arrow left" data-key="left" aria-label="Left"><svg><use href="#i-left"/></svg></button>
+      <button class="arrow right" data-key="right" aria-label="Right"><svg><use href="#i-right"/></svg></button>
+      <button class="arrow down" data-key="down" aria-label="Down"><svg><use href="#i-down"/></svg></button>
+      <button class="ok" data-key="ok">OK</button>
+    </div>
+    <div class="row3">
+      <button class="key glass" data-key="back"><svg><use href="#i-back"/></svg>Back</button>
+      <button class="key glass" data-key="home"><svg><use href="#i-home"/></svg>Home</button>
+      <button class="key glass" data-key="menu"><svg><use href="#i-menu"/></svg>Menu</button>
+    </div>
+    <div class="vol glass">
+      <button class="round" data-vol="down" aria-label="Volume down"><svg><use href="#i-minus"/></svg></button>
+      <button class="label" data-vol="mute"><svg style="width:20px;height:20px"><use href="#i-vol"/></svg>Volume · tap to mute</button>
+      <button class="round" data-vol="up" aria-label="Volume up"><svg><use href="#i-plus"/></svg></button>
+    </div>
+    <button class="mini glass hidden" id="mini">
+      <img id="miniPoster" alt="">
+      <div class="t"><b id="miniTitle"></b><span id="miniSub"></span><div class="bar"><i id="miniBar"></i></div></div>
+      <span class="round" id="miniPlay" style="width:44px;height:44px;background:var(--accent);color:var(--on-accent)"><svg><use href="#i-pause"/></svg></span>
+    </button>
+  </section>
+
+  <!-- Playing -->
+  <section class="hidden" id="tab-playing">
+    <div class="empty" id="nothing">Nothing is playing on the TV.<br>Pick something with the remote, then come back here.</div>
+    <div id="player" class="hidden">
+      <div class="np glass">
+        <img class="poster" id="poster" alt="">
+        <div style="min-width:0"><b id="title"></b><span id="episode"></span></div>
+      </div>
+      <div class="seek" id="seek"><div class="track"></div><div class="fill" id="fill"></div><div class="knob" id="knob"></div></div>
+      <div class="times"><span id="pos">0:00</span><span id="dur">0:00</span></div>
+      <div class="transport">
+        <button class="round glass" data-p="back10" aria-label="Back 10 seconds"><svg><use href="#i-rew"/></svg></button>
+        <button class="round big" data-p="toggle" aria-label="Play or pause"><svg><use href="#i-pause" id="ppIcon"/></svg></button>
+        <button class="round glass" data-p="fwd10" aria-label="Forward 10 seconds"><svg><use href="#i-fwd"/></svg></button>
+      </div>
+      <div class="chips">
+        <button class="chip accent hidden" data-p="skip" id="skipBtn"><svg><use href="#i-skip"/></svg><span id="skipLabel">Skip intro</span></button>
+        <button class="chip glass hidden" data-p="next" id="nextBtn"><svg><use href="#i-next"/></svg>Next episode</button>
+      </div>
+      <h3>On the TV</h3>
+      <div class="chips">
+        <button class="chip glass" data-p="subtitles"><svg><use href="#i-cc"/></svg>Subtitles</button>
+        <button class="chip glass" data-p="audio"><svg><use href="#i-audio"/></svg>Audio</button>
+      </div>
+      <h3>Speed</h3>
+      <div class="chips" id="speeds"></div>
+    </div>
+  </section>
+
+  <!-- Keyboard -->
+  <section class="hidden" id="tab-keyboard">
+    <form class="field glass" id="kbForm" autocomplete="off">
+      <input id="kb" type="search" placeholder="Search on the TV…" enterkeyhint="search">
+      <button class="primary" type="submit">Search</button>
+    </form>
+    <p class="note">What you type shows in the TV's Search box as you type.</p>
+    <h3 id="recentTitle">Recent</h3>
+    <div class="recent" id="recent"></div>
+  </section>
+</div>
+
+<div class="tabs hidden" id="tabs"><nav>
+  <button data-tab="remote" class="on"><svg><use href="#i-remote"/></svg>Remote</button>
+  <button data-tab="playing"><svg><use href="#i-play"/></svg>Playing</button>
+  <button data-tab="keyboard"><svg><use href="#i-kbd"/></svg>Keyboard</button>
+</nav></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var TOKEN = 'sgRemoteToken', RECENT = 'sgRemoteRecent';
+  var token = localStorage.getItem(TOKEN) || '';
+  var tab = 'remote', state = null, dragging = false, pollTimer = null, lastOk = 0;
+
+  function buzz() { if (navigator.vibrate) navigator.vibrate(12); }
+  var toastTimer;
+  function toast(t) { var e = $('toast'); e.textContent = t; e.classList.add('show'); clearTimeout(toastTimer); toastTimer = setTimeout(function () { e.classList.remove('show'); }, 1800); }
+  function fmt(ms) {
+    var s = Math.max(0, Math.floor(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+    return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0');
+  }
+  function connected(on) {
+    $('dot').classList.toggle('off', !on);
+    $('status').textContent = on ? 'Connected to your TV' : 'Can\u2019t reach the TV';
+  }
+
+  function api(path, body) {
+    var opts = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) } : {};
+    var url = body ? path : path + (path.indexOf('?') < 0 ? '?' : '&') + 'token=' + encodeURIComponent(token);
+    return fetch(url, opts).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (j) {
+        if (r.status === 401) { unpair(); throw new Error('unpaired'); }
+        lastOk = Date.now(); connected(true);
+        if (!r.ok) throw new Error(j.error || 'Error');
+        return j;
+      });
+    }, function (e) { connected(false); throw e; });
+  }
+
+  // ---------- pairing ----------
+  var boxes = Array.prototype.slice.call($('codes').querySelectorAll('input'));
+  boxes.forEach(function (b, i) {
+    b.addEventListener('input', function () {
+      var d = b.value.replace(/\D/g, '');
+      if (d.length > 1) { fill(d); return; }
+      b.value = d;
+      if (d && i < 3) boxes[i + 1].focus();
+      if (code().length === 4) pair();
+    });
+    b.addEventListener('keydown', function (e) { if (e.key === 'Backspace' && !b.value && i > 0) boxes[i - 1].focus(); });
+  });
+  function fill(d) { d = d.replace(/\D/g, '').slice(0, 4); boxes.forEach(function (b, i) { b.value = d[i] || ''; }); if (d.length === 4) pair(); }
+  function code() { return boxes.map(function (b) { return b.value; }).join(''); }
+  $('pairBtn').onclick = pair;
+  function pair() {
+    var c = code();
+    if (c.length !== 4) { $('pairErr').textContent = 'Enter the 4 digits shown on the TV'; return; }
+    $('pairBtn').disabled = true; $('pairErr').textContent = '';
+    fetch('/pair', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ code: c }) })
+      .then(function (r) { return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || 'Couldn\u2019t connect'); return j; }); })
+      .then(function (j) { token = j.token; localStorage.setItem(TOKEN, token); history.replaceState(null, '', '/'); showApp(); })
+      .catch(function (e) { $('pairErr').textContent = e.message || 'Couldn\u2019t reach the TV'; boxes.forEach(function (b) { b.value = ''; }); boxes[0].focus(); })
+      .then(function () { $('pairBtn').disabled = false; });
+  }
+  function unpair() {
+    token = ''; localStorage.removeItem(TOKEN); stopPoll();
+    $('connect').classList.remove('hidden'); $('tabs').classList.add('hidden');
+    ['remote', 'playing', 'keyboard'].forEach(function (t) { $('tab-' + t).classList.add('hidden'); });
+    $('status').textContent = 'Not connected'; $('dot').classList.add('off');
+  }
+
+  // ---------- tabs ----------
+  function showApp() {
+    $('connect').classList.add('hidden'); $('tabs').classList.remove('hidden');
+    select(tab); startPoll();
+  }
+  function select(t) {
+    tab = t;
+    ['remote', 'playing', 'keyboard'].forEach(function (x) { $('tab-' + x).classList.toggle('hidden', x !== t); });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) { b.classList.toggle('on', b.dataset.tab === t); });
+    if (t === 'keyboard') renderRecent();
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) { b.onclick = function () { buzz(); select(b.dataset.tab); }; });
+
+  // ---------- remote keys (arrows repeat while held) ----------
+  function press(k) { buzz(); api('/key', { key: k }).catch(function () {}); }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-key]'), function (b) {
+    var k = b.dataset.key, rep = /^(up|down|left|right)$/.test(k), t1, t2;
+    b.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); press(k);
+      if (rep) t1 = setTimeout(function () { t2 = setInterval(function () { press(k); }, 140); }, 450);
+    });
+    var end = function () { clearTimeout(t1); clearInterval(t2); };
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, end); });
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+  });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-vol]'), function (b) {
+    b.onclick = function () { buzz(); api('/volume', { dir: b.dataset.vol }).catch(function () {}); };
+  });
+  $('mini').onclick = function (e) {
+    if (e.target.closest('#miniPlay')) { buzz(); player({ action: 'toggle' }); } else select('playing');
+  };
+
+  // ---------- player ----------
+  function player(o) { return api('/player', o).then(function (j) { if (!j.ok && j.error) toast(j.error); poll(); }).catch(function (e) { if (e.message !== 'unpaired') toast(e.message); }); }
+  Array.prototype.forEach.call(document.querySelectorAll('[data-p]'), function (b) {
+    b.onclick = function () {
+      buzz();
+      var p = b.dataset.p;
+      if (p === 'back10') player({ action: 'seekBy', ms: -10000 });
+      else if (p === 'fwd10') player({ action: 'seekBy', ms: 10000 });
+      else if (p === 'subtitles' || p === 'audio') player({ action: p }).then(function () { toast('Opened on the TV'); });
+      else player({ action: p });
+    };
+  });
+  var SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+  SPEEDS.forEach(function (s) {
+    var b = document.createElement('button');
+    b.className = 'chip glass'; b.textContent = s + '\u00d7'; b.dataset.speed = s;
+    b.onclick = function () { buzz(); player({ action: 'speed', rate: s }); };
+    $('speeds').appendChild(b);
+  });
+  var seek = $('seek');
+  function seekAt(x) { var r = seek.getBoundingClientRect(); return Math.min(1, Math.max(0, (x - r.left) / r.width)); }
+  function showPos(f) { $('fill').style.width = f * 100 + '%'; $('knob').style.left = f * 100 + '%'; }
+  seek.addEventListener('pointerdown', function (e) {
+    if (!state || !state.length || state.live) return;
+    dragging = true; seek.setPointerCapture(e.pointerId); showPos(seekAt(e.clientX));
+    $('pos').textContent = fmt(seekAt(e.clientX) * state.length);
+  });
+  seek.addEventListener('pointermove', function (e) { if (dragging) { showPos(seekAt(e.clientX)); $('pos').textContent = fmt(seekAt(e.clientX) * state.length); } });
+  seek.addEventListener('pointerup', function (e) {
+    if (!dragging) return; dragging = false; buzz();
+    player({ action: 'seekTo', ms: Math.round(seekAt(e.clientX) * state.length) });
+  });
+  seek.addEventListener('pointercancel', function () { dragging = false; });
+
+  function render(s) {
+    var p = s && s.playing;
+    state = p || null;
+    $('mini').classList.toggle('hidden', !p);
+    $('nothing').classList.toggle('hidden', !!p);
+    $('player').classList.toggle('hidden', !p);
+    if (!p) return;
+    var sub = p.episode || (p.live ? 'Live' : '');
+    var f = p.length > 0 ? p.time / p.length : 0;
+    $('miniTitle').textContent = p.title; $('miniSub').textContent = p.buffering ? 'Loading\u2026' : sub;
+    $('miniBar').style.width = f * 100 + '%';
+    $('title').textContent = p.title; $('episode').textContent = sub;
+    var img = p.poster || 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==';
+    if ($('poster').getAttribute('src') !== img) { $('poster').src = img; $('miniPoster').src = img; }
+    var icon = p.playing ? '#i-pause' : '#i-play';
+    $('ppIcon').setAttribute('href', icon);
+    $('miniPlay').querySelector('use').setAttribute('href', icon);
+    if (!dragging) { showPos(f); $('pos').textContent = fmt(p.time); }
+    $('dur').textContent = p.live ? 'Live' : fmt(p.length);
+    seek.style.opacity = p.live ? 0.4 : 1;
+    $('skipBtn').classList.toggle('hidden', !p.skip);
+    $('skipLabel').textContent = p.skip === 'credits' ? 'Skip credits' : p.skip === 'recap' ? 'Skip recap' : 'Skip intro';
+    $('nextBtn').classList.toggle('hidden', !p.hasNext);
+    Array.prototype.forEach.call($('speeds').children, function (b) { b.classList.toggle('on', Math.abs(+b.dataset.speed - p.speed) < 0.01); });
+  }
+
+  // ---------- keyboard ----------
+  var typeTimer;
+  $('kb').addEventListener('input', function () {
+    clearTimeout(typeTimer);
+    var v = $('kb').value;
+    typeTimer = setTimeout(function () { api('/text', { text: v, submit: false }).catch(function () {}); }, 250);
+  });
+  $('kbForm').addEventListener('submit', function (e) {
+    e.preventDefault(); clearTimeout(typeTimer);
+    var v = $('kb').value.trim(); if (!v) return;
+    search(v); $('kb').blur();
+  });
+  function search(v) {
+    buzz();
+    api('/text', { text: v, submit: true }).then(function () { toast('Searching on the TV'); }).catch(function () {});
+    var r = recent().filter(function (x) { return x !== v; }); r.unshift(v);
+    localStorage.setItem(RECENT, JSON.stringify(r.slice(0, 8))); renderRecent();
+  }
+  function recent() { try { return JSON.parse(localStorage.getItem(RECENT)) || []; } catch (e) { return []; } }
+  function renderRecent() {
+    var list = recent(), box = $('recent'); box.innerHTML = '';
+    $('recentTitle').classList.toggle('hidden', !list.length);
+    list.forEach(function (v) {
+      var b = document.createElement('button');
+      b.innerHTML = '<svg><use href="#i-history"/></svg><span></span>';
+      b.querySelector('span').textContent = v;
+      b.onclick = function () { $('kb').value = v; search(v); };
+      box.appendChild(b);
+    });
+  }
+
+  // ---------- polling ----------
+  function poll() { if (!token) return; api('/state').then(render).catch(function () {}); }
+  function startPoll() { stopPoll(); poll(); pollTimer = setInterval(function () { if (document.visibilityState === 'visible') poll(); }, 1000); }
+  function stopPoll() { clearInterval(pollTimer); pollTimer = null; }
+  document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') poll(); });
+
+  // ---------- start ----------
+  var c = new URLSearchParams(location.search).get('c');
+  if (token) { history.replaceState(null, '', '/'); showApp(); }
+  else {
+    $('connect').classList.remove('hidden');
+    if (c && /^\d{4}$/.test(c)) fill(c); else boxes[0].focus();
+  }
+})();
+</script>
+</body>
+</html>

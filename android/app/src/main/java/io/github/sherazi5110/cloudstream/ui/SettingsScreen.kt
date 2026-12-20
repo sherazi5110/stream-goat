@@ -97,6 +97,7 @@ enum class Section(val title: String, val text: String, val icon: ImageVector) {
     EXTENSIONS("Extensions", "Repositories, Stremio add-ons", Icons.Filled.Extension),
     PROVIDERS("Providers", "Languages, media types, extension updates, test all", Icons.Filled.Language),
     GENERAL("General", "Downloads, site addresses, GitHub proxy", Icons.Filled.Tune),
+    REMOTE("Phone remote", "Control the app from your phone", Icons.Filled.PhoneAndroid),
     BACKUP("Updates and backup", "App updates, back up and restore", Icons.Filled.Backup),
     PROFILES("Profiles", "Who's watching, kids, adult content", Icons.Filled.People),
     APPEARANCE("Appearance", "Theme, accent colour, layout", Icons.Filled.Palette),
@@ -126,6 +127,7 @@ internal val settingsIndex: List<Pair<String, Section>> = listOf(
     Section.TRACKING to "Tracking|AniList|MyAnimeList|MAL|Simkl|Trakt",
     Section.METADATA to "Debrid service|Real-Debrid|TorBox|AllDebrid|Premiumize|Torrents|Torrent streaming|Magnet|AI subtitle translation|Translate subtitles|API key|Live subtitles|Speech to text|MDBList|TMDB|IMDb ratings|Metadata cache|Use metadata",
     Section.NETWORK to "DNS over HTTPS|DNS|Cookies|Cloudflare",
+    Section.REMOTE to "Phone remote|Remote|Control from phone|Web remote|QR code",
     Section.LOGS to "App logs|Logs|Copy logs|Share logs|Bug report",
     Section.ABOUT to "About|Version|Source code|Credits|Licence",
     Section.PROVIDERS to "Extension languages|Preferred media|Media types|Extension updates|Test all extensions|Providers",
@@ -268,6 +270,7 @@ private fun SectionContent(s: Section) {
         Section.ABOUT -> AboutSection()
         Section.PROVIDERS -> ProvidersSection()
         Section.GENERAL -> GeneralSection()
+        Section.REMOTE -> PhoneRemoteSection()
         Section.BACKUP -> BackupSection()
     }
 }

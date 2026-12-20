@@ -49,6 +49,21 @@ object Settings {
         prefs.edit().putString("profiles_migrated", "true").apply()
     }
 
+    /** Settings → Phone remote: the phone page that controls the app is on (while the app runs). */
+    var phoneRemote: Boolean
+        get() = string("phone_remote", "false").toBoolean()
+        set(v) = put("phone_remote", v)
+
+    /** The remote's pairing code (4 digits), kept so a phone can pair again with the same code. */
+    var phoneRemoteCode: String
+        get() = string("phone_remote_code", "")
+        set(v) = put("phone_remote_code", v)
+
+    /** Paired phones: a JSON array of {token, name, at}. */
+    var phoneRemotePhones: String
+        get() = string("phone_remote_phones", "[]")
+        set(v) = put("phone_remote_phones", v)
+
     /** Lower-power playback for low-end PCs and battery: skip H.264 deblocking, buffer more. */
     var batterySaver: Boolean
         get() = string("battery_saver", "false").toBoolean()

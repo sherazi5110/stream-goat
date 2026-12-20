@@ -67,6 +67,8 @@ object App {
             }
         }
         WeTrakrSync.start()
+        // Settings → Phone remote, if it was left on.
+        PhoneRemote.autoStart()
         ContentFilter.syncAdult()
         // A profile switch changes the look, the library and which extensions show.
         Profiles.onChange {

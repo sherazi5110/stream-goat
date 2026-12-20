@@ -1,0 +1,347 @@
+package io.github.sherazi5110.cloudstream
+
+import android.media.AudioManager
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.lagradost.cloudstream3.CommonActivity
+import io.github.sherazi5110.cloudstream.player.PlayerController
+import io.github.sherazi5110.cloudstream.ui.Nav
+import io.github.sherazi5110.cloudstream.ui.Tab
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.OutputStream
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.NetworkInterface
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.URLDecoder
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+
+/**
+ * Settings → Phone remote: a web page on the home network that controls the app from a phone, with no app to
+ * install there. Scan the QR code on the TV, enter the 4-digit code once, and the phone is paired: arrows and OK,
+ * Back, Home, Menu, the volume, typing into Search, and the player's buttons (play/pause, ±10 s, the seek bar,
+ * Skip intro, Next episode, Subtitles, Audio, Speed).
+ *
+ * Safety: only devices on the home network (private addresses) get an answer; pairing needs the code shown on the
+ * TV, which changes after [MAX_WRONG] wrong tries (and pairing pauses for a minute); each paired phone gets its own
+ * random key, which the TV can remove (Settings → Phone remote → Remove).
+ */
+object PhoneRemote {
+    private val PORTS = 8780..8790
+    private const val MAX_WRONG = 5
+    private const val PAUSE_MS = 60_000L
+
+    var running by mutableStateOf(false)
+        private set
+    var port by mutableStateOf(0)
+        private set
+    var code by mutableStateOf("")
+        private set
+    /** Paired phones (newest first). */
+    val phones = mutableStateListOf<Phone>()
+
+    data class Phone(val token: String, val name: String, val at: Long, val seen: Long = at)
+
+    // ---------- the player, while one is open (PlayerScreen sets these) ----------
+    @Volatile var player: PlayerController? = null
+    @Volatile var playNext: (() -> Unit)? = null
+    /** A player menu the phone asked for ("subtitles", "audio", "speed"): PlayerScreen opens it and clears this. */
+    var sheetRequest by mutableStateOf<String?>(null)
+
+    private val main = Handler(Looper.getMainLooper())
+    private val random = SecureRandom()
+    private var server: ServerSocket? = null
+    private val pool = Executors.newCachedThreadPool { r -> Thread(r, "phone-remote").apply { isDaemon = true } }
+    @Volatile private var wrong = 0
+    @Volatile private var pausedUntil = 0L
+
+    /** At start: on if it was left on. */
+    fun autoStart() { if (Settings.phoneRemote) runCatching { start() } }
+
+    fun setEnabled(on: Boolean) {
+        Settings.phoneRemote = on
+        if (on) start() else stop()
+    }
+
+    @Synchronized
+    fun start(): Boolean {
+        if (server?.isClosed == false) return true
+        loadPhones()
+        if (code.isBlank()) code = Settings.phoneRemoteCode.takeIf { it.matches(Regex("\\d{4}")) } ?: newCode()
+        val socket = PORTS.firstNotNullOfOrNull { p ->
+            runCatching { ServerSocket().apply { reuseAddress = true; bind(java.net.InetSocketAddress(p), 32) } }.getOrNull()
+        } ?: return false
+        server = socket
+        port = socket.localPort
+        running = true
+        pool.execute {
+            while (!socket.isClosed) {
+                val client = runCatching { socket.accept() }.getOrNull() ?: continue
+                pool.execute { client.use { runCatching { handle(it) } } }
+            }
+        }
+        return true
+    }
+
+    @Synchronized
+    fun stop() {
+        runCatching { server?.close() }
+        server = null
+        running = false
+    }
+
+    /** A new pairing code (phones already paired stay paired). */
+    fun newCode(): String {
+        val c = "%04d".format(random.nextInt(10_000))
+        code = c
+        Settings.phoneRemoteCode = c
+        wrong = 0
+        return c
+    }
+
+    fun remove(phone: Phone) {
+        phones.removeAll { it.token == phone.token }
+        savePhones()
+    }
+
+    /** The address to open on the phone (null without a home network). */
+    val address: String? get() = if (!running) null else lanAddress()?.let { "http://${it.hostAddress}:$port" }
+    val qrUrl: String? get() = address?.let { "$it/?c=$code" }
+
+    private fun loadPhones() {
+        val list = runCatching {
+            val a = JSONArray(Settings.phoneRemotePhones)
+            (0 until a.length()).map { a.getJSONObject(it) }.map {
+                Phone(it.getString("token"), it.optString("name", "Phone"), it.optLong("at"), it.optLong("seen", it.optLong("at")))
+            }
+        }.getOrDefault(emptyList())
+        phones.clear(); phones.addAll(list)
+    }
+
+    private fun savePhones() {
+        Settings.phoneRemotePhones = JSONArray(phones.toList().map {
+            JSONObject().put("token", it.token).put("name", it.name).put("at", it.at).put("seen", it.seen)
+        }).toString()
+    }
+
+    // ---------- the web server ----------
+
+    private fun lanAddress(): InetAddress? = runCatching {
+        NetworkInterface.getNetworkInterfaces().asSequence()
+            .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+            .sortedBy { n -> if (n.name.startsWith("wlan") || n.name.startsWith("eth")) 0 else 1 }
+            .flatMap { it.inetAddresses.asSequence() }
+            .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
+    }.getOrNull()
+
+    private fun fromHomeNetwork(a: InetAddress): Boolean =
+        a.isSiteLocalAddress || a.isLinkLocalAddress || a.isLoopbackAddress ||
+            (a.address.size == 16 && (a.address[0].toInt() and 0xfe) == 0xfc)
+
+    private fun handle(socket: Socket) {
+        socket.soTimeout = 15_000
+        val out = socket.getOutputStream()
+        if (!fromHomeNetwork(socket.inetAddress)) return respond(out, 403, "text/plain", "Only devices on the same network")
+        val input = BufferedInputStream(socket.getInputStream())
+        val requestLine = readLine(input) ?: return
+        val (method, target) = requestLine.split(' ').let { (it.getOrNull(0) ?: "") to (it.getOrNull(1) ?: "/") }
+        var length = 0
+        var agent = ""
+        while (true) {
+            val line = readLine(input) ?: return
+            if (line.isEmpty()) break
+            if (line.startsWith("content-length:", true)) length = line.substringAfter(':').trim().toIntOrNull() ?: 0
+            if (line.startsWith("user-agent:", true)) agent = line.substringAfter(':').trim()
+        }
+        if (length > 16 * 1024) return respond(out, 413, "text/plain", "Too long")
+        val body = ByteArray(length).also { var r = 0; while (r < length) { val n = input.read(it, r, length - r); if (n < 0) break; r += n } }.decodeToString()
+        val path = target.substringBefore('?')
+        val query = target.substringAfter('?', "").split('&').filter { it.isNotEmpty() }
+            .associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }
+        if (method == "GET" && (path == "/" || path == "/index.html"))
+            return respond(out, 200, "text/html; charset=utf-8", App.context.assets.open("remote/index.html").use { it.readBytes() }.decodeToString())
+        if (method == "POST" && path == "/pair") return pair(out, body, agent)
+        val o = if (method == "POST") runCatching { JSONObject(body) }.getOrNull() ?: JSONObject() else JSONObject()
+        val token = o.optString("token").ifBlank { query["token"].orEmpty() }
+        if (!known(token)) return json(out, 401, JSONObject().put("error", "Not paired: enter the code shown on the TV"))
+        when {
+            method == "GET" && path == "/state" -> json(out, 200, state())
+            method == "POST" && path == "/key" -> { onMain { key(o.optString("key")) }; ok(out) }
+            method == "POST" && path == "/text" -> { onMain { text(o.optString("text").take(200), o.optBoolean("submit")) }; ok(out) }
+            method == "POST" && path == "/player" -> { val msg = onMain { playerAction(o) }; json(out, 200, JSONObject().put("ok", msg == null).put("error", msg ?: "")) }
+            method == "POST" && path == "/volume" -> { onMain { volume(o.optString("dir")) }; ok(out) }
+            else -> respond(out, 404, "text/plain", "Not found")
+        }
+    }
+
+    private fun pair(out: OutputStream, body: String, agent: String) {
+        val given = runCatching { JSONObject(body).optString("code") }.getOrDefault("").trim()
+        val now = SystemClock.elapsedRealtime()
+        val ok = synchronized(this) {
+            if (now < pausedUntil) null
+            else if (MessageDigest.isEqual(given.toByteArray(), code.toByteArray())) true
+            else {
+                if (++wrong >= MAX_WRONG) { pausedUntil = now + PAUSE_MS; main.post { newCode() } }
+                false
+            }
+        }
+        when (ok) {
+            null -> json(out, 429, JSONObject().put("error", "Too many wrong codes: wait a minute, then use the new code on the TV"))
+            false -> json(out, 403, JSONObject().put("error", "Wrong code: use the 4 digits shown on the TV"))
+            true -> {
+                val token = ByteArray(24).also { random.nextBytes(it) }.joinToString("") { "%02x".format(it) }
+                val phone = Phone(token, deviceName(agent), System.currentTimeMillis())
+                onMain { phones.add(0, phone); while (phones.size > 8) phones.removeAt(phones.lastIndex); savePhones() }
+                App.toast("Phone remote: ${phone.name} paired")
+                json(out, 200, JSONObject().put("token", token))
+            }
+        }
+    }
+
+    private fun known(token: String): Boolean {
+        if (token.isBlank()) return false
+        val p = phones.toList().firstOrNull { MessageDigest.isEqual(it.token.toByteArray(), token.toByteArray()) } ?: return false
+        // Last seen, saved at most once a minute.
+        val now = System.currentTimeMillis()
+        if (now - p.seen > 60_000) main.post {
+            val i = phones.indexOfFirst { it.token == p.token }
+            if (i >= 0) { phones[i] = p.copy(seen = now); savePhones() }
+        }
+        return true
+    }
+
+    private fun deviceName(agent: String): String = when {
+        "iPhone" in agent -> "iPhone"
+        "iPad" in agent -> "iPad"
+        "Android" in agent -> Regex("Android [\\d.]+; ([^;)]+)").find(agent)?.groupValues?.get(1)?.trim()
+            ?.takeIf { it.isNotBlank() && it != "K" }?.let { it.take(30) } ?: "Android phone"
+        "Macintosh" in agent -> "Mac"
+        "Windows" in agent -> "Windows PC"
+        else -> "Phone"
+    }
+
+    // ---------- what the phone asks for ----------
+
+    private fun key(name: String) {
+        val activity = CommonActivity.activity ?: return
+        if (name == "back") {
+            // Back only where the app has somewhere to go back to: the remote never closes the app.
+            val d = (activity as? androidx.activity.ComponentActivity)?.onBackPressedDispatcher ?: return
+            if (d.hasEnabledCallbacks()) d.onBackPressed()
+            return
+        }
+        if (name == "home") {
+            if (player != null || Nav.stack.isNotEmpty() || Nav.tab != Tab.HOME) Nav.select(Tab.HOME)
+            return
+        }
+        val code = when (name) {
+            "up" -> KeyEvent.KEYCODE_DPAD_UP
+            "down" -> KeyEvent.KEYCODE_DPAD_DOWN
+            "left" -> KeyEvent.KEYCODE_DPAD_LEFT
+            "right" -> KeyEvent.KEYCODE_DPAD_RIGHT
+            "ok" -> KeyEvent.KEYCODE_DPAD_CENTER
+            "menu" -> KeyEvent.KEYCODE_MENU
+            "playpause" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            else -> return
+        }
+        val t = SystemClock.uptimeMillis()
+        activity.dispatchKeyEvent(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0))
+        activity.dispatchKeyEvent(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0))
+    }
+
+    /** Typing on the phone fills the Search box; Search runs it. */
+    private fun text(text: String, submit: Boolean) {
+        if (Nav.tab != Tab.SEARCH || Nav.stack.isNotEmpty()) Nav.select(Tab.SEARCH)
+        Nav.searchQuery = text
+        if (submit && text.isNotBlank()) Nav.searchSubmitted = text
+    }
+
+    private fun volume(dir: String) {
+        val audio = App.context.getSystemService(android.content.Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val adjust = when (dir) { "up" -> AudioManager.ADJUST_RAISE; "down" -> AudioManager.ADJUST_LOWER; "mute" -> AudioManager.ADJUST_TOGGLE_MUTE; else -> return }
+        runCatching { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, adjust, AudioManager.FLAG_SHOW_UI) }
+    }
+
+    /** Null when done, else why not. */
+    private fun playerAction(o: JSONObject): String? {
+        val c = player ?: return "Nothing is playing"
+        when (o.optString("action")) {
+            "toggle" -> c.togglePause()
+            "seekBy" -> if (c.isLive) return "Live: can't seek" else c.seekBy(o.optLong("ms").coerceIn(-600_000, 600_000))
+            "seekTo" -> if (c.isLive || c.length <= 0) return "Can't seek this" else c.seekTo(o.optLong("ms").coerceIn(0, c.length))
+            "skip" -> if (c.activeSegment != null) c.skipSegment() else return "Nothing to skip now"
+            "next" -> if (c.next != null) playNext?.invoke() else return "No next episode"
+            "speed" -> c.setRate(o.optDouble("rate", 1.0).toFloat().coerceIn(0.25f, 3f))
+            "subtitles", "audio", "speedMenu" -> sheetRequest = o.optString("action")
+            else -> return "Unknown"
+        }
+        return null
+    }
+
+    private fun state(): JSONObject {
+        val o = JSONObject().put("tab", Nav.tab.name.lowercase()).put("search", Nav.searchQuery)
+        val c = player ?: return o.put("playing", JSONObject.NULL)
+        val p = JSONObject()
+            .put("title", c.response.name)
+            .put("episode", c.playable.label)
+            .put("poster", c.response.posterUrl ?: "")
+            .put("playing", c.playing)
+            .put("buffering", c.buffering && !c.started)
+            .put("time", c.time)
+            .put("length", c.length)
+            .put("speed", c.speed.toDouble())
+            .put("live", c.isLive)
+            .put("hasNext", c.next != null)
+            .put("skip", c.activeSegment?.let { it.kind.name.lowercase() } ?: JSONObject.NULL)
+        return o.put("playing", p)
+    }
+
+    // ---------- plumbing ----------
+
+    /** Runs [f] on the main thread and waits for it (a second at most). */
+    private fun <T> onMain(f: () -> T): T? {
+        if (Looper.myLooper() == Looper.getMainLooper()) return runCatching(f).getOrNull()
+        var result: T? = null
+        val done = CountDownLatch(1)
+        main.post { try { result = runCatching(f).getOrNull() } finally { done.countDown() } }
+        done.await(1, TimeUnit.SECONDS)
+        return result
+    }
+
+    private fun readLine(input: BufferedInputStream): String? {
+        val sb = StringBuilder()
+        while (true) {
+            val c = input.read()
+            if (c < 0) return if (sb.isEmpty()) null else sb.toString()
+            if (c == '\n'.code) return sb.toString().trimEnd('\r')
+            sb.append(c.toChar())
+            if (sb.length > 8192) return null
+        }
+    }
+
+    private fun ok(out: OutputStream) = json(out, 200, JSONObject().put("ok", true))
+
+    private fun json(out: OutputStream, code: Int, o: JSONObject) = respond(out, code, "application/json; charset=utf-8", o.toString())
+
+    private fun respond(out: OutputStream, code: Int, type: String, body: String) {
+        val bytes = body.toByteArray()
+        val status = when (code) { 200 -> "OK"; 401 -> "Unauthorized"; 403 -> "Forbidden"; 404 -> "Not Found"; 413 -> "Payload Too Large"; 429 -> "Too Many Requests"; else -> "Error" }
+        out.write(("HTTP/1.1 $code $status\r\nContent-Type: $type\r\nContent-Length: ${bytes.size}\r\nCache-Control: no-store\r\n" +
+            "X-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nConnection: close\r\n\r\n").toByteArray())
+        out.write(bytes)
+        out.flush()
+    }
+}
