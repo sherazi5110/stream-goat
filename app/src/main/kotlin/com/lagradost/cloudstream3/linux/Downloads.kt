@@ -305,7 +305,20 @@ object Downloads {
         headers.forEach { (k, v) -> b.header(k, v) }
         if (headers.keys.none { it.equals("user-agent", true) }) b.header("User-Agent", USER_AGENT)
         range?.let { b.header("Range", it) }
-        return app.baseClient.newCall(b.build()).execute()
+        return http.newCall(b.build()).execute()
+    }
+
+    /**
+     * The app's client set up for downloading: HTTP/1.1, so a download's connections are really separate (over HTTP/2
+     * they shared one, and servers that limit each connection's speed slowed the whole download: GitHub #143), and no
+     * disk cache (pieces were written twice and pushed out the cached pages).
+     */
+    // Made again when the app's client is (Settings → DNS), so downloads follow the new DNS.
+    @Volatile private var httpFor: Pair<okhttp3.OkHttpClient, okhttp3.OkHttpClient>? = null
+    private val http: okhttp3.OkHttpClient get() {
+        val base = app.baseClient
+        httpFor?.takeIf { it.first === base }?.let { return it.second }
+        return base.newBuilder().cache(null).protocols(listOf(okhttp3.Protocol.HTTP_1_1)).build().also { httpFor = base to it }
     }
 
     /** One connection (servers that don't send parts of a file, or small files). */

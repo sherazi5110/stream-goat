@@ -566,7 +566,19 @@ object Downloads {
         headers.forEach { (k, v) -> b.header(k, v) }
         if (headers.keys.none { it.equals("user-agent", true) }) b.header("User-Agent", USER_AGENT)
         range?.let { b.header("Range", it) }
-        return app.baseClient.newCall(b.build()).execute()
+        return http.newCall(b.build()).execute()
+    }
+
+    /**
+     * The app's client (same cookies, DNS and retries) set up for downloading:
+     * - HTTP/1.1, so the connections of a download ([Settings.downloadConnections]) are really separate connections.
+     *   Over HTTP/2 they all shared one, and servers that limit each connection's speed (most video hosts) gave the
+     *   whole download one connection's speed (GitHub #143: 900 KB/s where CloudStream got 15 MB/s on the same line);
+     * - no disk cache: pieces were also written into the 100 MB HTTP cache, writing each twice and pushing out the
+     *   pictures and pages kept there.
+     */
+    private val http: okhttp3.OkHttpClient by lazy {
+        app.baseClient.newBuilder().cache(null).protocols(listOf(okhttp3.Protocol.HTTP_1_1)).build()
     }
 
     /** One connection (servers that don't send parts of a file, or small files). */

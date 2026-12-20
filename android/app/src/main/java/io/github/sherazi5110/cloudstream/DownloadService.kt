@@ -25,6 +25,25 @@ class DownloadService : Service() {
     private var pending = false
     /** Android ended the service's time ([onTimeout]): no more notification updates from it. */
     private var ended = false
+    /**
+     * A foreground service keeps the app alive but not the processor awake or Wi-Fi at full speed: with the screen off
+     * (or a TV dimmed) Wi-Fi went to power saving and downloads slowed to a crawl. Held while the service runs.
+     */
+    private var wake: android.os.PowerManager.WakeLock? = null
+    private var wifi: android.net.wifi.WifiManager.WifiLock? = null
+
+    private fun hold() = runCatching {
+        wake = getSystemService(android.os.PowerManager::class.java)
+            .newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "StreamGoat:downloads").apply { setReferenceCounted(false); acquire(6 * 60 * 60_000L) }
+        @Suppress("DEPRECATION")
+        wifi = applicationContext.getSystemService(android.net.wifi.WifiManager::class.java)
+            .createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "StreamGoat:downloads").apply { setReferenceCounted(false); acquire() }
+    }
+
+    private fun letGo() {
+        runCatching { wake?.takeIf { it.isHeld }?.release() }; wake = null
+        runCatching { wifi?.takeIf { it.isHeld }?.release() }; wifi = null
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -35,6 +54,7 @@ class DownloadService : Service() {
         val n = build()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         else startForeground(ID, n)
+        hold()
         off = Downloads.onChange {
             if (pending) return@onChange
             pending = true
@@ -88,6 +108,7 @@ class DownloadService : Service() {
     override fun onTimeout(startId: Int, fgsType: Int) {
         ended = true
         timedOut = true
+        letGo()
         off?.invoke(); off = null
         main.removeCallbacksAndMessages(null)
         stopForeground(STOP_FOREGROUND_REMOVE)
@@ -96,6 +117,7 @@ class DownloadService : Service() {
 
     override fun onDestroy() {
         running = false
+        letGo()
         off?.invoke()
         // A notification update still waiting would put the notification back after the service is gone.
         main.removeCallbacksAndMessages(null)
