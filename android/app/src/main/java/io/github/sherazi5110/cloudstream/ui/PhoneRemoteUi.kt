@@ -44,10 +44,14 @@ internal fun PhoneRemoteSection() {
         Hint("Turn it on, then scan the QR code with a phone on the same Wi-Fi as this device.")
         return
     }
-    val url = PhoneRemote.qrUrl
+    // Checked again every few seconds: a network that connects (or changes) after this page opened shows up.
+    var tick by remember { mutableStateOf(0) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(3000); tick++ } }
+    val address = remember(tick, PhoneRemote.port) { PhoneRemote.address }
+    val url = address?.let { "$it/?c=${PhoneRemote.code}" }
     Heading("Connect a phone")
     if (url == null) {
-        Text("This device isn't connected to a home network (Wi-Fi or Ethernet), so a phone can't reach it.",
+        Text("Looking for this device's Wi-Fi address… If it doesn't show, check that this device is on Wi-Fi or Ethernet (a phone's hotspot works too).",
             style = MaterialTheme.typography.bodyMedium, color = Palette.error)
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -59,7 +63,7 @@ internal fun PhoneRemoteSection() {
                 Text("2. Enter this code on the phone:", style = MaterialTheme.typography.bodyMedium)
                 Text(PhoneRemote.code, fontSize = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp, color = Palette.accent)
                 Text("No camera? Open", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-                Text(PhoneRemote.address.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Text(address.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
         }
         PillButton("New code", Icons.Filled.Refresh, Modifier.padding(top = 10.dp), primary = false, compact = true) { PhoneRemote.newCode() }

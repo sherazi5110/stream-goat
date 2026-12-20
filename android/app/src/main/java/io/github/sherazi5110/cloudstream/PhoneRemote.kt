@@ -17,9 +17,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedInputStream
 import java.io.OutputStream
-import java.net.Inet4Address
 import java.net.InetAddress
-import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URLDecoder
@@ -139,17 +137,9 @@ object PhoneRemote {
 
     // ---------- the web server ----------
 
-    private fun lanAddress(): InetAddress? = runCatching {
-        NetworkInterface.getNetworkInterfaces().asSequence()
-            .filter { it.isUp && !it.isLoopback && !it.isVirtual }
-            .sortedBy { n -> if (n.name.startsWith("wlan") || n.name.startsWith("eth")) 0 else 1 }
-            .flatMap { it.inetAddresses.asSequence() }
-            .firstOrNull { it is Inet4Address && it.isSiteLocalAddress }
-    }.getOrNull()
+    private fun lanAddress(): InetAddress? = HomeNetwork.address()
 
-    private fun fromHomeNetwork(a: InetAddress): Boolean =
-        a.isSiteLocalAddress || a.isLinkLocalAddress || a.isLoopbackAddress ||
-            (a.address.size == 16 && (a.address[0].toInt() and 0xfe) == 0xfc)
+    private fun fromHomeNetwork(a: InetAddress): Boolean = HomeNetwork.isHome(a)
 
     private fun handle(socket: Socket) {
         socket.soTimeout = 15_000
