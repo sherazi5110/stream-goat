@@ -319,6 +319,7 @@ class PlayerController(
                         if (released) return@launch
                         debridChecked++
                         if (autoPlay && current == null) ranked().firstOrNull()?.let { play(it) }
+                        prepareDebrid()
                     }
                     if (links.isEmpty()) searchError = if (skippedTorrents > 0)
                         "Only torrent sources were found ($skippedTorrents). Sign in to a debrid service (Settings → Metadata & integrations → Debrid service) " +
@@ -422,7 +423,10 @@ class PlayerController(
     }
 
     /** Best first: closest to the preferred quality without going over it; torrents after direct links. */
-    fun ranked(): List<ExtractorLink> = Engine.rank(links.toList()).sortedBy { torrentOrder(it) }
+    fun ranked(): List<ExtractorLink> = Engine.rank(links.toList()).sortedBy { torrentOrder(it) }.let { list ->
+        // Settings → Debrid service → Torrent results (hide, order, limits).
+        if (io.github.sherazi5110.cloudstream.Debrid.active) io.github.sherazi5110.cloudstream.DebridResults.arrange(list, ::viaDebrid, ::torrentOrder) else list
+    }
 
     /** Torrents play with torrent streaming on, or through a debrid service. */
     private fun torrentPlayable(link: ExtractorLink) = !io.github.sherazi5110.cloudstream.Torrents.isTorrent(link) || io.github.sherazi5110.cloudstream.Torrents.enabled || io.github.sherazi5110.cloudstream.Debrid.active && io.github.sherazi5110.cloudstream.Debrid.hashOf(link.url) != null
@@ -438,6 +442,27 @@ class PlayerController(
         if (!io.github.sherazi5110.cloudstream.Torrents.isTorrent(l)) return 0
         if (!viaDebrid(l)) return 2
         return when (io.github.sherazi5110.cloudstream.Debrid.hashOf(l.url)?.let { io.github.sherazi5110.cloudstream.Debrid.isCached(it) }) { true -> 0; null -> 1; false -> 2 }
+    }
+
+    /**
+     * Prepare links (Settings → Debrid service): the next ⚡ cached torrents get their stream address in the
+     * background, so choosing one, or moving on when a source fails, starts at once. Only ready ones: preparing
+     * adds the torrent to the account, and services limit how many links are made in a while.
+     */
+    private fun prepareDebrid() {
+        val n = io.github.sherazi5110.cloudstream.Settings.debridPrepare
+        if (n <= 0) return
+        scope.launch {
+            kotlinx.coroutines.delay(3_000)
+            val picks = ranked().filter { viaDebrid(it) && torrentOrder(it) == 0 && it.url !in tried && it.url != current?.url }.take(n)
+            for (l in picks) {
+                if (released) return@launch
+                runCatching {
+                    io.github.sherazi5110.cloudstream.Debrid.resolve(l.url, io.github.sherazi5110.cloudstream.Debrid.Want(season = playable.season, episode = playable.episode))
+                }.onSuccess { io.github.sherazi5110.cloudstream.Debrid.note("prepared ${l.name.lineSequence().firstOrNull().orEmpty()}") }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }
+            }
+        }
     }
 
     /** Bumped when the debrid service said which torrents are cached (the sources list shows ⚡ Cached). */

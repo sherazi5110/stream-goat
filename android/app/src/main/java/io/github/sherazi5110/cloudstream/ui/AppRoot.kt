@@ -188,6 +188,7 @@ private fun Content(top: Screen?, holder: androidx.compose.runtime.saveable.Save
         is Screen.Repository -> holder.SaveableStateProvider("repo|${top.url}") { RepositoryScreen(top) }
         is Screen.ProviderTests -> ProviderTestsScreen()
         is Screen.AddFromPhone -> AddFromPhoneScreen()
+        is Screen.CloudLibrary -> CloudLibraryScreen()
         is Screen.SettingsPage -> holder.SaveableStateProvider("settings|${top.section}") { SettingsPageScreen(top) }
         Screen.Discover -> holder.SaveableStateProvider("discover") { DiscoverScreen() }
         is Screen.YtWatch -> YtWatchScreen(top)

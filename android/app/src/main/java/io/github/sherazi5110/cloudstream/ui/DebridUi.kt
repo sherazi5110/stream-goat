@@ -37,6 +37,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material.icons.filled.Cloud
 import io.github.sherazi5110.cloudstream.App
 import io.github.sherazi5110.cloudstream.Debrid
 import kotlinx.coroutines.delay
@@ -72,7 +73,55 @@ private fun SignedIn(kind: Debrid.Kind, version: Int) {
     }
     Hint("Torrent sources (Torrentio and other add-ons, magnet links) now play through ${kind.label}: ones marked ⚡ Cached start " +
         "right away, others first download there. Nothing is shared from this device.")
-    PillButton("Sign out", Icons.Filled.Logout, primary = false, compact = true, modifier = Modifier.padding(top = 6.dp)) { Debrid.signOut() }
+    Row(Modifier.padding(top = 6.dp), horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+        PillButton("Cloud library", Icons.Filled.Cloud, compact = true) { Nav.open(Screen.CloudLibrary) }
+        PillButton("Sign out", Icons.Filled.Logout, primary = false, compact = true) { Debrid.signOut() }
+    }
+    Hint("Cloud library: what's already on your ${kind.label} account (torrents you added" +
+        (if (kind == Debrid.Kind.TORBOX) ", Usenet and web downloads" else "") + "), to play straight away.")
+    DebridOptions()
+}
+
+/** Prepare links and the torrent result rules (from Nuvio's debrid settings). */
+@Composable
+private fun DebridOptions() {
+    Heading("Prepare links")
+    var prepare by remember { mutableIntStateOf(io.github.sherazi5110.cloudstream.Settings.debridPrepare) }
+    Hint("Gets the stream of the next ⚡ cached sources ready while one plays, so choosing another (or moving on when one fails) " +
+        "starts at once. Services limit how many links you make, so keep this low.")
+    ChoiceChips(listOf(0, 1, 2, 3), { if (it == 0) "Off" else if (it == 1) "1 source" else "$it sources" }, { it == prepare }) {
+        prepare = it; io.github.sherazi5110.cloudstream.Settings.debridPrepare = it
+    }
+
+    Heading("Torrent results")
+    var onlyCached by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.debridOnlyCached) }
+    SwitchRow("Only ⚡ cached", "Hide torrents the service says aren't ready (they'd have to download there first).", onlyCached) {
+        onlyCached = it; io.github.sherazi5110.cloudstream.Settings.debridOnlyCached = it
+    }
+    var hideCam by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.debridHideCam) }
+    SwitchRow("Hide cinema recordings", "CAM, TS and screener copies.", hideCam) {
+        hideCam = it; io.github.sherazi5110.cloudstream.Settings.debridHideCam = it
+    }
+    Text("Order", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+    var sort by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.debridSort) }
+    ChoiceChips(listOf("best", "largest", "smallest"), { when (it) { "largest" -> "Largest first"; "smallest" -> "Smallest first"; else -> "Best quality first" } },
+        { it == sort }) { sort = it; io.github.sherazi5110.cloudstream.Settings.debridSort = it }
+    Text("Largest size", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+    var maxGb by remember { mutableIntStateOf(io.github.sherazi5110.cloudstream.Settings.debridMaxGb) }
+    ChoiceChips(listOf(0, 2, 5, 10, 20, 40), { if (it == 0) "Any" else "Up to $it GB" }, { it == maxGb }) {
+        maxGb = it; io.github.sherazi5110.cloudstream.Settings.debridMaxGb = it
+    }
+    Text("Per resolution", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+    var perRes by remember { mutableIntStateOf(io.github.sherazi5110.cloudstream.Settings.debridPerResolution) }
+    ChoiceChips(listOf(0, 1, 2, 3, 5), { if (it == 0) "No limit" else "$it each" }, { it == perRes }) {
+        perRes = it; io.github.sherazi5110.cloudstream.Settings.debridPerResolution = it
+    }
+    Text("How many", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp, bottom = 4.dp))
+    var max by remember { mutableIntStateOf(io.github.sherazi5110.cloudstream.Settings.debridMaxResults) }
+    ChoiceChips(listOf(0, 5, 10, 20, 40), { if (it == 0) "All" else "$it" }, { it == max }) {
+        max = it; io.github.sherazi5110.cloudstream.Settings.debridMaxResults = it
+    }
+    Hint("Direct sources aren't affected. Sizes come from the sources' descriptions (Torrentio's 💾).")
 }
 
 @Composable

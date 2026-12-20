@@ -25,6 +25,7 @@ object ListSources {
     private val mdbList by lazy { MdbListApi() }
     private val discover by lazy { DiscoverApi() }
     private val local by lazy { LocalApi() }
+    private val cloud by lazy { CloudApi() }
 
     /** The ones you've set up: WeTrakr once connected, MDBList once a list or key is added. */
     fun apis(): List<MainAPI> = listOfNotNull(
@@ -34,6 +35,8 @@ object ListSources {
         discover,
         // My list → Local files: this device's videos.
         local,
+        // The debrid account's own files (Cloud library), while signed in.
+        cloud.takeIf { Debrid.active },
     )
 
     /** A title from a list: its name (and episode), poster by IMDb id. */

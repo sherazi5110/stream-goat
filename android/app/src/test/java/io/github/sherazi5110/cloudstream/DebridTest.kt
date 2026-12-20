@@ -267,4 +267,51 @@ class DebridTest {
         fake.on("GET", "/api/account/info", 200 to """{"status":"error","message":"Not logged in.","code":"authentication_failed"}""")
         try { service(Debrid.Kind.PREMIUMIZE).account(); fail() } catch (p: Debrid.Problem) { assertTrue(p.signedOut) }
     }
+
+    // ---- Cloud library ----
+
+    @Test fun torBoxCloudListsTorrentsUsenetAndWebAndLinksEach() {
+        fake.on("GET", "/torrents/mylist", 200 to """{"success":true,"data":[{"id":11,"name":"Show S01","size":2000,"download_finished":true,
+            "created_at":"2026-01-02T00:00:00Z","files":[{"id":0,"name":"Show S01/Show.S01E01.mkv","size":1000},{"id":1,"name":"Show S01/Show.S01E02.mkv","size":1000}]},
+            {"id":12,"name":"Movie","size":5000,"download_finished":false,"progress":0.4,"files":[]}]}""")
+        fake.on("GET", "/usenet/mylist", 200 to """{"success":true,"data":[{"id":21,"name":"Film.nzb","size":3000,"download_present":true,"files":[{"id":5,"name":"Film.mkv","size":3000}]}]}""")
+        fake.on("GET", "/webdl/mylist", 403 to """{"success":false,"error":"PLAN_RESTRICTED_FEATURE"}""")
+        val items = service(Debrid.Kind.TORBOX).cloud()
+        assertEquals(listOf("11", "12", "21"), items.map { it.id })
+        assertTrue(items[0].ready); assertEquals(2, items[0].files.size)
+        assertEquals(false, items[1].ready); assertEquals(40, items[1].progress)
+        assertEquals("usenet", items[2].type)
+        fake.on("GET", "/usenet/requestdl", 200 to """{"success":true,"data":"https://cdn.torbox.app/film.mkv"}""")
+        assertEquals("https://cdn.torbox.app/film.mkv", service(Debrid.Kind.TORBOX).cloudLink(items[2], items[2].files[0]))
+        assertTrue(fake.calls.last().contains("usenet_id=21") && fake.calls.last().contains("file_id=5"))
+    }
+
+    @Test fun realDebridCloudReadsChosenFilesAndUnrestricts() {
+        fake.on("GET", "/torrents?limit=100", 200 to """[{"id":"AB","filename":"Show S01","bytes":2000,"status":"downloaded","added":"2026-01-01T00:00:00.000Z"}]""")
+        fake.on("GET", "/torrents/info/AB", 200 to """{"id":"AB","status":"downloaded","files":[{"id":1,"path":"/a.mkv","bytes":10,"selected":0},
+            {"id":2,"path":"/b.mkv","bytes":20,"selected":1}],"links":["https://real-debrid.com/d/B"]}""")
+        fake.on("POST", "/unrestrict/link", 200 to """{"download":"https://dl.real-debrid.com/b.mkv"}""")
+        val rd = service(Debrid.Kind.REAL_DEBRID)
+        val item = rd.cloud().single()
+        val files = rd.cloudFiles(item)
+        assertEquals(listOf("2"), files.map { it.id })
+        assertEquals("https://dl.real-debrid.com/b.mkv", rd.cloudLink(item, files[0]))
+    }
+
+    @Test fun premiumizeCloudGroupsByFolder() {
+        fake.on("GET", "/item/listall", 200 to """{"status":"success","files":[{"id":"1","name":"e1.mkv","path":"Show/e1.mkv","size":5,"link":"https://p/1"},
+            {"id":"2","name":"e2.mkv","path":"Show/e2.mkv","size":6,"link":"https://p/2"},{"id":"3","name":"film.mp4","path":"film.mp4","size":9,"link":"https://p/3"}]}""")
+        val items = service(Debrid.Kind.PREMIUMIZE).cloud().sortedBy { it.name }
+        assertEquals(listOf("Show", "film.mp4"), items.map { it.name })
+        assertEquals(2, items[0].files.size); assertEquals(11L, items[0].size)
+        assertEquals("https://p/3", service(Debrid.Kind.PREMIUMIZE).cloudLink(items[1], items[1].files[0]))
+    }
+
+    // ---- Torrent results ----
+
+    @Test fun readsSizesFromDescriptions() {
+        assertEquals((12.3 * (1L shl 30)).toLong(), DebridResults.size("Show.S01E02.1080p\n👤 12 💾 12.3 GB ⚙️ ThePirateBay"))
+        assertEquals(700L shl 20, DebridResults.size("Film 700 MB"))
+        assertNull(DebridResults.size("no size here"))
+    }
 }

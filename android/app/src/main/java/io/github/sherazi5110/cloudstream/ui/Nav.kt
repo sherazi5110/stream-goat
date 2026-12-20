@@ -37,6 +37,8 @@ sealed interface Screen {
     data class Repository(val url: String, val name: String) : Screen
     /** Extensions → Add from phone: a QR code; links sent from a phone are added here. */
     data object AddFromPhone : Screen
+    /** The debrid account's own files (Cloud library). */
+    data object CloudLibrary : Screen
     /** Settings → Providers → Test all extensions. */
     data object ProviderTests : Screen
 }

@@ -45,6 +45,13 @@ object Debrid {
     /** A file inside a torrent on the service. [id]: the service's own id; [link]: set where the listing gives one. */
     data class File(val id: String, val path: String, val size: Long, val link: String? = null)
 
+    /**
+     * Something on the account (Cloud library): a torrent, a Usenet or web download (TorBox), or a folder
+     * (Premiumize). [type] is the service's own kind; [files] may be empty until [cloudFiles] reads them.
+     */
+    data class CloudItem(val id: String, val type: String, val name: String, val size: Long, val ready: Boolean,
+                         val progress: Int? = null, val files: List<File> = emptyList(), val added: Long? = null)
+
     /** What to play from a torrent: the file name and index the source gave (season packs), or the episode. */
     data class Want(val fileName: String? = null, val fileIdx: Int? = null, val season: Int? = null, val episode: Int? = null)
 
@@ -138,6 +145,26 @@ object Debrid {
         val url = io { service(c).resolve(magnet, hash, w, onStep) }
         resolved[key] = Resolved(url, System.currentTimeMillis())
         return url
+    }
+
+    // ---- Cloud library: what's already on the account ----
+
+    /** Everything on the account, newest first. */
+    suspend fun cloud(): List<CloudItem> {
+        val c = creds() ?: throw Problem("Sign in to a debrid service first", signedOut = true)
+        return io { service(c).cloud() }.sortedByDescending { it.added ?: 0L }
+    }
+
+    /** The video files of [item] (read from the service when the list didn't include them). */
+    suspend fun cloudFiles(item: CloudItem): List<File> {
+        val c = creds() ?: throw Problem("Sign in to a debrid service first", signedOut = true)
+        return io { item.files.ifEmpty { service(c).cloudFiles(item) } }.filter { isVideo(it.path) }
+    }
+
+    /** A stream address for [file] of [item]. */
+    suspend fun cloudLink(item: CloudItem, file: File): String {
+        val c = creds() ?: throw Problem("Sign in to a debrid service first", signedOut = true)
+        return io { service(c).cloudLink(item, file) }
     }
 
     /** Forgets the link [resolve] gave for [url] (the service or its server refused it): the next call asks again. */
@@ -236,6 +263,9 @@ object Debrid {
         fun pollCode(code: Code): Creds? = null
         fun cached(hashes: List<String>): Map<String, Boolean> = emptyMap()
         fun resolve(magnet: String, hash: String, want: Want, onStep: (String) -> Unit): String
+        fun cloud(): List<CloudItem>
+        fun cloudFiles(item: CloudItem): List<File> = item.files
+        fun cloudLink(item: CloudItem, file: File): String
     }
 
     private fun json(r: Response, who: String): JSONObject = runCatching { JSONObject(r.body) }.getOrElse {
@@ -401,6 +431,35 @@ object Debrid {
 
         private fun unrestrict(link: String): String =
             authed({ http.form("$api/unrestrict/link", listOf("link" to link), auth()) }) { r -> json(r, "Real-Debrid").getString("download") }
+
+        override fun cloud(): List<CloudItem> {
+            val out = ArrayList<CloudItem>()
+            for (page in 1..5) {
+                val a = authed({ http.get("$api/torrents?limit=100&page=$page", auth()) }) { r ->
+                    if (r.code == 204 || r.body.isBlank()) JSONArray() else runCatching { JSONArray(r.body) }.getOrDefault(JSONArray())
+                }
+                for (i in 0 until a.length()) {
+                    val o = a.optJSONObject(i) ?: continue
+                    val status = o.optString("status")
+                    out += CloudItem(o.optString("id"), "torrent", o.optString("filename"), o.optLong("bytes"), status == "downloaded",
+                        o.optInt("progress", -1).takeIf { it >= 0 && status != "downloaded" }, added = o.optString("added").ifBlank { null }?.let { parseIso(it) })
+                }
+                if (a.length() < 100) break
+            }
+            return out
+        }
+
+        /** Only the chosen files have links on Real-Debrid. */
+        override fun cloudFiles(item: CloudItem): List<File> {
+            val info = info(item.id)
+            val sel = selected(info)
+            return files(info).filter { it.id in sel }
+        }
+
+        override fun cloudLink(item: CloudItem, file: File): String {
+            val link = linkFor(info(item.id), file) ?: throw Problem("Real-Debrid has no link for ${base(file.path)} yet")
+            return unrestrict(link)
+        }
     }
 
     // ---- TorBox (api.torbox.app/v1/api; key or sign-in by code) ----
@@ -502,6 +561,33 @@ object Debrid {
             val link = data(http.get("$api/torrents/requestdl?token=${enc(c.token)}&torrent_id=$id&file_id=${file.id}"), "requestdl")
             return (link as? String)?.takeIf { it.startsWith("http") } ?: throw Problem("TorBox gave no link for ${base(file.path)}")
         }
+
+        /** Torrents, Usenet and web downloads (the last two need a plan with them: left out otherwise). */
+        override fun cloud(): List<CloudItem> = listOf("torrents", "usenet", "webdl").flatMap { kind ->
+            val all = ArrayList<JSONObject>()
+            var offset = 0
+            while (true) {
+                val a = runCatching { data(http.get("$api/$kind/mylist?bypass_cache=true&offset=$offset&limit=1000", auth()), "$kind list") as? JSONArray }
+                    .getOrElse { if (kind == "torrents") throw it else null } ?: break
+                for (i in 0 until a.length()) a.optJSONObject(i)?.let(all::add)
+                if (a.length() < 1000 || offset >= 4000) break
+                offset += 1000
+            }
+            all.map { o ->
+                val ready = o.optBoolean("download_finished") || o.optBoolean("download_present")
+                CloudItem(o.optString("id"), kind, o.optString("name"), o.optLong("size"), ready,
+                    (o.optDouble("progress", -1.0) * 100).toInt().takeIf { it >= 0 && !ready },
+                    o.optJSONArray("files")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty()
+                        .map { File(it.optInt("id").toString(), it.optString("name").ifBlank { it.optString("short_name") }, it.optLong("size")) },
+                    o.optString("created_at").ifBlank { null }?.let { parseIso(it) })
+            }
+        }
+
+        override fun cloudLink(item: CloudItem, file: File): String {
+            val idParam = when (item.type) { "usenet" -> "usenet_id"; "webdl" -> "web_id"; else -> "torrent_id" }
+            val link = data(http.get("$api/${item.type}/requestdl?token=${enc(c.token)}&$idParam=${enc(item.id)}&file_id=${enc(file.id)}&redirect=false"), "requestdl")
+            return (link as? String)?.takeIf { it.startsWith("http") } ?: throw Problem("TorBox gave no link for ${base(file.path)}")
+        }
     }
 
     // ---- AllDebrid (api.alldebrid.com; key or PIN) ----
@@ -590,6 +676,10 @@ object Debrid {
             walk(tree, "")
             val file = pick(files, want) ?: throw Problem("There's no video file in this torrent")
             onStep("Getting the stream from AllDebrid…")
+            return unlock(file)
+        }
+
+        private fun unlock(file: File): String {
             val u = data(http.form("$api/v4/link/unlock", listOf("link" to file.link!!), auth()), "unlock")
             u.optString("link").takeIf { it.startsWith("http") }?.let { return it }
             // Some links take a moment ("delayed"): asked again for up to 30 seconds.
@@ -604,6 +694,38 @@ object Debrid {
             }
             throw Problem("AllDebrid is still preparing the link. Try again in a minute.")
         }
+
+        override fun cloud(): List<CloudItem> {
+            val d = data(http.get("$api/v4.1/magnet/status", auth()), "status")
+            val a = d.optJSONArray("magnets") ?: JSONArray()
+            return (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { m ->
+                val ready = m.optInt("statusCode") == 4
+                val size = m.optLong("size")
+                CloudItem(m.optLong("id").toString(), "magnet", m.optString("filename"), size, ready,
+                    if (!ready && size > 0) (100 * m.optLong("downloaded") / size).toInt() else null,
+                    added = m.optLong("uploadDate").takeIf { it > 0 }?.times(1000))
+            }
+        }
+
+        override fun cloudFiles(item: CloudItem): List<File> {
+            val tree = data(http.form("$api/v4/magnet/files", listOf("id[]" to item.id), auth()), "files")
+                .optJSONArray("magnets")?.optJSONObject(0)?.optJSONArray("files") ?: return emptyList()
+            val files = ArrayList<File>()
+            fun walk(a: JSONArray, dir: String) {
+                for (i in 0 until a.length()) {
+                    val f = a.optJSONObject(i) ?: continue
+                    val path = if (dir.isEmpty()) f.optString("n") else "$dir/${f.optString("n")}"
+                    f.optJSONArray("e")?.let { walk(it, path) } ?: run {
+                        val l = f.optString("l").ifBlank { null } ?: return@run
+                        files += File(l, path, f.optLong("s"), l)
+                    }
+                }
+            }
+            walk(tree, "")
+            return files
+        }
+
+        override fun cloudLink(item: CloudItem, file: File): String = unlock(file)
     }
 
     // ---- Premiumize (www.premiumize.me/api; API key) ----
@@ -647,6 +769,25 @@ object Debrid {
                 .mapNotNull { f -> f.optString("link").ifBlank { null }?.let { File(it, f.optString("path"), f.optLong("size"), it) } }
             val file = pick(files, want) ?: throw Problem("There's no video file in this torrent")
             return file.link!!
+        }
+
+        /** Every file in the cloud, grouped by its top folder (a loose file is an item of its own). */
+        override fun cloud(): List<CloudItem> {
+            val o = ok(http.get("$api/item/listall", auth()), "listall")
+            val a = o.optJSONArray("files") ?: JSONArray()
+            val files = (0 until a.length()).mapNotNull { a.optJSONObject(it) }.map { f ->
+                Triple(f.optString("path").ifBlank { f.optString("name") }, File(f.optString("id"), f.optString("path").ifBlank { f.optString("name") },
+                    f.optLong("size"), f.optString("link").ifBlank { null }), f.optLong("created_at").takeIf { it > 0 }?.times(1000))
+            }
+            return files.groupBy { (path, _, _) -> if ('/' in path) path.substringBefore('/') else path }.map { (top, list) ->
+                CloudItem(top, "folder", top, list.sumOf { it.second.size }, true, null, list.map { it.second }, list.mapNotNull { it.third }.maxOrNull())
+            }
+        }
+
+        override fun cloudLink(item: CloudItem, file: File): String {
+            file.link?.let { return it }
+            val d = ok(http.get("$api/item/details?id=${enc(file.id)}", auth()), "details")
+            return d.optString("link").ifBlank { null } ?: throw Problem("Premiumize gave no link for ${base(file.path)}")
         }
     }
 

@@ -72,6 +72,37 @@ object Settings {
         get() = string("remote_relay_key", "")
         set(v) = put("remote_relay_key", v)
 
+    // ---- Debrid (Settings → Metadata & integrations → Debrid service), kept when signing out ----
+
+    /** Prepare links: how many ⚡ cached torrents get their stream ready in the background (0 = off). */
+    var debridPrepare: Int
+        get() = string("debrid_prepare", "1").toIntOrNull()?.coerceIn(0, 3) ?: 1
+        set(v) = put("debrid_prepare", v.coerceIn(0, 3))
+    /** Hide torrents the service says aren't ready (⚡ only). */
+    var debridOnlyCached: Boolean
+        get() = string("debrid_only_cached", "false").toBoolean()
+        set(v) = put("debrid_only_cached", v)
+    /** Hide cinema recordings (CAM, TS, screeners). */
+    var debridHideCam: Boolean
+        get() = string("debrid_hide_cam", "false").toBoolean()
+        set(v) = put("debrid_hide_cam", v)
+    /** Torrent order: "best" (quality, as for all sources), "largest" or "smallest". */
+    var debridSort: String
+        get() = string("debrid_sort", "best")
+        set(v) = put("debrid_sort", v)
+    /** Largest torrent shown, in GB (0 = any size). */
+    var debridMaxGb: Int
+        get() = string("debrid_max_gb", "0").toIntOrNull() ?: 0
+        set(v) = put("debrid_max_gb", v)
+    /** At most this many torrents of each resolution (0 = no limit). */
+    var debridPerResolution: Int
+        get() = string("debrid_per_resolution", "0").toIntOrNull() ?: 0
+        set(v) = put("debrid_per_resolution", v)
+    /** At most this many torrents in all (0 = all). */
+    var debridMaxResults: Int
+        get() = string("debrid_max_results", "0").toIntOrNull() ?: 0
+        set(v) = put("debrid_max_results", v)
+
     /** Lower-power playback for low-end PCs and battery: skip H.264 deblocking, buffer more. */
     var batterySaver: Boolean
         get() = string("battery_saver", "false").toBoolean()

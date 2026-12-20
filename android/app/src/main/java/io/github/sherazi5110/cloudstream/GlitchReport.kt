@@ -53,6 +53,7 @@ object GlitchReport {
         is Screen.SettingsPage -> "Settings: ${screen.section.lowercase()}"
         is Screen.Repository -> "Repository: ${screen.name}"
         Screen.AddFromPhone -> "Add from phone"
+        Screen.CloudLibrary -> "Cloud library"
         Screen.ProviderTests -> "Test all extensions"
         Screen.Discover -> "Discover"
         is Screen.YtWatch -> "YouTube: ${screen.item.title} (${screen.item.videoId})"

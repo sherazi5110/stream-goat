@@ -297,6 +297,8 @@ fun LibraryScreen() {
             (listOf("My list", "History", "Downloads") + listOfNotNull("Local files".takeIf { io.github.sherazi5110.cloudstream.LocalLibrary.available })).forEachIndexed { i, label ->
                 Chip(label, tab == i, if (tab == i) Modifier.focusRequester(tabFocus) else Modifier) { tab = i }
             }
+            // The debrid account's own files (opens its page).
+            if (io.github.sherazi5110.cloudstream.Debrid.active) Chip("☁ Cloud library", false) { Nav.open(Screen.CloudLibrary) }
         }
         Box(content.weight(1f)) {
         if (tab == 3 && io.github.sherazi5110.cloudstream.LocalLibrary.available) LocalFilesTab()

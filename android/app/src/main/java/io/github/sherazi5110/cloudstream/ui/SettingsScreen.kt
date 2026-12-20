@@ -125,7 +125,7 @@ internal val settingsIndex: List<Pair<String, Section>> = listOf(
     Section.YOUTUBE to "YouTube look|Phone or TV look|Quality on Wi-Fi|Quality on mobile data|YouTube playing|YouTube speed|YouTube sign in",
     Section.WETRAKR to "WeTrakr sync|WeTrakr",
     Section.TRACKING to "Tracking|AniList|MyAnimeList|MAL|Simkl|Trakt",
-    Section.METADATA to "Debrid service|Real-Debrid|TorBox|AllDebrid|Premiumize|Torrents|Torrent streaming|Magnet|AI subtitle translation|Translate subtitles|API key|Live subtitles|Speech to text|MDBList|TMDB|IMDb ratings|Metadata cache|Use metadata",
+    Section.METADATA to "Debrid service|Cloud library|Prepare links|Torrent results|Only cached|Real-Debrid|TorBox|AllDebrid|Premiumize|Torrents|Torrent streaming|Magnet|AI subtitle translation|Translate subtitles|API key|Live subtitles|Speech to text|MDBList|TMDB|IMDb ratings|Metadata cache|Use metadata",
     Section.NETWORK to "DNS over HTTPS|DNS|Cookies|Cloudflare",
     Section.REMOTE to "Phone remote|Remote|Control from phone|Web remote|QR code",
     Section.LOGS to "App logs|Logs|Copy logs|Share logs|Bug report",
