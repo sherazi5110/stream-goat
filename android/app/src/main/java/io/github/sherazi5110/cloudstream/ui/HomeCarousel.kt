@@ -119,7 +119,9 @@ fun CarouselBanner(
     val list by androidx.compose.runtime.rememberUpdatedState(titles)
     if (state.count != n) state.count = n
     // Turns by itself (Settings → Appearance → Home), also on low-memory devices: one tilt of five pictures.
-    val autoTurn = io.github.sherazi5110.cloudstream.Settings.heroSlider
+    // Saver: the banner doesn't turn by itself (each turn loads a title page and a big picture, and animates five cards).
+    val saver = io.github.sherazi5110.cloudstream.Memory.saver
+    val autoTurn = io.github.sherazi5110.cloudstream.Settings.heroSlider && !saver
     fun turnTo(target: Float) = scope.launch { state.turn.animateTo(target, tween(1100, easing = turnEasing)) }
     fun step(by: Int) { if (n > 1) turnTo(state.turn.targetValue.roundToInt() + by.toFloat()) }
     LaunchedEffect(n, state.holding, autoTurn) {
@@ -239,7 +241,7 @@ fun CarouselBanner(
                 for (i in shown) key(titles[i].url) {
                     val order by remember(n, i) { androidx.compose.runtime.derivedStateOf { (abs(ringOffset(i, state.turn.value, n)) * 2).roundToInt() } }
                     val isFront by remember(n, i) { androidx.compose.runtime.derivedStateOf { abs(ringOffset(i, state.turn.value, n)) < 0.5f } }
-                    val near by remember(n, i) { androidx.compose.runtime.derivedStateOf { abs(ringOffset(i, state.turn.value, n)) <= 1.5f } }
+                    val near by remember(n, i) { androidx.compose.runtime.derivedStateOf { abs(ringOffset(i, state.turn.value, n)) <= (if (saver) 0.5f else 1.5f) } }
                     CarouselCard(titles[i], landscape, front = isFront, ring = focused && isFront, load = near,
                         modifier = Modifier.padding(top = 12.dp).size(cardW, cardH).zIndex(-order.toFloat())
                             .graphicsLayer {

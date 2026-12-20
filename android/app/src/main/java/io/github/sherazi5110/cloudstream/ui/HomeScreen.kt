@@ -522,12 +522,16 @@ private fun Backdrop(item: SearchResponse?, modifier: Modifier, dim: Boolean) {
     val shade by androidx.compose.animation.core.animateFloatAsState(if (dim) 0.72f else 0f, label = "dim")
     // Holding the remote moves over many cards a second: change the full-screen picture only once the selection
     // stops, so scrolling doesn't load, decode and fade a new picture for every card it passes (smoother on TVs).
+    // Saver: waits longer (fewer title pages and pictures while moving over cards), and swaps the picture without a
+    // fade, so only one screen-sized picture is held and drawn at a time.
+    val saver = io.github.sherazi5110.cloudstream.Memory.saver
     var settled by remember { mutableStateOf(item) }
     LaunchedEffect(item) {
-        if (settled != null && item != null) kotlinx.coroutines.delay(260)
+        if (settled != null && item != null) kotlinx.coroutines.delay(if (saver) 700 else 260)
         settled = item
     }
-    androidx.compose.animation.Crossfade(settled, modifier, label = "backdrop") { it ->
+    androidx.compose.animation.Crossfade(settled, modifier,
+        animationSpec = if (saver) androidx.compose.animation.core.snap() else androidx.compose.animation.core.tween(), label = "backdrop") { it ->
         Box(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxSize().then(Modifier.graphicsLayerAlpha(1f - shade)).artworkFade(
                 listOf(0f to 1f, 0.30f to 0.88f, 0.55f to 0.35f, 0.8f to 0f),
@@ -538,7 +542,7 @@ private fun Backdrop(item: SearchResponse?, modifier: Modifier, dim: Boolean) {
                 val art = io.github.sherazi5110.cloudstream.Metadata.artwork
                 val url = info?.backdrop?.takeIf { art } ?: details?.backgroundPosterUrl ?: details?.posterUrl ?: it.posterUrl
                 NetImage(url, Modifier.fillMaxSize(), details?.posterHeaders ?: it.posterHeaders, alignment = Alignment.TopCenter, placeholder = false,
-                    onImage = if (ThemeState.fromArtwork) { img -> ArtworkColour.of(url ?: "", img)?.let { c -> ThemeState.artwork = c } } else null)
+                    onImage = if (ThemeState.fromArtwork && !saver) { img -> ArtworkColour.of(url ?: "", img)?.let { c -> ThemeState.artwork = c } } else null)
             }
             }
             Box(Modifier.fillMaxSize().grain())
