@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -34,7 +35,7 @@ import io.github.sherazi5110.cloudstream.Settings
 internal fun PhoneRemoteSection() {
     var on by remember { mutableStateOf(Settings.phoneRemote) }
     var failed by remember { mutableStateOf(false) }
-    SwitchRow("Phone remote", "Control this app from your phone's browser: arrows and OK, the player, the volume and typing into Search.", on) {
+    SwitchRow("Phone remote", "Control this app from your phone's browser: arrows and OK, the player, the volume, and typing into any text box.", on) {
         on = it
         PhoneRemote.setEnabled(it)
         failed = it && !PhoneRemote.running
@@ -49,6 +50,8 @@ internal fun PhoneRemoteSection() {
     androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(3000); tick++ } }
     val address = remember(tick, PhoneRemote.port) { PhoneRemote.address }
     val url = address?.let { "$it/?c=${PhoneRemote.code}" }
+    // Checked again with the page (coming back from Android's settings screen).
+    val canOpen = remember(tick) { PhoneRemote.canOpenFromBackground() }
     Heading("Connect a phone")
     if (url == null) {
         Text("Looking for this device's Wi-Fi address… If it doesn't show, check that this device is on Wi-Fi or Ethernet (a phone's hotspot works too).",
@@ -69,6 +72,22 @@ internal fun PhoneRemoteSection() {
         PillButton("New code", Icons.Filled.Refresh, Modifier.padding(top = 10.dp), primary = false, compact = true) { PhoneRemote.newCode() }
         Hint("A new code stops others pairing with the old one; phones already paired stay paired.")
     }
+    Heading("When Stream Goat isn't open")
+    Hint("The remote keeps running in the background (a quiet notification shows it), and starts again when this device turns on. " +
+        "The volume works from any app; a press on the remote brings Stream Goat back to the screen.")
+    if (!canOpen) {
+        Hint("To bring Stream Goat back from another app, Android needs \"Display over other apps\" for Stream Goat.")
+        val ctx = androidx.compose.ui.platform.LocalContext.current
+        PillButton("Allow opening from the phone", Icons.Filled.OpenInNew, Modifier.padding(top = 6.dp), primary = false, compact = true) {
+            val pkg = android.net.Uri.parse("package:" + ctx.packageName)
+            val opened = runCatching {
+                ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION, pkg).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); true
+            }.getOrDefault(false) || runCatching {
+                ctx.startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); true
+            }.getOrDefault(false)
+            if (!opened) io.github.sherazi5110.cloudstream.App.toast("This device has no such screen: open Settings → Apps → Special app access → Display over other apps")
+        }
+    } else Hint("✓ The phone can bring Stream Goat back from other apps.")
     Heading("Paired phones")
     if (PhoneRemote.phones.isEmpty()) Hint("None yet.")
     PhoneRemote.phones.toList().forEach { phone ->

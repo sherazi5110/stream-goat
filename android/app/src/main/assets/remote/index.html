@@ -105,6 +105,12 @@
     background: rgba(20,24,38,0.85); border: 1px solid var(--line); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); }
   .tabs button { display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 8px 0; border-radius: 16px; font-size: 12px; color: var(--muted); }
   .tabs button.on { color: var(--accent); background: rgba(255,200,61,0.10); }
+  .away { display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 16px; border-radius: 18px; margin-bottom: 14px;
+    border-color: rgba(255,200,61,0.35); background: rgba(255,200,61,0.08); }
+  .away div { flex: 1; font-size: 14px; line-height: 1.35; }
+  .away small { display: block; color: var(--muted); font-size: 12px; }
+  .away .primary { padding: 10px 14px; font-size: 14px; white-space: nowrap; }
+  .mode { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--accent); margin: 0 4px 10px; }
   .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 100px); transform: translateX(-50%); background: #262c42;
     padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
   .toast.show { opacity: 1; }
@@ -162,6 +168,11 @@
   </section>
 
   <!-- Remote -->
+  <div class="away glass hidden" id="away">
+    <div>Stream Goat isn't on the TV screen<small id="awayNote">Any button brings it back.</small></div>
+    <button class="primary" id="openBtn">Open it</button>
+  </div>
+
   <section class="hidden" id="tab-remote">
     <div class="pad glass">
       <button class="arrow up" data-key="up" aria-label="Up"><svg><use href="#i-up"/></svg></button>
@@ -218,11 +229,12 @@
 
   <!-- Keyboard -->
   <section class="hidden" id="tab-keyboard">
+    <div class="mode" id="mode">Typing into Search</div>
     <form class="field glass" id="kbForm" autocomplete="off">
-      <input id="kb" type="search" placeholder="Search on the TV…" enterkeyhint="search">
-      <button class="primary" type="submit">Search</button>
+      <input id="kb" type="search" placeholder="Search on the TV…" enterkeyhint="search" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button class="primary" type="submit" id="kbGo">Search</button>
     </form>
-    <p class="note">What you type shows in the TV's Search box as you type.</p>
+    <p class="note" id="kbNote">What you type shows on the TV as you type. Select a text box on the TV (an address, a name, a password) to type into it instead.</p>
     <h3 id="recentTitle">Recent</h3>
     <div class="recent" id="recent"></div>
   </section>
@@ -294,7 +306,7 @@
   }
   function unpair() {
     token = ''; localStorage.removeItem(TOKEN); stopPoll();
-    $('connect').classList.remove('hidden'); $('tabs').classList.add('hidden');
+    $('connect').classList.remove('hidden'); $('tabs').classList.add('hidden'); $('away').classList.add('hidden');
     ['remote', 'playing', 'keyboard'].forEach(function (t) { $('tab-' + t).classList.add('hidden'); });
     $('status').textContent = 'Not connected'; $('dot').classList.add('off');
   }
@@ -308,12 +320,16 @@
     tab = t;
     ['remote', 'playing', 'keyboard'].forEach(function (x) { $('tab-' + x).classList.toggle('hidden', x !== t); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) { b.classList.toggle('on', b.dataset.tab === t); });
-    if (t === 'keyboard') renderRecent();
+    if (t === 'keyboard') { renderRecent(); needReset = true; $('kb').value = ''; if (fieldMode) $('recentTitle').classList.add('hidden'); }
   }
   Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) { b.onclick = function () { buzz(); select(b.dataset.tab); }; });
 
   // ---------- remote keys (arrows repeat while held) ----------
-  function press(k) { buzz(); api('/key', { key: k }).catch(function () {}); }
+  function press(k) { buzz(); api('/key', { key: k }).then(function (j) { if (j.ok === false && j.error) { toast(j.error); setTimeout(poll, 1200); } }).catch(function () {}); }
+  $('openBtn').onclick = function () {
+    buzz();
+    api('/open', {}).then(function (j) { toast(j.ok ? 'Opening Stream Goat on the TV' : (j.error || 'Couldn\u2019t open it')); setTimeout(poll, 1200); }).catch(function () {});
+  };
   Array.prototype.forEach.call(document.querySelectorAll('[data-key]'), function (b) {
     var k = b.dataset.key, rep = /^(up|down|left|right)$/.test(k), t1, t2;
     b.addEventListener('pointerdown', function (e) {
@@ -366,6 +382,11 @@
   seek.addEventListener('pointercancel', function () { dragging = false; });
 
   function render(s) {
+    if (s) {
+      $('away').classList.toggle('hidden', s.visible !== false);
+      $('awayNote').textContent = s.canOpen === false ? 'To open it from here, allow it on the TV: Settings \u2192 Phone remote.' : 'Any button brings it back.';
+      if (typeof s.field === 'boolean') setMode(s.field);
+    }
     var p = s && s.playing;
     state = p || null;
     $('mini').classList.toggle('hidden', !p);
@@ -392,20 +413,41 @@
   }
 
   // ---------- keyboard ----------
-  var typeTimer;
+  // Typing goes to the text box selected on the TV, else to Search. A new box (or mode) starts from empty.
+  var typeTimer, fieldMode = null, needReset = true;
+  function setMode(field) {
+    if (field === fieldMode) return;
+    fieldMode = field; needReset = true; $('kb').value = '';
+    $('mode').textContent = field ? 'Typing into the selected box on the TV' : 'Typing into Search';
+    $('kb').placeholder = field ? 'Type here\u2026' : 'Search on the TV\u2026';
+    $('kb').setAttribute('enterkeyhint', field ? 'done' : 'search');
+    $('kbGo').textContent = field ? 'Done' : 'Search';
+    $('recentTitle').classList.toggle('hidden', field || !recent().length);
+    $('recent').classList.toggle('hidden', field);
+  }
+  function send(v, submit) {
+    var r = needReset; needReset = false;
+    return api('/text', { text: v, submit: submit, reset: r }).then(function (j) {
+      if (j.ok === false && j.error) { toast(j.error); needReset = true; }
+      else if (j.into) setMode(j.into === 'field');
+      return j;
+    });
+  }
   $('kb').addEventListener('input', function () {
     clearTimeout(typeTimer);
     var v = $('kb').value;
-    typeTimer = setTimeout(function () { api('/text', { text: v, submit: false }).catch(function () {}); }, 250);
+    typeTimer = setTimeout(function () { send(v, false).catch(function () {}); }, fieldMode ? 120 : 250);
   });
   $('kbForm').addEventListener('submit', function (e) {
     e.preventDefault(); clearTimeout(typeTimer);
-    var v = $('kb').value.trim(); if (!v) return;
+    var v = $('kb').value;
+    if (fieldMode) { buzz(); send(v, true).then(function (j) { if (j.ok !== false) { toast('Sent to the TV'); $('kb').value = ''; needReset = true; } }).catch(function () {}); return; }
+    v = v.trim(); if (!v) return;
     search(v); $('kb').blur();
   });
   function search(v) {
     buzz();
-    api('/text', { text: v, submit: true }).then(function () { toast('Searching on the TV'); }).catch(function () {});
+    send(v, true).then(function (j) { if (j.ok !== false) toast('Searching on the TV'); }).catch(function () {});
     var r = recent().filter(function (x) { return x !== v; }); r.unshift(v);
     localStorage.setItem(RECENT, JSON.stringify(r.slice(0, 8))); renderRecent();
   }

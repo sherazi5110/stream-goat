@@ -10,6 +10,13 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- Settings → Phone remote: keeps running in the background and starts again with the TV; the phone can bring
+         the app to the front (Display over other apps, asked only from that page). -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- In-app updates: install a downloaded new version over this one. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Discover's Ask: listening in the app when the device has no voice typing screen (asked only when used). -->
@@ -53,6 +60,17 @@
             android:foregroundServiceType="dataSync" />
 
         <receiver android:name="io.github.sherazi5110.cloudstream.UpdateReceiver" android:exported="false" />
+        <service
+            android:name="io.github.sherazi5110.cloudstream.RemoteService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+        <receiver android:name="io.github.sherazi5110.cloudstream.RemoteBootReceiver" android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.QUICKBOOT_POWERON" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <activity
             android:name="io.github.sherazi5110.cloudstream.MainActivity"

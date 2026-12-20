@@ -67,12 +67,26 @@ object PhoneRemote {
     @Volatile private var pausedUntil = 0L
 
     /** At start: on if it was left on. */
-    fun autoStart() { if (Settings.phoneRemote) runCatching { start() } }
+    fun autoStart() { if (Settings.phoneRemote) { runCatching { start() }; RemoteService.start(App.context) } }
 
     fun setEnabled(on: Boolean) {
         Settings.phoneRemote = on
-        if (on) start() else stop()
+        if (on) { start(); RemoteService.start(App.context) } else { stop(); RemoteService.stop(App.context) }
     }
+
+    /** The app is on screen (MainActivity between onResume and onPause). */
+    @Volatile var appVisible = false
+
+    /** Android 10+ lets an app in the background open its screen only with "Display over other apps". */
+    fun canOpenFromBackground(): Boolean = android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q ||
+        android.provider.Settings.canDrawOverlays(App.context)
+
+    /** Brings Stream Goat to the front (from the phone, with the app in the background or closed). */
+    private fun bringToFront(): Boolean = runCatching {
+        App.context.startActivity(android.content.Intent(App.context, MainActivity::class.java)
+            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        true
+    }.getOrDefault(false)
 
     @Synchronized
     fun start(): Boolean {
@@ -169,8 +183,20 @@ object PhoneRemote {
         if (!known(token)) return json(out, 401, JSONObject().put("error", "Not paired: enter the code shown on the TV"))
         when {
             method == "GET" && path == "/state" -> json(out, 200, state())
-            method == "POST" && path == "/key" -> { onMain { key(o.optString("key")) }; ok(out) }
-            method == "POST" && path == "/text" -> { onMain { text(o.optString("text").take(200), o.optBoolean("submit")) }; ok(out) }
+            method == "POST" && path == "/open" -> { val done = onMain { bringToFront() } == true
+                json(out, 200, JSONObject().put("ok", done).put("error", if (done) "" else "Open Stream Goat on the TV")) }
+            method == "POST" && path == "/key" -> {
+                // In the background: the first press brings the app back (the key itself would go nowhere).
+                if (!appVisible) {
+                    val done = onMain { bringToFront() } == true
+                    json(out, 200, JSONObject().put("ok", false).put("error", if (done) "Opening Stream Goat on the TV" else "Open Stream Goat on the TV"))
+                } else { onMain { key(o.optString("key")) }; ok(out) }
+            }
+            method == "POST" && path == "/text" -> {
+                if (!appVisible) { onMain { bringToFront() }; return json(out, 200, JSONObject().put("ok", false).put("error", "Opening Stream Goat on the TV: type again in a moment")) }
+                val into = onMain { text(o.optString("text").take(500), o.optBoolean("submit"), o.optBoolean("reset")) }
+                json(out, 200, JSONObject().put("ok", true).put("into", into ?: "search"))
+            }
             method == "POST" && path == "/player" -> { val msg = onMain { playerAction(o) }; json(out, 200, JSONObject().put("ok", msg == null).put("error", msg ?: "")) }
             method == "POST" && path == "/volume" -> { onMain { volume(o.optString("dir")) }; ok(out) }
             else -> respond(out, 404, "text/plain", "Not found")
@@ -252,11 +278,53 @@ object PhoneRemote {
         activity.dispatchKeyEvent(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0))
     }
 
-    /** Typing on the phone fills the Search box; Search runs it. */
-    private fun text(text: String, submit: Boolean) {
-        if (Nav.tab != Tab.SEARCH || Nav.stack.isNotEmpty()) Nav.select(Tab.SEARCH)
-        Nav.searchQuery = text
-        if (submit && text.isNotBlank()) Nav.searchSubmitted = text
+    /** What the phone has typed into the selected text box so far (to send only the changes). */
+    private var typed = ""
+    private var typingInField = false
+
+    /**
+     * Typing on the phone: into the text box selected on the TV, if one is (an address, a password, a name…),
+     * else into Search, which runs it on Search. Returns where it went ("field" or "search").
+     */
+    private fun text(text: String, submit: Boolean, reset: Boolean): String {
+        val field = io.github.sherazi5110.cloudstream.ui.TvKeyboard.fieldFocused
+        if (reset || field != typingInField) typed = ""
+        typingInField = field
+        if (!field) {
+            if (Nav.tab != Tab.SEARCH || Nav.stack.isNotEmpty()) Nav.select(Tab.SEARCH)
+            Nav.searchQuery = text
+            if (submit && text.isNotBlank()) Nav.searchSubmitted = text
+            return "search"
+        }
+        val activity = CommonActivity.activity ?: return "field"
+        val window = activity.window ?: return "field"
+        // Straight to the screen (not through MainActivity's remote handling, where Enter opens the keyboard).
+        fun send(e: KeyEvent) = runCatching { window.superDispatchKeyEvent(e) }
+        fun tap(code: Int) {
+            val t = SystemClock.uptimeMillis()
+            send(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0)); send(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
+        }
+        val keep = typed.commonPrefixWith(text).length
+        repeat(typed.length - keep) { tap(KeyEvent.KEYCODE_DEL) }
+        val add = text.substring(keep)
+        if (add.isNotEmpty()) {
+            val map = android.view.KeyCharacterMap.load(android.view.KeyCharacterMap.VIRTUAL_KEYBOARD)
+            for (ch in add) {
+                val events = map.getEvents(charArrayOf(ch))
+                if (events != null) events.forEach { send(it) }
+                else {
+                    // A letter with no key (é, ü, emoji, other scripts): pasted.
+                    runCatching {
+                        val clip = activity.getSystemService(android.content.ClipboardManager::class.java)
+                        clip?.setPrimaryClip(android.content.ClipData.newPlainText("", ch.toString()))
+                        tap(KeyEvent.KEYCODE_PASTE)
+                    }
+                }
+            }
+        }
+        typed = text
+        if (submit) { tap(KeyEvent.KEYCODE_ENTER); typed = "" }
+        return "field"
     }
 
     private fun volume(dir: String) {
@@ -283,6 +351,8 @@ object PhoneRemote {
 
     private fun state(): JSONObject {
         val o = JSONObject().put("tab", Nav.tab.name.lowercase()).put("search", Nav.searchQuery)
+            .put("visible", appVisible).put("canOpen", canOpenFromBackground())
+            .put("field", appVisible && io.github.sherazi5110.cloudstream.ui.TvKeyboard.fieldFocused)
         val c = player ?: return o.put("playing", JSONObject.NULL)
         val p = JSONObject()
             .put("title", c.response.name)

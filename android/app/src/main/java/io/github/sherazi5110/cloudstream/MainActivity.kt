@@ -95,6 +95,7 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
 
     override fun onResume() {
         super.onResume()
+        PhoneRemote.appVisible = true
         shake.start()
         // Back in the app: what was finished meanwhile in another WeTrakr app shows here (at most every 2 minutes).
         App.scope.launch { runCatching { WeTrakrSync.pull() } }
@@ -103,6 +104,7 @@ class MainActivity : com.lagradost.cloudstream3.MainActivity() {
     }
 
     override fun onPause() {
+        PhoneRemote.appVisible = false
         shake.stop()
         super.onPause()
     }
