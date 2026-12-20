@@ -56,6 +56,10 @@ internal fun PhoneRemoteSection() {
     if (url == null) {
         Text("Looking for this device's Wi-Fi address… If it doesn't show, check that this device is on Wi-Fi or Ethernet (a phone's hotspot works too).",
             style = MaterialTheme.typography.bodyMedium, color = Palette.error)
+        // What each way of finding the address saw (for a photo when it doesn't work on a device).
+        io.github.sherazi5110.cloudstream.HomeNetwork.details.takeIf { it.isNotBlank() }?.let {
+            Text("Details: " + it.replace("\n", " · "), style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(top = 4.dp))
+        }
     } else {
         Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
             val bitmap = remember(url) { qrBitmap(url, 480).asImageBitmap() }
