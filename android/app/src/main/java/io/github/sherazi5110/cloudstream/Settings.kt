@@ -64,6 +64,14 @@ object Settings {
         get() = string("phone_remote_phones", "[]")
         set(v) = put("phone_remote_phones", v)
 
+    /** Phone remote over the internet: the relay room and the key the QR code carries (see RemoteRelay). */
+    var remoteRelayRoom: String
+        get() = string("remote_relay_room", "")
+        set(v) = put("remote_relay_room", v)
+    var remoteRelayKey: String
+        get() = string("remote_relay_key", "")
+        set(v) = put("remote_relay_key", v)
+
     /** Lower-power playback for low-end PCs and battery: skip H.264 deblocking, buffer more. */
     var batterySaver: Boolean
         get() = string("battery_saver", "false").toBoolean()

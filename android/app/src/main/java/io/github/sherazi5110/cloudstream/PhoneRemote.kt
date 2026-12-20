@@ -90,6 +90,8 @@ object PhoneRemote {
 
     @Synchronized
     fun start(): Boolean {
+        // Over the internet too (no same Wi-Fi needed), whether or not the home network works.
+        RemoteRelay.start()
         if (server?.isClosed == false) return true
         loadPhones()
         if (code.isBlank()) code = Settings.phoneRemoteCode.takeIf { it.matches(Regex("\\d{4}")) } ?: newCode()
@@ -110,6 +112,7 @@ object PhoneRemote {
 
     @Synchronized
     fun stop() {
+        RemoteRelay.stop()
         runCatching { server?.close() }
         server = null
         running = false
@@ -181,25 +184,37 @@ object PhoneRemote {
         val o = if (method == "POST") runCatching { JSONObject(body) }.getOrNull() ?: JSONObject() else JSONObject()
         val token = o.optString("token").ifBlank { query["token"].orEmpty() }
         if (!known(token)) return json(out, 401, JSONObject().put("error", "Not paired: enter the code shown on the TV"))
-        when {
-            method == "GET" && path == "/state" -> json(out, 200, state())
+        val (status, reply) = command(method, path, o) ?: return respond(out, 404, "text/plain", "Not found")
+        json(out, status, reply)
+    }
+
+    /**
+     * One command from the phone (already paired: on the home network, or through the internet relay with its key).
+     * Null for an unknown one.
+     */
+    internal fun command(method: String, path: String, o: JSONObject): Pair<Int, JSONObject>? {
+        val ok = 200 to JSONObject().put("ok", true)
+        return when {
+            method == "GET" && path == "/state" -> 200 to state()
             method == "POST" && path == "/open" -> { val done = onMain { bringToFront() } == true
-                json(out, 200, JSONObject().put("ok", done).put("error", if (done) "" else "Open Stream Goat on the TV")) }
+                200 to JSONObject().put("ok", done).put("error", if (done) "" else "Open Stream Goat on the TV") }
             method == "POST" && path == "/key" -> {
                 // In the background: the first press brings the app back (the key itself would go nowhere).
                 if (!appVisible) {
                     val done = onMain { bringToFront() } == true
-                    json(out, 200, JSONObject().put("ok", false).put("error", if (done) "Opening Stream Goat on the TV" else "Open Stream Goat on the TV"))
-                } else { onMain { key(o.optString("key")) }; ok(out) }
+                    200 to JSONObject().put("ok", false).put("error", if (done) "Opening Stream Goat on the TV" else "Open Stream Goat on the TV")
+                } else { onMain { key(o.optString("key")) }; ok }
             }
             method == "POST" && path == "/text" -> {
-                if (!appVisible) { onMain { bringToFront() }; return json(out, 200, JSONObject().put("ok", false).put("error", "Opening Stream Goat on the TV: type again in a moment")) }
-                val into = onMain { text(o.optString("text").take(500), o.optBoolean("submit"), o.optBoolean("reset")) }
-                json(out, 200, JSONObject().put("ok", true).put("into", into ?: "search"))
+                if (!appVisible) { onMain { bringToFront() }; 200 to JSONObject().put("ok", false).put("error", "Opening Stream Goat on the TV: type again in a moment") }
+                else {
+                    val into = onMain { text(o.optString("text").take(500), o.optBoolean("submit"), o.optBoolean("reset")) }
+                    200 to JSONObject().put("ok", true).put("into", into ?: "search")
+                }
             }
-            method == "POST" && path == "/player" -> { val msg = onMain { playerAction(o) }; json(out, 200, JSONObject().put("ok", msg == null).put("error", msg ?: "")) }
-            method == "POST" && path == "/volume" -> { onMain { volume(o.optString("dir")) }; ok(out) }
-            else -> respond(out, 404, "text/plain", "Not found")
+            method == "POST" && path == "/player" -> { val msg = onMain { playerAction(o) }; 200 to JSONObject().put("ok", msg == null).put("error", msg ?: "") }
+            method == "POST" && path == "/volume" -> { onMain { volume(o.optString("dir")) }; ok }
+            else -> null
         }
     }
 

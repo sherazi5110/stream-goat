@@ -266,7 +266,62 @@
     $('status').textContent = on ? 'Connected to your TV' : 'Can\u2019t reach the TV';
   }
 
+  // ---------- over the internet: the relay, with the room and key from the QR code (after #, never sent) ----------
+  var RELAY = 'sgRemoteRelay';
+  var relay = null, ws = null, wsWait = [], pending = {}, tvOnline = false, cryptoKey = null, backoff = 1000;
+  (function () {
+    var h = new URLSearchParams(location.hash.slice(1));
+    if (h.get('r') && h.get('k')) { localStorage.setItem(RELAY, JSON.stringify({ r: h.get('r'), k: h.get('k') })); history.replaceState(null, '', location.pathname); }
+    if (location.protocol === 'https:' || location.hostname === 'localhost') { try { relay = JSON.parse(localStorage.getItem(RELAY)); } catch (e) {} }
+  })();
+  function b64u(s) { s = s.replace(/-/g, '+').replace(/_/g, '/'); while (s.length % 4) s += '='; return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
+  function b64(bytes) { var s = ''; for (var i = 0; i < bytes.length; i++) s += String.fromCharCode(bytes[i]); return btoa(s); }
+  function getKey() { return cryptoKey || (cryptoKey = crypto.subtle.importKey('raw', b64u(relay.k), 'AES-GCM', false, ['encrypt', 'decrypt'])); }
+  function seal(text) {
+    var iv = crypto.getRandomValues(new Uint8Array(12));
+    return getKey().then(function (k) { return crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, k, new TextEncoder().encode(text)); })
+      .then(function (ct) { var all = new Uint8Array(12 + ct.byteLength); all.set(iv); all.set(new Uint8Array(ct), 12); return b64(all); });
+  }
+  function open_(text) {
+    var all = Uint8Array.from(atob(text), function (c) { return c.charCodeAt(0); });
+    return getKey().then(function (k) { return crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, 12) }, k, all.slice(12)); })
+      .then(function (pt) { return new TextDecoder().decode(pt); });
+  }
+  function relayStatus() {
+    $('dot').classList.toggle('off', !(ws && ws.readyState === 1 && tvOnline));
+    $('status').textContent = !(ws && ws.readyState === 1) ? 'Connecting\u2026' : tvOnline ? 'Connected to your TV' : 'TV is offline: open Stream Goat on the TV';
+  }
+  function connectRelay() {
+    if (!relay || (ws && ws.readyState <= 1)) return;
+    ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?role=phone&room=' + encodeURIComponent(relay.r));
+    ws.onopen = function () { backoff = 1000; relayStatus(); wsWait.splice(0).forEach(function (f) { f(); }); };
+    ws.onmessage = function (e) {
+      if (typeof e.data !== 'string') return;
+      if (e.data.charAt(0) === '{') { try { var c = JSON.parse(e.data); if (c.t === 'tv') { tvOnline = c.on; relayStatus(); } } catch (x) {} return; }
+      open_(e.data).then(function (t) {
+        var m = JSON.parse(t), p = pending[m.id]; if (!p) return;
+        delete pending[m.id]; clearTimeout(p.timer); tvOnline = true; relayStatus();
+        if (m.s === 200) p.ok(m.b || {}); else p.fail(new Error((m.b && m.b.error) || 'Error'));
+      }).catch(function () {});
+    };
+    ws.onclose = function () { relayStatus(); setTimeout(connectRelay, backoff); backoff = Math.min(backoff * 2, 15000); };
+  }
+  function relayApi(path, body) {
+    return new Promise(function (ok, fail) {
+      var id = b64(crypto.getRandomValues(new Uint8Array(12)));
+      var msg = JSON.stringify({ id: id, ts: Date.now(), m: body ? 'POST' : 'GET', p: path, b: body || {} });
+      var go = function () {
+        seal(msg).then(function (enc) {
+          pending[id] = { ok: ok, fail: fail, timer: setTimeout(function () { delete pending[id]; tvOnline = false; relayStatus(); fail(new Error('The TV didn\u2019t answer')); }, 8000) };
+          ws.send(enc);
+        }).catch(fail);
+      };
+      if (ws && ws.readyState === 1) go(); else { wsWait.push(go); connectRelay(); }
+    });
+  }
+
   function api(path, body) {
+    if (relay) return relayApi(path, body);
     var opts = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ token: token }, body)) } : {};
     var url = body ? path : path + (path.indexOf('?') < 0 ? '?' : '&') + 'token=' + encodeURIComponent(token);
     return fetch(url, opts).then(function (r) {
@@ -306,6 +361,7 @@
   }
   function unpair() {
     token = ''; localStorage.removeItem(TOKEN); stopPoll();
+    if (relay) { localStorage.removeItem(RELAY); relay = null; if (ws) ws.close(); }
     $('connect').classList.remove('hidden'); $('tabs').classList.add('hidden'); $('away').classList.add('hidden');
     ['remote', 'playing', 'keyboard'].forEach(function (t) { $('tab-' + t).classList.add('hidden'); });
     $('status').textContent = 'Not connected'; $('dot').classList.add('off');
@@ -465,14 +521,21 @@
   }
 
   // ---------- polling ----------
-  function poll() { if (!token) return; api('/state').then(render).catch(function () {}); }
+  function poll() { if (!token && !relay) return; api('/state').then(render).catch(function () {}); }
   function startPoll() { stopPoll(); poll(); pollTimer = setInterval(function () { if (document.visibilityState === 'visible') poll(); }, 1000); }
   function stopPoll() { clearInterval(pollTimer); pollTimer = null; }
   document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') poll(); });
 
   // ---------- start ----------
   var c = new URLSearchParams(location.search).get('c');
-  if (token) { history.replaceState(null, '', '/'); showApp(); }
+  if (relay) { connectRelay(); relayStatus(); showApp(); }
+  else if (location.protocol === 'https:') {
+    // The internet page without a room: scan the TV's code.
+    $('connect').classList.remove('hidden');
+    $('codes').classList.add('hidden'); $('pairBtn').classList.add('hidden');
+    $('connect').querySelector('p').innerHTML = 'Scan the QR code shown on the TV in<br>Settings \u2192 Phone remote with your phone\u2019s camera.';
+  }
+  else if (token) { history.replaceState(null, '', '/'); showApp(); }
   else {
     $('connect').classList.remove('hidden');
     if (c && /^\d{4}$/.test(c)) fill(c); else boxes[0].focus();

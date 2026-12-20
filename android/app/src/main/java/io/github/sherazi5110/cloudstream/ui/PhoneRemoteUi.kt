@@ -35,46 +35,59 @@ import io.github.sherazi5110.cloudstream.Settings
 internal fun PhoneRemoteSection() {
     var on by remember { mutableStateOf(Settings.phoneRemote) }
     var failed by remember { mutableStateOf(false) }
-    SwitchRow("Phone remote", "Control this app from your phone's browser: arrows and OK, the player, the volume, and typing into any text box.", on) {
+    SwitchRow("Phone remote", "Control this app from your phone's browser, from any network: arrows and OK, the player, the volume, and typing into any text box.", on) {
         on = it
         PhoneRemote.setEnabled(it)
         failed = it && !PhoneRemote.running
     }
     if (failed) Hint("Couldn't start it (no free port). Turn it off and on again.")
     if (!on || !PhoneRemote.running) {
-        Hint("Turn it on, then scan the QR code with a phone on the same Wi-Fi as this device.")
+        Hint("Turn it on, then scan the QR code with your phone.")
         return
     }
     // Checked again every few seconds: a network that connects (or changes) after this page opened shows up.
     var tick by remember { mutableStateOf(0) }
+    var linkVersion by remember { mutableStateOf(0) }
     androidx.compose.runtime.LaunchedEffect(Unit) { while (true) { kotlinx.coroutines.delay(3000); tick++ } }
     val address = remember(tick, PhoneRemote.port) { PhoneRemote.address }
     val url = address?.let { "$it/?c=${PhoneRemote.code}" }
     // Checked again with the page (coming back from Android's settings screen).
     val canOpen = remember(tick) { PhoneRemote.canOpenFromBackground() }
-    Heading("Connect a phone")
+    Heading("Connect a phone (any network)")
+    // Over the internet: works from mobile data or another Wi-Fi too. The QR code holds the encryption key.
+    val relayUrl = remember(tick, linkVersion) { io.github.sherazi5110.cloudstream.RemoteRelay.phoneUrl }
+    Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
+        val bitmap = remember(relayUrl) { qrBitmap(relayUrl, 520).asImageBitmap() }
+        Image(bitmap, "QR code to open the remote on your phone", Modifier.size(190.dp)
+            .background(Color.White, RoundedCornerShape(12.dp)).padding(8.dp))
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Scan the code with your phone's camera. That's all: no code to type, and the phone doesn't need to be on the same Wi-Fi.",
+                style = MaterialTheme.typography.bodyMedium)
+            val on = io.github.sherazi5110.cloudstream.RemoteRelay.connected
+            Text(if (on) "● Ready" else "● Connecting to the internet…", style = MaterialTheme.typography.bodyMedium,
+                color = if (on) Color(0xFF4ADE80) else Palette.muted, fontWeight = FontWeight.Bold)
+            Hint("Keep the code private: anyone who scans it can control this app. What the phone sends is encrypted with a key that's only in the code.")
+        }
+    }
+    PillButton("New code (unpairs phones)", Icons.Filled.Refresh, Modifier.padding(top = 10.dp), primary = false, compact = true) {
+        io.github.sherazi5110.cloudstream.RemoteRelay.newLink(); linkVersion++
+    }
+
+    Heading("Or on the same Wi-Fi")
     if (url == null) {
-        Text("Looking for this device's Wi-Fi address… If it doesn't show, check that this device is on Wi-Fi or Ethernet (a phone's hotspot works too).",
-            style = MaterialTheme.typography.bodyMedium, color = Palette.error)
+        Text("This device's Wi-Fi address wasn't found, so use the code above.", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
         // What each way of finding the address saw (for a photo when it doesn't work on a device).
         io.github.sherazi5110.cloudstream.HomeNetwork.details.takeIf { it.isNotBlank() }?.let {
             Text("Details: " + it.replace("\n", " · "), style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(top = 4.dp))
         }
     } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(24.dp), verticalAlignment = Alignment.CenterVertically) {
-            val bitmap = remember(url) { qrBitmap(url, 480).asImageBitmap() }
-            Image(bitmap, "QR code to open the remote on your phone", Modifier.size(180.dp)
-                .background(Color.White, RoundedCornerShape(12.dp)).padding(8.dp))
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("1. Scan the code with your phone's camera.", style = MaterialTheme.typography.bodyMedium)
-                Text("2. Enter this code on the phone:", style = MaterialTheme.typography.bodyMedium)
-                Text(PhoneRemote.code, fontSize = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp, color = Palette.accent)
-                Text("No camera? Open", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-                Text(address.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
+        Text("On the phone open", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+        Text(address.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("and enter ", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+            Text(PhoneRemote.code, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp, color = Palette.accent)
+            PillButton("New code", Icons.Filled.Refresh, Modifier.padding(start = 16.dp), primary = false, compact = true) { PhoneRemote.newCode() }
         }
-        PillButton("New code", Icons.Filled.Refresh, Modifier.padding(top = 10.dp), primary = false, compact = true) { PhoneRemote.newCode() }
-        Hint("A new code stops others pairing with the old one; phones already paired stay paired.")
     }
     Heading("When Stream Goat isn't open")
     Hint("The remote keeps running in the background (a quiet notification shows it), and starts again when this device turns on. " +
@@ -104,7 +117,7 @@ internal fun PhoneRemoteSection() {
             Box { PillButton("Remove", Icons.Filled.Delete, primary = false, compact = true) { PhoneRemote.remove(phone) } }
         }
     }
-    Hint("Only devices on your home network can open the remote, and only after entering the code. Remove a phone to unpair it.")
+    Hint("Phones paired on the same Wi-Fi. Remove one to unpair it; phones paired with the QR code above are unpaired with New code.")
 }
 
 private fun ago(at: Long): String {
