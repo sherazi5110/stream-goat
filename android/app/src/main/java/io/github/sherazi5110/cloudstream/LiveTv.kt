@@ -127,16 +127,21 @@ object LiveTv {
     suspend fun add(kind: Kind, url: String, name: String? = null, epgUrl: String? = null, user: String? = null, pass: String? = null): Pair<Source, Int> {
         if (kind == Kind.STREMIO) {
             // A TV add-on is an ordinary Stremio add-on; its TV catalogs are routed here.
-            val addon = StremioAddons.install(url)
+            val addon = StremioAddons.install(cleanAddress(url))
             if (addon.manifest.catalogs.none { isTvType(it.type) }) throw IllegalArgumentException("${addon.manifest.name} has no TV channel catalogs (it was added to Extensions → Stremio add-ons)")
             val source = sources().first { it.id == "stremio:" + addon.manifest.id }
             return source to load(source, force = true).size
         }
-        val clean = rawGithub(url.trim().trimEnd('/'))
+        val clean = rawGithub(cleanAddress(url).trimEnd('/'))
+        // One channel's own stream (…/chunks.m3u8, …/live.ts) under "Xtream Codes" with no login: it's a playlist
+        // address, not a server; added as an M3U (which makes a stream into one channel).
+        if (kind == Kind.XTREAM && user.isNullOrBlank() && Regex("\\.(m3u8?|ts|mp4|mkv)$", RegexOption.IGNORE_CASE).containsMatchIn(clean.substringBefore('?')))
+            return add(Kind.M3U, clean, name, epgUrl)
         if (!clean.startsWith("http://") && !clean.startsWith("https://") && !clean.startsWith("file:")) throw IllegalArgumentException("Enter an address starting with http:// or https://")
         val id = MessageDigest.getInstance("SHA-1").digest("$kind|$clean|$user".toByteArray()).take(6).joinToString("") { "%02x".format(it) }
         val label = name?.takeIf { it.isNotBlank() }
-            ?: if (clean.startsWith("file:")) File(java.net.URI(clean)).nameWithoutExtension else java.net.URI(clean).host?.removePrefix("www.") ?: "Playlist"
+            ?: if (clean.startsWith("file:")) File(java.net.URI(clean)).nameWithoutExtension
+            else (runCatching { java.net.URI(clean).host }.getOrNull() ?: android.net.Uri.parse(clean).host)?.removePrefix("www.") ?: "Playlist"
         val source = Source(id, kind, label, clean, epgUrl?.trim()?.ifBlank { null }, user?.trim(), pass)
         val list = try { fetch(source) } catch (e: java.io.IOException) { throw IllegalArgumentException(whyNot(clean, e), e) }
         if (list.isEmpty()) throw IllegalArgumentException("No channels found at that address")
@@ -300,7 +305,11 @@ object LiveTv {
             if (head.startsWith("<!doctype html") || head.startsWith("<html") || (head.startsWith("<") && "#extinf" !in body.take(20000).lowercase()))
                 throw IllegalArgumentException("That address is a web page, not a playlist. Use the playlist file's own address (it usually ends in .m3u or .m3u8; on GitHub, the \"Raw\" button).")
             prefs.edit().putString("guide_of_${source.id}", playlistGuide(body).orEmpty()).apply()
-            parseM3u(source.id, body)
+            // Not a list of channels but one channel's own stream (an HLS playlist of video chunks or qualities):
+            // that address is the channel.
+            if (isHlsStream(body)) listOf(Channel(source.id + ":" + hex(source.url.hashCode()), source.id, source.name, null, null,
+                source.url, emptyMap(), null, null, 1, false, emptyList()))
+            else parseM3u(source.id, body)
         }
         Kind.XTREAM -> xtream(source)
         Kind.STREMIO -> stremio(source)
@@ -333,6 +342,20 @@ object LiveTv {
         prefs.edit().putString(key, found.orEmpty()).apply()
         return found
     }
+
+    /** An HLS stream's own playlist (chunks or qualities), not a list of channels. */
+    internal fun isHlsStream(body: String): Boolean = body.lineSequence().take(400).any {
+        val l = it.trim()
+        l.startsWith("#EXT-X-TARGETDURATION", true) || l.startsWith("#EXT-X-STREAM-INF", true) || l.startsWith("#EXT-X-MEDIA-SEQUENCE", true)
+    }
+
+    /**
+     * An address as pasted: copying from chats and web pages brings invisible characters (zero-width spaces, line
+     * breaks, a byte-order mark) that made "Illegal character in path"; they're removed and spaces become %20.
+     */
+    internal fun cleanAddress(url: String): String = url
+        .filterNot { it.isISOControl() || it in "\u200B\u200C\u200D\u2060\uFEFF\u00AD" }
+        .trim().replace(Regex("\\s"), "%20")
 
     /** Why a playlist address couldn't be read, in words (not "Unable to resolve host…"). */
     private fun whyNot(url: String, e: java.io.IOException): String {
