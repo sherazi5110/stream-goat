@@ -8,7 +8,7 @@
 // code after "#" (never sent to any server), so it can't read or change them.
 import { DurableObject } from "cloudflare:workers";
 
-const PAGE_URL = "https://raw.githubusercontent.com/sherazi5110/stream-goat/3dbb98950d282aaeff0513cb1184dfe98a874c4c/android/app/src/main/assets/remote/index.html";
+const PAGE_URL = "https://raw.githubusercontent.com/sherazi5110/stream-goat/41b40b7313b7a7c126bad0bd3b0269100083a305/android/app/src/main/assets/remote/index.html";
 let page = null;
 
 async function loadPage() {
