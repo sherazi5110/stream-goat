@@ -138,7 +138,7 @@ object LiveTv {
         val label = name?.takeIf { it.isNotBlank() }
             ?: if (clean.startsWith("file:")) File(java.net.URI(clean)).nameWithoutExtension else java.net.URI(clean).host?.removePrefix("www.") ?: "Playlist"
         val source = Source(id, kind, label, clean, epgUrl?.trim()?.ifBlank { null }, user?.trim(), pass)
-        val list = fetch(source)
+        val list = try { fetch(source) } catch (e: java.io.IOException) { throw IllegalArgumentException(whyNot(clean, e), e) }
         if (list.isEmpty()) throw IllegalArgumentException("No channels found at that address")
         save(saved().filterNot { it.id == id } + source)
         store(source, list)
@@ -332,6 +332,24 @@ object LiveTv {
         }.getOrElse { return null }
         prefs.edit().putString(key, found.orEmpty()).apply()
         return found
+    }
+
+    /** Why a playlist address couldn't be read, in words (not "Unable to resolve host…"). */
+    private fun whyNot(url: String, e: java.io.IOException): String {
+        val host = runCatching { java.net.URI(url).host }.getOrNull() ?: "that site"
+        val code = Regex("^HTTP (\\d{3})").find(e.message.orEmpty())?.groupValues?.get(1)?.toIntOrNull()
+        return when {
+            e is java.net.UnknownHostException -> "$host doesn't exist any more, or your internet is off. If the internet works, the playlist's site is gone: ask whoever shared it for a new link"
+            e is java.net.ConnectException || e is java.net.NoRouteToHostException -> "$host isn't answering. The site may be down: try again later or ask for a new link"
+            e is java.net.SocketTimeoutException -> "$host took too long to answer. Try again later"
+            e is javax.net.ssl.SSLException -> "$host's secure connection failed (its certificate may be broken or expired)"
+            code == 404 || code == 400 -> "The playlist isn't at that address any more (error $code): it was moved or deleted"
+            code == 401 || code == 403 -> "That playlist isn't public (error $code): it needs a login or the link has expired"
+            code == 429 -> "$host is refusing for now: too many downloads. Try again later"
+            code == 540 || code == 503 || code == 502 -> "$host is down or paused (error $code). Try again later or ask for a new link"
+            code != null -> "$host answered with error $code"
+            else -> "Couldn't read the playlist: ${e.message ?: e.javaClass.simpleName}"
+        }
     }
 
     /** GitHub page links to a file ("…/blob/…") become the file itself (raw.githubusercontent.com). */
