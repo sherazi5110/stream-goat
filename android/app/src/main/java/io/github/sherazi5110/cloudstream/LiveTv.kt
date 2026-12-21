@@ -132,6 +132,14 @@ object LiveTv {
             val source = sources().first { it.id == "stremio:" + addon.manifest.id }
             return source to load(source, force = true).size
         }
+        // The playlist itself pasted into the address box (its text, not its address): kept as a file and added.
+        if (kind != Kind.XTREAM && url.contains("#EXTINF", true)) {
+            val text = pastedPlaylist(url)
+            val dir = File(App.context.filesDir, "livetv-files").apply { mkdirs() }
+            val file = File(dir, "pasted-" + hex(text.hashCode()) + ".m3u").apply { writeText(text) }
+            val title = Regex("^#PLAYLIST:(.+)$", setOf(RegexOption.MULTILINE, RegexOption.IGNORE_CASE)).find(text)?.groupValues?.get(1)?.trim()
+            return add(Kind.M3U, file.toURI().toString(), name?.ifBlank { null } ?: title ?: "Pasted playlist", epgUrl)
+        }
         val clean = rawGithub(cleanAddress(url).trimEnd('/'))
         // One channel's own stream (…/chunks.m3u8, …/live.ts) under "Xtream Codes" with no login: it's a playlist
         // address, not a server; added as an M3U (which makes a stream into one channel).
@@ -341,6 +349,18 @@ object LiveTv {
         }.getOrElse { return null }
         prefs.edit().putString(key, found.orEmpty()).apply()
         return found
+    }
+
+    /**
+     * A playlist pasted as text. A one-line text box can join its lines together, so each "#EXT…" tag and each address
+     * that isn't inside quotes (tvg-logo="https://…") starts a line again.
+     */
+    internal fun pastedPlaylist(text: String): String {
+        val t = text.replace("\r", "").filterNot { it in "\u200B\u200C\u200D\u2060\uFEFF" }
+        if (t.lines().count { it.trim().startsWith("#EXTINF", true) } > 0 && '\n' in t) return t
+        return t.replace(Regex("\\s*(#EXT|#PLAYLIST)"), "\n$1")
+            .replace(Regex("(?<![=\"'(/])\\s*((?:https?|rtmp|rtsp|udp)://)"), "\n$1")
+            .trim()
     }
 
     /** An HLS stream's own playlist (chunks or qualities), not a list of channels. */

@@ -209,7 +209,7 @@ object PhoneRemote {
             method == "POST" && path == "/text" -> {
                 if (!appVisible) { onMain { bringToFront() }; 200 to JSONObject().put("ok", false).put("error", "Opening Stream Goat on the TV: type again in a moment") }
                 else {
-                    val into = onMain { text(o.optString("text").take(2000), o.optBoolean("submit")) }
+                    val into = onMain { text(o.optString("text").take(40_000), o.optBoolean("submit")) }
                     200 to JSONObject().put("ok", true).put("into", into ?: "search")
                 }
             }
