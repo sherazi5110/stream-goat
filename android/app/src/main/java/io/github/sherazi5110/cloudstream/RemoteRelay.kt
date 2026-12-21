@@ -29,8 +29,11 @@ import javax.crypto.spec.SecretKeySpec
  * "New link" in Settings makes a new room and key, which unpairs every phone.
  */
 object RemoteRelay {
-    /** The relay (a Cloudflare Worker). */
-    const val BASE = "https://stream-goat-remote.hmzsyedali.workers.dev"
+    /**
+     * The relay: a Cloudflare Pages address in front of the Worker (`relay/`), so the link has no account name in it.
+     * The Worker's own workers.dev address still works for phones that saved it.
+     */
+    const val BASE = "https://stream-goat-remote.pages.dev"
 
     var connected by mutableStateOf(false)
         private set

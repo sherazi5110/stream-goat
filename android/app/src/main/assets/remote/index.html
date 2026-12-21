@@ -111,6 +111,47 @@
   .away small { display: block; color: var(--muted); font-size: 12px; }
   .away .primary { padding: 10px 14px; font-size: 14px; white-space: nowrap; }
   .mode { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--accent); margin: 0 4px 10px; }
+  .quick { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+  .quick .key { height: 60px; }
+  .ext { display: flex; align-items: center; gap: 12px; width: 100%; padding: 12px 16px; border-radius: 18px; margin-bottom: 14px; text-align: left; }
+  .ext div { flex: 1; min-width: 0; }
+  .ext b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ext small { color: var(--muted); font-size: 12px; }
+  .ext svg { width: 20px; height: 20px; color: var(--muted); }
+  /* A list to choose from (sources, quality, audio, subtitles, extensions) */
+  .sheet { position: fixed; inset: 0; z-index: 20; background: rgba(0,0,0,0.5); display: flex; align-items: flex-end; justify-content: center; }
+  .sheet .panel { width: 100%; max-width: 460px; max-height: 75vh; display: flex; flex-direction: column; background: #141826; border: 1px solid var(--line);
+    border-radius: 24px 24px 0 0; padding: 16px 12px calc(env(safe-area-inset-bottom) + 12px); }
+  .sheet h2 { font-size: 18px; margin: 4px 8px 10px; display: flex; justify-content: space-between; align-items: center; }
+  .sheet h2 button { color: var(--muted); font-size: 14px; font-weight: 600; padding: 6px 10px; }
+  .sheet .list { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .sheet .opt { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 13px 12px; border-radius: 14px; }
+  .sheet .opt:active { background: rgba(255,255,255,0.08); }
+  .sheet .opt div { flex: 1; min-width: 0; }
+  .sheet .opt small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .sheet .opt .tick { width: 22px; height: 22px; border-radius: 50%; border: 2px solid var(--line); flex: none; }
+  .sheet .opt.on .tick { border-color: var(--accent); background: radial-gradient(var(--accent) 45%, transparent 50%); }
+  .sheet .opt.on b { color: var(--accent); }
+  .sheet .none { color: var(--muted); text-align: center; padding: 30px 10px; }
+  /* Keyboard tab: small remote keys on top, the full keyboard below */
+  .mpad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin-bottom: 14px; }
+  .mpad button { height: 48px; border-radius: 14px; display: grid; place-items: center; font-size: 13px; color: var(--muted); }
+  .mpad button svg { width: 22px; height: 22px; color: var(--text); }
+  .mpad .okk { background: var(--accent); color: var(--on-accent); font-weight: 800; font-size: 15px; }
+  .mpad button:active { background: rgba(255,255,255,0.14); }
+  .tools { display: flex; gap: 8px; margin: 0 0 10px; flex-wrap: wrap; }
+  .tools button { padding: 8px 12px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .tools button.on { background: var(--accent); color: var(--on-accent); }
+  .kbd { display: flex; flex-direction: column; gap: 7px; margin-bottom: 18px; touch-action: manipulation; }
+  .kbd .r { display: flex; gap: 5px; justify-content: center; }
+  .kbd button { flex: 1 1 0; min-width: 0; height: 46px; border-radius: 10px; background: rgba(255,255,255,0.10); font-size: 19px; display: grid; place-items: center; }
+  .kbd button.w { flex: 1.5 1 0; font-size: 14px; font-weight: 600; background: rgba(255,255,255,0.05); }
+  .kbd button.sp { flex: 4 1 0; font-size: 14px; color: var(--muted); }
+  .kbd button.go { background: var(--accent); color: var(--on-accent); }
+  .kbd button.on { background: var(--text); color: var(--bg); }
+  .kbd button.half { flex: 0.5 1 0; visibility: hidden; }
+  .kbd button:active { background: rgba(255,255,255,0.28); }
+  .kbd svg { width: 22px; height: 22px; }
   .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 100px); transform: translateX(-50%); background: #262c42;
     padding: 10px 16px; border-radius: 999px; font-size: 14px; opacity: 0; transition: opacity .2s; pointer-events: none; white-space: nowrap; }
   .toast.show { opacity: 1; }
@@ -141,6 +182,16 @@
   <symbol id="i-remote" viewBox="0 0 24 24"><path d="M15 9H9a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h6a1 1 0 0 0 1-1V10a1 1 0 0 0-1-1zm-3 6a2 2 0 1 1 0-4 2 2 0 0 1 0 4zM7.05 6.05l1.41 1.41a5 5 0 0 1 7.08 0l1.41-1.41a7 7 0 0 0-9.9 0zM12 1C8.96 1 6.21 2.23 4.22 4.22l1.41 1.41a9 9 0 0 1 12.73 0l1.41-1.41A10.96 10.96 0 0 0 12 1z"/></symbol>
   <symbol id="i-kbd" viewBox="0 0 24 24"><path d="M20 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zm-9 3h2v2h-2zm0 3h2v2h-2zM8 8h2v2H8zm0 3h2v2H8zm-1 2H5v-2h2zm0-3H5V8h2zm9 7H8v-2h8zm0-4h-2v-2h2zm0-3h-2V8h2zm3 3h-2v-2h2zm0-3h-2V8h2z"/></symbol>
   <symbol id="i-history" viewBox="0 0 24 24"><path d="M13 3a9 9 0 0 0-9 9H1l3.9 3.9.1.1L9 12H6a7 7 0 1 1 2.1 5l-1.4 1.4A9 9 0 1 0 13 3zm-1 5v5l4.3 2.5.7-1.2-3.5-2.1V8z"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><path d="M19.4 13a7.6 7.6 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7.3 7.3 0 0 0-1.7-1L15 3h-4l-.4 2.7a7.3 7.3 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.6 7.6 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7.3 7.3 0 0 0 1.7 1L11 21h4l.4-2.7a7.3 7.3 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z" transform="translate(-1 0)"/></symbol>
+  <symbol id="i-ext" viewBox="0 0 24 24"><path d="M20.5 11H19V7a2 2 0 0 0-2-2h-4V3.5a2.5 2.5 0 0 0-5 0V5H4a2 2 0 0 0-2 2v3.8h1.5a2.7 2.7 0 0 1 0 5.4H2V20a2 2 0 0 0 2 2h3.8v-1.5a2.7 2.7 0 0 1 5.4 0V22H17a2 2 0 0 0 2-2v-4h1.5a2.5 2.5 0 0 0 0-5z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><path d="M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 14 15.5l.3.3v.8l5 5 1.5-1.5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/></symbol>
+  <symbol id="i-pp" viewBox="0 0 24 24"><path d="M3 5v14l8-7zm10 0h3v14h-3zm5 0h3v14h-3z"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 13h2v-2H3zm0 4h2v-2H3zm0-8h2V7H3zm4 4h14v-2H7zm0 4h14v-2H7zM7 7v2h14V7z"/></symbol>
+  <symbol id="i-hq" viewBox="0 0 24 24"><path d="M19 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2zm-8 11H9.5v-2h-2v2H6V9h1.5v2.5h2V9H11zm7-1a1 1 0 0 1-1 1h-.8v1.5h-1.5V15H14a1 1 0 0 1-1-1v-4a1 1 0 0 1 1-1h3a1 1 0 0 1 1 1zm-3.5-.5h2v-3h-2z"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M10 6 8.6 7.4l4.6 4.6-4.6 4.6L10 18l6-6z"/></symbol>
+  <symbol id="i-bksp" viewBox="0 0 24 24"><path d="M22 3H7c-.7 0-1.2.4-1.6.9L0 12l5.4 8.1c.4.5.9.9 1.6.9h15a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2zm-3 12.6L17.6 17 14 13.4 10.4 17 9 15.6l3.6-3.6L9 8.4 10.4 7l3.6 3.6L17.6 7 19 8.4 15.4 12z"/></symbol>
+  <symbol id="i-shift" viewBox="0 0 24 24"><path d="M12 3 3 12h5v8h8v-8h5zm2 7v8h-4v-8H7.8L12 5.8l4.2 4.2z"/></symbol>
+  <symbol id="i-enter" viewBox="0 0 24 24"><path d="M19 7v4H5.8l3.6-3.6L8 6l-6 6 6 6 1.4-1.4L5.8 13H21V7z"/></symbol>
 </svg>
 
 <div class="app">
@@ -186,6 +237,13 @@
       <button class="key glass" data-key="home"><svg><use href="#i-home"/></svg>Home</button>
       <button class="key glass" data-key="menu"><svg><use href="#i-menu"/></svg>Menu</button>
     </div>
+    <div class="quick">
+      <button class="key glass" id="qPlay"><svg><use href="#i-pp"/></svg>Play/Pause</button>
+      <button class="key glass" data-go="search"><svg><use href="#i-search"/></svg>Search</button>
+      <button class="key glass" data-go="extensions"><svg><use href="#i-ext"/></svg>Extensions</button>
+      <button class="key glass" data-go="settings"><svg><use href="#i-gear"/></svg>Settings</button>
+    </div>
+    <button class="ext glass" id="extBtn"><svg><use href="#i-ext"/></svg><div><small>Extension on Home</small><b id="extName">Choose…</b></div><svg><use href="#i-chev"/></svg></button>
     <div class="vol glass">
       <button class="round" data-vol="down" aria-label="Volume down"><svg><use href="#i-minus"/></svg></button>
       <button class="label" data-vol="mute"><svg style="width:20px;height:20px"><use href="#i-vol"/></svg>Volume · tap to mute</button>
@@ -217,10 +275,17 @@
         <button class="chip accent hidden" data-p="skip" id="skipBtn"><svg><use href="#i-skip"/></svg><span id="skipLabel">Skip intro</span></button>
         <button class="chip glass hidden" data-p="next" id="nextBtn"><svg><use href="#i-next"/></svg>Next episode</button>
       </div>
-      <h3>On the TV</h3>
+      <div class="vol glass">
+        <button class="round" data-vol="down" aria-label="Volume down"><svg><use href="#i-minus"/></svg></button>
+        <button class="label" data-vol="mute"><svg style="width:20px;height:20px"><use href="#i-vol"/></svg>Volume · tap to mute</button>
+        <button class="round" data-vol="up" aria-label="Volume up"><svg><use href="#i-plus"/></svg></button>
+      </div>
+      <h3>Choose</h3>
       <div class="chips">
-        <button class="chip glass" data-p="subtitles"><svg><use href="#i-cc"/></svg>Subtitles</button>
-        <button class="chip glass" data-p="audio"><svg><use href="#i-audio"/></svg>Audio</button>
+        <button class="chip glass" data-opt="sources"><svg><use href="#i-list"/></svg>Sources</button>
+        <button class="chip glass" data-opt="quality"><svg><use href="#i-hq"/></svg>Quality</button>
+        <button class="chip glass" data-opt="audio"><svg><use href="#i-audio"/></svg>Audio</button>
+        <button class="chip glass" data-opt="subtitles"><svg><use href="#i-cc"/></svg>Subtitles</button>
       </div>
       <h3>Speed</h3>
       <div class="chips" id="speeds"></div>
@@ -229,12 +294,34 @@
 
   <!-- Keyboard -->
   <section class="hidden" id="tab-keyboard">
+    <div class="mpad">
+      <button class="glass" data-key="back" aria-label="Back"><svg><use href="#i-back"/></svg></button>
+      <button class="glass" data-vol="down" aria-label="Volume down"><svg><use href="#i-minus"/></svg></button>
+      <button class="glass" data-key="up" aria-label="Up"><svg><use href="#i-up"/></svg></button>
+      <button class="glass" data-vol="up" aria-label="Volume up"><svg><use href="#i-plus"/></svg></button>
+      <button class="glass" data-key="home" aria-label="Home"><svg><use href="#i-home"/></svg></button>
+      <button class="glass" id="mPlay" aria-label="Play or pause"><svg><use href="#i-pp"/></svg></button>
+      <button class="glass" data-key="left" aria-label="Left"><svg><use href="#i-left"/></svg></button>
+      <button class="okk" data-key="ok">OK</button>
+      <button class="glass" data-key="right" aria-label="Right"><svg><use href="#i-right"/></svg></button>
+      <button class="glass" data-key="menu" aria-label="Menu"><svg><use href="#i-menu"/></svg></button>
+      <span></span><span></span>
+      <button class="glass" data-key="down" aria-label="Down"><svg><use href="#i-down"/></svg></button>
+      <span></span><span></span>
+    </div>
     <div class="mode" id="mode">Typing into Search</div>
     <form class="field glass" id="kbForm" autocomplete="off">
-      <input id="kb" type="search" placeholder="Search on the TV…" enterkeyhint="search" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <input id="kb" type="text" inputmode="none" placeholder="Search on the TV…" enterkeyhint="search" autocapitalize="off" autocorrect="off" spellcheck="false">
       <button class="primary" type="submit" id="kbGo">Search</button>
     </form>
-    <p class="note" id="kbNote">What you type shows on the TV as you type. Select a text box on the TV (an address, a name, a password) to type into it instead.</p>
+    <div class="tools">
+      <button class="glass" id="tPaste">Paste</button>
+      <button class="glass" id="tClear">Clear</button>
+      <button class="glass" id="tPhone">Phone keyboard</button>
+      <button class="glass hidden" id="tShow">Show</button>
+    </div>
+    <div class="kbd" id="kbd"></div>
+    <p class="note" id="kbNote">Select any text box on the TV (an address, a name, a password) and type it here: the box on the TV changes as you type. With no box selected, this searches.</p>
     <h3 id="recentTitle">Recent</h3>
     <div class="recent" id="recent"></div>
   </section>
@@ -245,6 +332,7 @@
   <button data-tab="playing"><svg><use href="#i-play"/></svg>Playing</button>
   <button data-tab="keyboard"><svg><use href="#i-kbd"/></svg>Keyboard</button>
 </nav></div>
+<div class="sheet hidden" id="sheet"><div class="panel"><h2><span id="sheetTitle"></span><button id="sheetClose">Close</button></h2><div class="list" id="sheetList"></div></div></div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -376,7 +464,7 @@
     tab = t;
     ['remote', 'playing', 'keyboard'].forEach(function (x) { $('tab-' + x).classList.toggle('hidden', x !== t); });
     Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) { b.classList.toggle('on', b.dataset.tab === t); });
-    if (t === 'keyboard') { renderRecent(); needReset = true; $('kb').value = ''; if (fieldMode) $('recentTitle').classList.add('hidden'); }
+    if (t === 'keyboard') { renderRecent(); load(); }
   }
   Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) { b.onclick = function () { buzz(); select(b.dataset.tab); }; });
 
@@ -399,6 +487,54 @@
   Array.prototype.forEach.call(document.querySelectorAll('[data-vol]'), function (b) {
     b.onclick = function () { buzz(); api('/volume', { dir: b.dataset.vol }).catch(function () {}); };
   });
+  // Play/pause: the player's, else the remote's media key.
+  function playPause() { buzz(); if (state) player({ action: 'toggle' }); else press('playpause'); }
+  $('qPlay').onclick = playPause;
+  $('mPlay').addEventListener('pointerdown', function (e) { e.preventDefault(); playPause(); });
+  Array.prototype.forEach.call(document.querySelectorAll('[data-go]'), function (b) {
+    b.onclick = function () { buzz(); go({ to: b.dataset.go }); };
+  });
+  function go(o) { return api('/go', o).then(function (j) { if (j.ok === false && j.error) toast(j.error); setTimeout(poll, 600); }).catch(function () {}); }
+
+  // A list to choose from.
+  function sheet(title, items, empty, onPick) {
+    $('sheetTitle').textContent = title;
+    var list = $('sheetList'); list.innerHTML = '';
+    if (!items.length) { var d = document.createElement('div'); d.className = 'none'; d.textContent = empty || 'Nothing to choose'; list.appendChild(d); }
+    items.forEach(function (it) {
+      var b = document.createElement('button');
+      b.className = 'opt' + (it.on ? ' on' : '');
+      b.innerHTML = '<span class="tick"></span><div><b></b><small></small></div>';
+      b.querySelector('b').textContent = it.label;
+      var sm = b.querySelector('small'); if (it.detail) sm.textContent = it.detail; else sm.remove();
+      b.onclick = function () { buzz(); closeSheet(); onPick(it); };
+      list.appendChild(b);
+    });
+    $('sheet').classList.remove('hidden');
+    var on = list.querySelector('.on'); if (on) on.scrollIntoView({ block: 'center' });
+  }
+  function closeSheet() { $('sheet').classList.add('hidden'); }
+  $('sheetClose').onclick = closeSheet;
+  $('sheet').addEventListener('click', function (e) { if (e.target === $('sheet')) closeSheet(); });
+  $('extBtn').onclick = function () {
+    buzz();
+    api('/extensions').then(function (j) {
+      sheet('Extension on Home', (j.items || []).map(function (n) { return { id: n, label: n, on: n === j.current }; }), 'No extensions with a Home page',
+        function (it) { $('extName').textContent = it.label; go({ to: 'extension', name: it.id }).then(function () { toast('Home shows ' + it.label); }); });
+    }).catch(function (e) { toast(e.message); });
+  };
+  var OPT_TITLES = { sources: 'Sources', quality: 'Quality', audio: 'Audio', subtitles: 'Subtitles' };
+  Array.prototype.forEach.call(document.querySelectorAll('[data-opt]'), function (b) {
+    b.onclick = function () {
+      buzz(); var kind = b.dataset.opt;
+      api('/options', { kind: kind }).then(function (j) {
+        if (j.error) { toast(j.error); return; }
+        sheet(OPT_TITLES[kind], j.items || [], j.empty, function (it) {
+          api('/pick', { kind: kind, id: it.id }).then(function (r) { toast(r.ok === false ? r.error : it.label); setTimeout(poll, 500); }).catch(function (e) { toast(e.message); });
+        });
+      }).catch(function (e) { toast(e.message); });
+    };
+  });
   $('mini').onclick = function (e) {
     if (e.target.closest('#miniPlay')) { buzz(); player({ action: 'toggle' }); } else select('playing');
   };
@@ -415,7 +551,7 @@
       else player({ action: p });
     };
   });
-  var SPEEDS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+  var SPEEDS = [0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2];
   SPEEDS.forEach(function (s) {
     var b = document.createElement('button');
     b.className = 'chip glass'; b.textContent = s + '\u00d7'; b.dataset.speed = s;
@@ -441,7 +577,8 @@
     if (s) {
       $('away').classList.toggle('hidden', s.visible !== false);
       $('awayNote').textContent = s.canOpen === false ? 'To open it from here, allow it on the TV: Settings \u2192 Phone remote.' : 'Any button brings it back.';
-      if (typeof s.field === 'boolean') setMode(s.field);
+      if (typeof s.field === 'boolean' && tab === 'keyboard') setMode(s.field, s.fieldId);
+      if (s.home !== undefined) $('extName').textContent = s.home || 'Choose…';
     }
     var p = s && s.playing;
     state = p || null;
@@ -469,40 +606,55 @@
   }
 
   // ---------- keyboard ----------
-  // Typing goes to the text box selected on the TV, else to Search. A new box (or mode) starts from empty.
-  var typeTimer, fieldMode = null, needReset = true;
-  function setMode(field) {
-    if (field === fieldMode) return;
-    fieldMode = field; needReset = true; $('kb').value = '';
+  // The box here mirrors the text box selected on the TV (any box), else Search: everything typed, deleted or pasted
+  // here is sent as the whole text, and the TV changes only what differs.
+  var typeTimer, fieldMode = null, fieldId = null, kb = $('kb');
+  function setMode(field, id) {
+    if (field === fieldMode && (!field || id === fieldId)) return;
+    fieldMode = field; fieldId = id;
     $('mode').textContent = field ? 'Typing into the selected box on the TV' : 'Typing into Search';
-    $('kb').placeholder = field ? 'Type here\u2026' : 'Search on the TV\u2026';
-    $('kb').setAttribute('enterkeyhint', field ? 'done' : 'search');
+    kb.placeholder = field ? 'Type here\u2026' : 'Search on the TV\u2026';
+    kb.setAttribute('enterkeyhint', field ? 'done' : 'search');
     $('kbGo').textContent = field ? 'Done' : 'Search';
     $('recentTitle').classList.toggle('hidden', field || !recent().length);
     $('recent').classList.toggle('hidden', field);
+    load();
   }
+  // What the TV's box (or Search) holds now: the phone's box starts from it.
+  function load() {
+    clearTimeout(typeTimer);
+    api('/field').then(function (j) {
+      kb.value = j.text || '';
+      var pw = !!j.password;
+      $('tShow').classList.toggle('hidden', !pw);
+      kb.type = pw && !showPw ? 'password' : 'text';
+      if (j.number && page === 'abc') { page = 'sym'; drawKeys(); }
+    }).catch(function () {});
+  }
+  var showPw = false;
+  $('tShow').onclick = function () { showPw = !showPw; kb.type = showPw ? 'text' : 'password'; $('tShow').textContent = showPw ? 'Hide' : 'Show'; };
   function send(v, submit) {
-    var r = needReset; needReset = false;
-    return api('/text', { text: v, submit: submit, reset: r }).then(function (j) {
-      if (j.ok === false && j.error) { toast(j.error); needReset = true; }
-      else if (j.into) setMode(j.into === 'field');
+    return api('/text', { text: v, submit: submit }).then(function (j) {
+      if (j.ok === false && j.error) toast(j.error);
       return j;
     });
   }
-  $('kb').addEventListener('input', function () {
+  function changed() {
     clearTimeout(typeTimer);
-    var v = $('kb').value;
-    typeTimer = setTimeout(function () { send(v, false).catch(function () {}); }, fieldMode ? 120 : 250);
-  });
-  $('kbForm').addEventListener('submit', function (e) {
-    e.preventDefault(); clearTimeout(typeTimer);
-    var v = $('kb').value;
-    if (fieldMode) { buzz(); send(v, true).then(function (j) { if (j.ok !== false) { toast('Sent to the TV'); $('kb').value = ''; needReset = true; } }).catch(function () {}); return; }
-    v = v.trim(); if (!v) return;
-    search(v); $('kb').blur();
-  });
-  function search(v) {
+    var v = kb.value;
+    typeTimer = setTimeout(function () { send(v, false).catch(function () {}); }, fieldMode ? 90 : 250);
+  }
+  kb.addEventListener('input', changed);
+  function submit() {
+    clearTimeout(typeTimer);
+    var v = kb.value;
     buzz();
+    if (fieldMode) { send(v, true).then(function (j) { if (j.ok !== false) toast('Sent to the TV'); setTimeout(load, 500); }).catch(function () {}); return; }
+    v = v.trim(); if (!v) return;
+    search(v);
+  }
+  $('kbForm').addEventListener('submit', function (e) { e.preventDefault(); submit(); kb.blur(); });
+  function search(v) {
     send(v, true).then(function (j) { if (j.ok !== false) toast('Searching on the TV'); }).catch(function () {});
     var r = recent().filter(function (x) { return x !== v; }); r.unshift(v);
     localStorage.setItem(RECENT, JSON.stringify(r.slice(0, 8))); renderRecent();
@@ -510,15 +662,90 @@
   function recent() { try { return JSON.parse(localStorage.getItem(RECENT)) || []; } catch (e) { return []; } }
   function renderRecent() {
     var list = recent(), box = $('recent'); box.innerHTML = '';
-    $('recentTitle').classList.toggle('hidden', !list.length);
+    $('recentTitle').classList.toggle('hidden', !list.length || !!fieldMode);
     list.forEach(function (v) {
       var b = document.createElement('button');
       b.innerHTML = '<svg><use href="#i-history"/></svg><span></span>';
       b.querySelector('span').textContent = v;
-      b.onclick = function () { $('kb').value = v; search(v); };
+      b.onclick = function () { kb.value = v; search(v); };
       box.appendChild(b);
     });
   }
+
+  // The keys: letters with numbers on top, and a page of symbols.
+  var page = 'abc', shift = 0, lastShift = 0;
+  var ROWS = {
+    abc: ['1234567890', 'qwertyuiop', 'asdfghjkl', '^zxcvbnm<', '#,_.@>'],
+    sym: ['1234567890', '!@#$%^&*()', '-_=+[]{};:', '\'"<>/?\\|~<', 'a`, ./>']
+  };
+  // ^ shift, < backspace, # symbols page, a letters page, _ space (on the letters page), > enter
+  function insert(t) {
+    var a = kb.selectionStart, b = kb.selectionEnd, v = kb.value;
+    if (a == null || document.activeElement !== kb) { a = b = v.length; }
+    kb.value = v.slice(0, a) + t + v.slice(b);
+    try { if (document.activeElement === kb) kb.setSelectionRange(a + t.length, a + t.length); } catch (e) {}
+    changed();
+  }
+  function backspace() {
+    var a = kb.selectionStart, b = kb.selectionEnd, v = kb.value;
+    if (a == null || document.activeElement !== kb) { a = b = v.length; }
+    if (a === b) { if (!a) return; a--; }
+    kb.value = v.slice(0, a) + v.slice(b);
+    try { if (document.activeElement === kb) kb.setSelectionRange(a, a); } catch (e) {}
+    changed();
+  }
+  function keyButton(row, ch, i, n) {
+    var b = document.createElement('button'), t = ch, held;
+    if (page === 'abc' && n === 5 && ch === '_') { b.className = 'sp'; b.textContent = 'space'; t = ' '; }
+    else if (page === 'sym' && n === 5 && ch === ' ') { b.className = 'sp'; b.textContent = 'space'; }
+    else if (ch === '^' && page === 'abc') { b.className = 'w' + (shift ? ' on' : ''); b.innerHTML = '<svg><use href="#i-shift"/></svg>'; b.setAttribute('aria-label', shift === 2 ? 'Caps lock' : 'Shift'); t = null; held = 'shift'; }
+    else if (ch === '<' && i === row.length - 1) { b.className = 'w'; b.innerHTML = '<svg><use href="#i-bksp"/></svg>'; b.setAttribute('aria-label', 'Delete'); t = null; held = 'del'; }
+    else if (ch === '>' && i === row.length - 1) { b.className = 'w go'; b.innerHTML = '<svg><use href="#i-enter"/></svg>'; b.setAttribute('aria-label', 'Enter'); t = null; held = 'enter'; }
+    else if (ch === '#' && n === 5 && i === 0) { b.className = 'w'; b.textContent = '#+='; t = null; held = 'sym'; }
+    else if (ch === 'a' && page === 'sym' && n === 5 && i === 0) { b.className = 'w'; b.textContent = 'ABC'; t = null; held = 'abc'; }
+    else { b.textContent = shift && page === 'abc' ? ch.toUpperCase() : ch; if (shift && page === 'abc') t = ch.toUpperCase(); }
+    var rep1, rep2;
+    b.addEventListener('pointerdown', function (e) {
+      e.preventDefault(); buzz();
+      if (held === 'shift') { var now = Date.now(); shift = shift === 0 ? 1 : shift === 1 && now - lastShift < 400 ? 2 : 0; lastShift = now; drawKeys(); return; }
+      if (held === 'del') { backspace(); rep1 = setTimeout(function () { rep2 = setInterval(backspace, 70); }, 450); return; }
+      if (held === 'enter') { submit(); return; }
+      if (held === 'sym' || held === 'abc') { page = held; drawKeys(); return; }
+      insert(t);
+      if (shift === 1) { shift = 0; drawKeys(); }
+    });
+    var stop = function () { clearTimeout(rep1); clearInterval(rep2); };
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (ev) { b.addEventListener(ev, stop); });
+    b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+    return b;
+  }
+  function drawKeys() {
+    var box = $('kbd'); box.innerHTML = '';
+    ROWS[page].forEach(function (row, n) {
+      var r = document.createElement('div'); r.className = 'r';
+      if (page === 'abc' && n === 2) { var h = document.createElement('button'); h.className = 'half'; r.appendChild(h); }
+      for (var i = 0; i < row.length; i++) r.appendChild(keyButton(row, row[i], i, n + 1));
+      if (page === 'abc' && n === 2) { var h2 = document.createElement('button'); h2.className = 'half'; r.appendChild(h2); }
+      box.appendChild(r);
+    });
+  }
+  drawKeys();
+  $('tClear').onclick = function () { buzz(); kb.value = ''; changed(); };
+  $('tPaste').onclick = function () {
+    buzz();
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      navigator.clipboard.readText().then(function (t) { if (t) insert(t); else toast('Nothing copied'); })
+        .catch(function () { toast('Long-press the box above, then Paste'); kb.focus(); });
+    } else { toast('Long-press the box above, then Paste'); kb.focus(); }
+  };
+  // The phone's own keyboard (for other languages, emoji, voice typing); the keys here stay too.
+  var phoneKb = false;
+  $('tPhone').onclick = function () {
+    buzz(); phoneKb = !phoneKb;
+    kb.setAttribute('inputmode', phoneKb ? 'text' : 'none');
+    $('tPhone').classList.toggle('on', phoneKb);
+    kb.blur(); if (phoneKb) setTimeout(function () { kb.focus(); }, 50);
+  };
 
   // ---------- polling ----------
   function poll() { if (!token && !relay) return; api('/state').then(render).catch(function () {}); }

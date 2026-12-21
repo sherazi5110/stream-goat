@@ -130,6 +130,9 @@ private val sharedHome by lazy {
     }
 }
 
+/** Home's state, for the phone remote (which extension Home shows). */
+internal val homeState: HomeState get() = sharedHome
+
 @Composable
 fun rememberHomeState(): HomeState {
     val state = remember { sharedHome }

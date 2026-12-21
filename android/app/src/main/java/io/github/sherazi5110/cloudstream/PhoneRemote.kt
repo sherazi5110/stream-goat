@@ -30,8 +30,9 @@ import java.util.concurrent.TimeUnit
 /**
  * Settings → Phone remote: a web page on the home network that controls the app from a phone, with no app to
  * install there. Scan the QR code on the TV, enter the 4-digit code once, and the phone is paired: arrows and OK,
- * Back, Home, Menu, the volume, typing into Search, and the player's buttons (play/pause, ±10 s, the seek bar,
- * Skip intro, Next episode, Subtitles, Audio, Speed).
+ * Back, Home, Menu, the volume, a full keyboard that types into any text box (or Search), quick buttons (Settings,
+ * Extensions, the extension on Home), and the player's controls (play/pause, ±10 s, the seek bar, Skip intro, Next
+ * episode, and choosing the source, quality, audio, subtitles and speed from the phone).
  *
  * Safety: only devices on the home network (private addresses) get an answer; pairing needs the code shown on the
  * TV, which changes after [MAX_WRONG] wrong tries (and pairing pauses for a minute); each paired phone gets its own
@@ -208,12 +209,24 @@ object PhoneRemote {
             method == "POST" && path == "/text" -> {
                 if (!appVisible) { onMain { bringToFront() }; 200 to JSONObject().put("ok", false).put("error", "Opening Stream Goat on the TV: type again in a moment") }
                 else {
-                    val into = onMain { text(o.optString("text").take(500), o.optBoolean("submit"), o.optBoolean("reset")) }
+                    val into = onMain { text(o.optString("text").take(2000), o.optBoolean("submit")) }
                     200 to JSONObject().put("ok", true).put("into", into ?: "search")
                 }
             }
+            method == "GET" && path == "/field" -> 200 to (onMain { fieldInfo() } ?: JSONObject().put("field", false))
             method == "POST" && path == "/player" -> { val msg = onMain { playerAction(o) }; 200 to JSONObject().put("ok", msg == null).put("error", msg ?: "") }
+            method == "POST" && path == "/options" -> 200 to (onMain { options(o.optString("kind")) } ?: JSONObject().put("items", JSONArray()))
+            method == "POST" && path == "/pick" -> { val msg = onMain { pick(o.optString("kind"), o.optString("id")) }; 200 to JSONObject().put("ok", msg == null).put("error", msg ?: "") }
             method == "POST" && path == "/volume" -> { onMain { volume(o.optString("dir")) }; ok }
+            method == "GET" && path == "/extensions" -> 200 to (onMain { extensions() } ?: JSONObject().put("items", JSONArray()))
+            method == "POST" && path == "/go" -> {
+                if (!appVisible) {
+                    val done = onMain { bringToFront() } == true
+                    // Done once the app is on screen.
+                    if (done) main.postDelayed({ go(o.optString("to"), o.optString("name")) }, 700)
+                    200 to JSONObject().put("ok", done).put("error", if (done) "" else "Open Stream Goat on the TV")
+                } else { val msg = onMain { go(o.optString("to"), o.optString("name")) }; 200 to JSONObject().put("ok", msg == null).put("error", msg ?: "") }
+            }
             else -> null
         }
     }
@@ -293,53 +306,102 @@ object PhoneRemote {
         activity.dispatchKeyEvent(KeyEvent(t, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0))
     }
 
-    /** What the phone has typed into the selected text box so far (to send only the changes). */
-    private var typed = ""
-    private var typingInField = false
-
     /**
-     * Typing on the phone: into the text box selected on the TV, if one is (an address, a password, a name…),
-     * else into Search, which runs it on Search. Returns where it went ("field" or "search").
+     * Typing on the phone: the phone's box mirrors the text box selected on the TV (any box: an address, a password, a
+     * name, in a dialog too), so typing, deleting and pasting there do the same on the TV. Without a selected box it
+     * goes into Search. Returns where it went ("field" or "search").
      */
-    private fun text(text: String, submit: Boolean, reset: Boolean): String {
-        val field = io.github.sherazi5110.cloudstream.ui.TvKeyboard.fieldFocused
-        if (reset || field != typingInField) typed = ""
-        typingInField = field
-        if (!field) {
-            if (Nav.tab != Tab.SEARCH || Nav.stack.isNotEmpty()) Nav.select(Tab.SEARCH)
-            Nav.searchQuery = text
-            if (submit && text.isNotBlank()) Nav.searchSubmitted = text
-            return "search"
+    private fun text(text: String, submit: Boolean): String {
+        if (io.github.sherazi5110.cloudstream.ui.TvKeyboard.setText(text, submit)) return "field"
+        if (Nav.tab != Tab.SEARCH || Nav.stack.isNotEmpty()) Nav.select(Tab.SEARCH)
+        Nav.searchQuery = text
+        if (submit && text.isNotBlank()) Nav.searchSubmitted = text
+        return "search"
+    }
+
+    /** The selected text box's text, for the phone's box to start from. */
+    private fun fieldInfo(): JSONObject {
+        val f = io.github.sherazi5110.cloudstream.ui.TvKeyboard.field() ?: return JSONObject().put("field", false).put("text", Nav.searchQuery)
+        return JSONObject().put("field", true).put("text", f.text).put("password", f.password).put("number", f.number).put("multi", f.multiLine)
+    }
+
+    /** Quick buttons: open a part of the app, or show another extension on Home. Null when done. */
+    private fun go(to: String, name: String): String? {
+        when (to) {
+            "home" -> Nav.select(Tab.HOME)
+            "search" -> Nav.select(Tab.SEARCH)
+            "library" -> Nav.select(Tab.LIBRARY)
+            "settings" -> Nav.select(Tab.MORE)
+            "extensions" -> Nav.select(Tab.EXTENSIONS)
+            "live" -> Nav.select(Tab.LIVE)
+            "extension" -> {
+                val home = io.github.sherazi5110.cloudstream.ui.homeState
+                val api = (home.providers.ifEmpty { Engine.providers().filter { it.hasMainPage } }).firstOrNull { it.name == name } ?: return "That extension isn't installed"
+                home.choose(api)
+                Nav.select(Tab.HOME)
+            }
+            else -> return "Unknown"
         }
-        val activity = CommonActivity.activity ?: return "field"
-        val window = activity.window ?: return "field"
-        // Straight to the screen (not through MainActivity's remote handling, where Enter opens the keyboard).
-        fun send(e: KeyEvent) = runCatching { window.superDispatchKeyEvent(e) }
-        fun tap(code: Int) {
-            val t = SystemClock.uptimeMillis()
-            send(KeyEvent(t, t, KeyEvent.ACTION_DOWN, code, 0)); send(KeyEvent(t, t, KeyEvent.ACTION_UP, code, 0))
-        }
-        val keep = typed.commonPrefixWith(text).length
-        repeat(typed.length - keep) { tap(KeyEvent.KEYCODE_DEL) }
-        val add = text.substring(keep)
-        if (add.isNotEmpty()) {
-            val map = android.view.KeyCharacterMap.load(android.view.KeyCharacterMap.VIRTUAL_KEYBOARD)
-            for (ch in add) {
-                val events = map.getEvents(charArrayOf(ch))
-                if (events != null) events.forEach { send(it) }
-                else {
-                    // A letter with no key (é, ü, emoji, other scripts): pasted.
-                    runCatching {
-                        val clip = activity.getSystemService(android.content.ClipboardManager::class.java)
-                        clip?.setPrimaryClip(android.content.ClipData.newPlainText("", ch.toString()))
-                        tap(KeyEvent.KEYCODE_PASTE)
-                    }
-                }
+        return null
+    }
+
+    /** The extensions Home can show, and the one it shows. */
+    private fun extensions(): JSONObject {
+        val home = io.github.sherazi5110.cloudstream.ui.homeState
+        return JSONObject().put("current", home.api?.name ?: "")
+            .put("items", JSONArray(home.providers.ifEmpty { Engine.providers().filter { it.hasMainPage } }.map { it.name }))
+    }
+
+    /** The player's choices (sources, quality, audio, subtitles) for the phone to list. */
+    private fun options(kind: String): JSONObject {
+        val c = player ?: return JSONObject().put("items", JSONArray()).put("error", "Nothing is playing")
+        val items = JSONArray()
+        fun add(id: String, label: String, detail: String?, on: Boolean) =
+            items.put(JSONObject().put("id", id).put("label", label).put("detail", detail.orEmpty()).put("on", on))
+        when (kind) {
+            "sources" -> c.ranked().forEach { l ->
+                val q = when { l.quality <= 0 -> ""; l.quality >= 2160 -> "4K"; else -> "${l.quality}p" }
+                add(l.url.hashCode().toString(), l.name, listOf(q, l.source.takeIf { it != l.name }.orEmpty(), if (l.isM3u8) "HLS" else "")
+                    .filter { it.isNotBlank() }.joinToString(" · "), l.url == c.current?.url)
+            }
+            "quality" -> {
+                add("auto", "Auto", "Changes with your connection", c.variant == null)
+                c.variants.forEachIndexed { i, v -> add(i.toString(), v.label, v.bandwidth?.let { "${it / 1000} kbps" }, v == c.variant) }
+            }
+            "audio" -> { val now = c.audioTrack(); c.audioTracks().filter { it.id != -1 }.forEach { add(it.id.toString(), it.name, null, it.id == now) } }
+            "subtitles" -> {
+                val spu = c.spuTrack()
+                add("off", "Off", null, spu == -1 && c.selectedSubtitle == null)
+                c.spuTracks().filter { it.id != -1 }.forEach { add("spu:${it.id}", it.name, "In the video", it.id == spu && c.selectedSubtitle == null && c.liveTranslation == null) }
+                c.subtitles.forEach { add("ext:${it.url.hashCode()}", it.lang, "From ${c.api.name}", it.url == c.selectedSubtitle) }
+                c.addedFiles.forEach { (f, n) -> add("file:${f.absolutePath.hashCode()}", n, "Added", f.absolutePath == c.selectedSubtitle) }
             }
         }
-        typed = text
-        if (submit) { tap(KeyEvent.KEYCODE_ENTER); typed = "" }
-        return "field"
+        return JSONObject().put("items", items).put("empty", when (kind) {
+            "sources" -> if (c.searching) "Looking for sources…" else "No sources found"
+            "quality" -> "This source has one quality"
+            "audio" -> "This video has one audio track"
+            else -> "No subtitles"
+        })
+    }
+
+    /** Null when done, else why not. */
+    private fun pick(kind: String, id: String): String? {
+        val c = player ?: return "Nothing is playing"
+        when (kind) {
+            "sources" -> c.play(c.ranked().firstOrNull { it.url.hashCode().toString() == id } ?: return "That source is gone")
+            "quality" -> c.setQuality(if (id == "auto") null else c.variants.getOrNull(id.toIntOrNull() ?: -1) ?: return "That quality is gone")
+            "audio" -> c.pickAudio(id.toIntOrNull() ?: return "Unknown")
+            "subtitles" -> when {
+                id == "off" -> c.pickSpu(-1)
+                id.startsWith("spu:") -> c.pickSpu(id.removePrefix("spu:").toIntOrNull() ?: return "Unknown")
+                id.startsWith("ext:") -> c.pickSubtitle(c.subtitles.firstOrNull { it.url.hashCode().toString() == id.removePrefix("ext:") } ?: return "Those subtitles are gone")
+                id.startsWith("file:") -> c.selectFile(c.addedFiles.firstOrNull { it.first.absolutePath.hashCode().toString() == id.removePrefix("file:") }?.first ?: return "Those subtitles are gone")
+                else -> return "Unknown"
+            }
+            else -> return "Unknown"
+        }
+        return null
     }
 
     private fun volume(dir: String) {
@@ -358,6 +420,8 @@ object PhoneRemote {
             "skip" -> if (c.activeSegment != null) c.skipSegment() else return "Nothing to skip now"
             "next" -> if (c.next != null) playNext?.invoke() else return "No next episode"
             "speed" -> c.setRate(o.optDouble("rate", 1.0).toFloat().coerceIn(0.25f, 3f))
+            "play" -> c.resume()
+            "pause" -> c.pause()
             "subtitles", "audio", "speedMenu" -> sheetRequest = o.optString("action")
             else -> return "Unknown"
         }
@@ -368,6 +432,9 @@ object PhoneRemote {
         val o = JSONObject().put("tab", Nav.tab.name.lowercase()).put("search", Nav.searchQuery)
             .put("visible", appVisible).put("canOpen", canOpenFromBackground())
             .put("field", appVisible && io.github.sherazi5110.cloudstream.ui.TvKeyboard.fieldFocused)
+            .put("fieldId", io.github.sherazi5110.cloudstream.ui.TvKeyboard.serial)
+            .put("home", io.github.sherazi5110.cloudstream.ui.homeState.api?.name ?: "")
+            .put("screen", when { player != null -> "player"; Nav.stack.isNotEmpty() -> "page"; else -> Nav.tab.name.lowercase() })
         val c = player ?: return o.put("playing", JSONObject.NULL)
         val p = JSONObject()
             .put("title", c.response.name)
