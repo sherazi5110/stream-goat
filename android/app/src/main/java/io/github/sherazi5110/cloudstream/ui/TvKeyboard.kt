@@ -85,7 +85,8 @@ object TvKeyboard {
             android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD, android.text.InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD,
             android.text.InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD) ||
             cls == android.text.InputType.TYPE_CLASS_NUMBER && variation == android.text.InputType.TYPE_NUMBER_VARIATION_PASSWORD
-        Field(textOf(ic), password, cls == android.text.InputType.TYPE_CLASS_NUMBER || cls == android.text.InputType.TYPE_CLASS_PHONE,
+        // A password's text never goes to the phone: typing there replaces it.
+        Field(if (password) "" else textOf(ic), password, cls == android.text.InputType.TYPE_CLASS_NUMBER || cls == android.text.InputType.TYPE_CLASS_PHONE,
             info.inputType and android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE != 0)
     }
 

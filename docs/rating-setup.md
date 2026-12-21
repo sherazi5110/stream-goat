@@ -30,7 +30,11 @@ kept for a day so the same person can't vote many times; it can't be turned back
    - `RATINGS_REPO`, type **Text**: `sherazi5110/stream-goat-ratings`
    - `GITHUB_TOKEN`, type **Secret**: the token from step 2
    - `SALT`, type **Secret**: any long random text (e.g. mash the keyboard)
-5. Copy the Worker's address, shown at the top: `https://stream-goat-rating.<your-name>.workers.dev`.
+5. The Worker's own address (`https://stream-goat-rating.<your-name>.workers.dev`) has your Cloudflare account name in it,
+   which is the start of your email address on many accounts. Put a neutral address in front of it instead: **Workers &
+   Pages → Create → Pages**, project `stream-goat-rating`, deployed with a `_worker.js` of
+   `export default { fetch: (r, env) => env.RATING.fetch(r) }` and a service binding `RATING` → `stream-goat-rating`.
+   Use `https://stream-goat-rating.pages.dev` below.
 
 ## 4. One vote per person per day (optional, recommended)
 
