@@ -844,13 +844,19 @@ object LiveTv {
         val login = JSONObject(text("${s.url}/player_api.php?$auth"))
         val status = login.optJSONObject("user_info")?.optString("auth")
         if (status == "0") throw IllegalArgumentException("The provider refused the username or password")
+        // The formats this login may play (["m3u8", "ts"]…): many servers allow only .ts, and .m3u8 then fails in
+        // every player. The other format is still offered as a second link ([LiveApi.loadLinks]).
+        val formats = login.optJSONObject("user_info")?.optJSONArray("allowed_output_formats")
+            ?.let { a -> (0 until a.length()).map { a.optString(it).lowercase() } }.orEmpty()
+        val ext = if (formats.isEmpty() || "m3u8" in formats) "m3u8" else "ts"
+        fun seg(v: String?) = enc(v.orEmpty()).replace("+", "%20")
         val groups = runCatching { JSONArray(text("${s.url}/player_api.php?$auth&action=get_live_categories")) }.getOrDefault(JSONArray())
         val names = (0 until groups.length()).mapNotNull { groups.optJSONObject(it) }.associate { it.optString("category_id") to it.optString("category_name") }
         val streams = JSONArray(text("${s.url}/player_api.php?$auth&action=get_live_streams"))
         return (0 until streams.length()).mapNotNull { streams.optJSONObject(it) }.map { o ->
             val id = o.optString("stream_id")
             Channel("${s.id}:$id", s.id, o.optString("name"), o.optString("stream_icon").ifBlank { null },
-                names[o.optString("category_id")], "${s.url}/live/${s.user}/${s.pass}/$id.m3u8",
+                names[o.optString("category_id")], "${s.url}/live/${seg(s.user)}/${seg(s.pass)}/$id.$ext",
                 epgId = o.optString("epg_channel_id").ifBlank { null }, number = o.optInt("num"))
         }
     }
@@ -1095,6 +1101,12 @@ object LiveApi : MainAPI() {
 
     override suspend fun getMainPage(page: Int, request: MainPageRequest): HomePageResponse? = null
 
+    /** An Xtream Codes channel address (…/live/user/pass/123.m3u8) in its other format, else null. */
+    internal fun xtreamOther(url: String): String? {
+        val m = Regex("^(https?://.+/live/[^/]+/[^/]+/\\d+)\\.(m3u8|ts)$").find(url) ?: return null
+        return m.groupValues[1] + if (m.groupValues[2] == "m3u8") ".ts" else ".m3u8"
+    }
+
     override suspend fun load(url: String): LoadResponse? {
         val o = JSONObject(url)
         return newLiveStreamLoadResponse(o.optString("name", "Live TV"), url, url) {
@@ -1117,6 +1129,14 @@ object LiveApi : MainAPI() {
             this.headers = headers
             headers["Referer"]?.let { referer = it }
         })
+        // Xtream Codes: the same channel in its other format (.m3u8 ⇄ .ts), tried when the first doesn't play.
+        xtreamOther(url)?.let { other ->
+            callback(newExtractorLink(o.optString("name", "Live TV"), "Live (${other.substringAfterLast('.').uppercase()})", other,
+                if (other.endsWith(".m3u8")) ExtractorLinkType.M3U8 else ExtractorLinkType.VIDEO) {
+                this.headers = headers
+                headers["Referer"]?.let { referer = it }
+            })
+        }
         // A server whose certificate is genuine but out of date (common in public lists): tried when the first fails.
         if (LiveTv.allowExpired && url.startsWith("https://")) callback(newExtractorLink(o.optString("name", "Live TV"), EXPIRED, url + EXPIRED_MARK, type) {
             this.headers = headers
