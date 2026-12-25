@@ -74,7 +74,7 @@ tasks.test {
     // Windows: the VLC folder the app bundles (-PvlcDir=...), for the libVLC playback test.
     (findProperty("vlcDir") as String?)?.let { systemProperty("jna.library.path", it); systemProperty("cs.vlc.dir", it) }
     // Windows/Mac: the libmpv folder the app bundles (-PmpvDir=...), for the mpv playback test.
-    (findProperty("mpvDir") as String?)?.let { systemProperty("cs.mpv.dir", it) }
+    (findProperty("mpvDir") as String?)?.takeIf { it.isNotBlank() }?.let { systemProperty("cs.mpv.dir", it) }
     jvmArgs("-XX:+UnlockDiagnosticVMOptions", "-XX:-BytecodeVerificationRemote")
 }
 
@@ -141,7 +141,7 @@ val packageWindows by tasks.registering(Exec::class) {
         // VLC for Windows (libvlc.dll, libvlccore.dll, plugins\) goes into <app>\app\vlc; see Os.bundledVlcDir.
         (findProperty("vlcDir") as String?)?.let { file(it).copyRecursively(inDir.resolve("vlc")) }
         // libmpv (the main player, see ui/Mpv.kt) goes into <app>/mpv.
-        (findProperty("mpvDir") as String?)?.let { file(it).copyRecursively(inDir.resolve("mpv")) }
+        (findProperty("mpvDir") as String?)?.takeIf { it.isNotBlank() }?.let { file(it).copyRecursively(inDir.resolve("mpv")) }
         if (type == "app-image") out.get().asFile.deleteRecursively()
     }
     commandLine(buildList {
@@ -190,7 +190,7 @@ val packageMac by tasks.registering(Exec::class) {
         // VLC's lib/ and plugins/ go into Stream Goat.app/Contents/app/vlc; see Os.bundledVlcDir.
         (findProperty("vlcDir") as String?)?.let { file(it).copyRecursively(inDir.resolve("vlc")) }
         // libmpv (the main player, see ui/Mpv.kt) goes into <app>/mpv.
-        (findProperty("mpvDir") as String?)?.let { file(it).copyRecursively(inDir.resolve("mpv")) }
+        (findProperty("mpvDir") as String?)?.takeIf { it.isNotBlank() }?.let { file(it).copyRecursively(inDir.resolve("mpv")) }
         if (type == "app-image") out.get().asFile.deleteRecursively()
     }
     commandLine(buildList {

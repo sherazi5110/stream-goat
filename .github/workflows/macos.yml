@@ -76,6 +76,9 @@ jobs:
 
       - name: mpv (${{ matrix.arch }})
         # libmpv (FFmpeg inside), the main player: Homebrew's, with the libraries it needs copied beside it.
+        # Not on Intel: Homebrew no longer has ready-built packages for Intel Macs and compiling mpv there takes hours
+        # (the job timed out). The Intel app plays everything with VLC (the app switches to it when mpv isn't there).
+        if: matrix.arch != 'intel'
         run: |
           brew install mpv dylibbundler > /dev/null
           mkdir -p mpv
@@ -152,7 +155,8 @@ jobs:
             echo "$out" | tail -25 | while IFS= read -r line; do echo "::warning title=doctor::${line:0:300}"; done
             echo "::error::The packaged app didn't find its bundled VLC"; exit 1
           fi
-          echo "$out" | grep -q "libmpv    yes" || { echo "::error::The packaged app didn't find its bundled libmpv"; exit 1; }
+          # Intel builds have no mpv (see the mpv step): VLC plays everything there.
+          if [ "${{ matrix.arch }}" != intel ]; then echo "$out" | grep -q "libmpv    yes" || { echo "::error::The packaged app didn't find its bundled libmpv"; exit 1; }; fi
 
       - name: Screenshots of the app window
         # Starts the packaged app in screenshot mode (the same tours as on Linux); the pictures are in the artifact.
