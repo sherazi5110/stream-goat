@@ -65,6 +65,9 @@ class TopBar(private val window: AppWindow) : VBox() {
             val kids = Profiles.isKids
             tabs.children.setAll(listOf(Tab.HOME, Tab.LIVE, Tab.LIBRARY).filter { (!kids || it.forKids) && (it != Tab.LIVE || com.lagradost.cloudstream3.linux.LiveTv.availableToProfile) }.map { t ->
                 label(t.label, "nav-tab").apply {
+                    // Never squeezed into "Ho…" (in code: CSS can't say "use the preferred width", and trying
+                    // logged a warning on every redraw).
+                    minWidth = javafx.scene.layout.Region.USE_PREF_SIZE
                     if (t == tab) styleClass += "active"
                     onClick { window.show(t) }
                 }

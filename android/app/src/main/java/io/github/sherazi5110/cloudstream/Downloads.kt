@@ -205,8 +205,9 @@ object Downloads {
         val arr = JSONArray(); items.values.sortedBy { it.created }.forEach { arr.put(toJson(it)) }
         stateFile.parentFile?.mkdirs()
         val tmp = File(stateFile.path + ".tmp")
-        tmp.writeText(arr.toString())
-        tmp.renameTo(stateFile)
+        // A full device (ENOSPC) closed the app here (#152): the list is kept in memory and saved next time.
+        try { tmp.writeText(arr.toString()); tmp.renameTo(stateFile) }
+        catch (e: java.io.IOException) { tmp.delete(); android.util.Log.w("downloads", "Couldn't save the download list: ${e.message}") }
     }
 
     private fun update(id: String, persist: Boolean = true, f: (Item) -> Item): Item? {
