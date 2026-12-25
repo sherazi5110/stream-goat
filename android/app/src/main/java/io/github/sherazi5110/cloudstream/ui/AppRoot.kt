@@ -157,8 +157,6 @@ fun AppRoot() {
             DownloadChooserDialog()
             ConfirmDialog()
             CrashDialog()
-            DonateBanner()
-            CommunityBanner()
             CloudDialogs()
         }
     }

@@ -941,10 +941,8 @@ private fun AboutSection() {
     PillButton("Source code on GitHub", null, primary = false, compact = true) {
         com.lagradost.cloudstream3.CloudStreamApp.openBrowser("https://github.com/sherazi5110/stream-goat", context.findActivity())
     }
-    PillButton("Join us on Reddit (${Community.NAME})", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) { Community.forced = true }
-    var community by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.communityBanner) }
-    SwitchRow("Reddit community banner", "Shows \"Join our Reddit community\" once after each update", community) {
-        community = it; io.github.sherazi5110.cloudstream.Settings.communityBanner = it
+    PillButton("Join us on Reddit (r/StreamGoatplayer)", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
+        com.lagradost.cloudstream3.CloudStreamApp.openBrowser("https://www.reddit.com/r/StreamGoatplayer/", context.findActivity())
     }
     // A problem without a crash: GitHub's new-issue page with the device and version filled in (a QR code on TVs).
     PillButton("Report a glitch or problem", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
