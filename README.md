@@ -191,4 +191,5 @@ website.
 
 The built-in player uses [libVLC](https://www.videolan.org/vlc/libvlc.html) (LGPL-2.1, from your system's VLC packages) through [vlcj](https://github.com/caprica/vlcj) (GPL-3.0). Online subtitles come from the OpenSubtitles Stremio addon.
 
-Made by Tennant Creek.
+Made by Syed Ali Hamza.
+
