@@ -149,7 +149,16 @@ fun ExtensionsScreen() {
                     }
                 }
             }
-            item { SectionTitle("Installed · ${installed.size}", Modifier.padding(top = 24.dp, bottom = 4.dp)) }
+            item {
+                Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle("Installed · ${installed.size}", Modifier.weight(1f))
+                    // How fast each extension's site answers (#156).
+                    if (installed.isNotEmpty()) PillButton("Ping", Icons.Filled.Refresh, primary = false, compact = true) {
+                        io.github.sherazi5110.cloudstream.Ping.start(PluginManager.loaded.values.flatMap { p -> p.providers.map { it.mainUrl to emptyMap<String, String>() } },
+                            force = true, limit = 300)
+                    }
+                }
+            }
             if (installed.size > 6) item { ExtensionSearch(query) { query = it } }
             uniqueItems(shownInstalled, key = { "plugin|${it.internalName}" }) { data ->
                 val failure = PluginManager.failures[data.internalName]
@@ -164,6 +173,7 @@ fun ExtensionsScreen() {
                 val settings = (loaded?.instance as? com.lagradost.cloudstream3.plugins.Plugin)?.openSettings
                 val ctx = LocalContext.current
                 ListRow(data.name ?: data.internalName, detail, null, warning = failure != null) {
+                    loaded?.providers?.firstOrNull()?.mainUrl?.let { PingBadge(io.github.sherazi5110.cloudstream.Ping.results[it], Modifier.padding(end = 6.dp)) }
                     if (settings != null) IconAction(Icons.Filled.Settings, "Settings") {
                         val activity = ctx.findActivity() ?: ctx
                         runCatching { settings.invoke(activity) }
@@ -388,6 +398,9 @@ private fun StremioTab() {
     val addons = remember(version) { io.github.sherazi5110.cloudstream.StremioAddons.all() }
     var url by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    if (importing) StremioImportDialog(onClose = { importing = false }, onDone = { version++ })
+    LaunchedEffect(addons) { io.github.sherazi5110.cloudstream.Ping.start(addons.map { it.url to emptyMap<String, String>() }) }
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Text("Add-ons are installed by the address of their manifest.json (or a stremio:// link). Streams from every add-on that has them " +
@@ -406,12 +419,16 @@ private fun StremioTab() {
                     }
                 }
             }
-            PillButton("Add from phone (no typing)", Icons.Filled.PhoneAndroid, Modifier.padding(top = 10.dp), primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
+            FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton("Import from my Stremio account", Icons.Filled.Download, primary = false, compact = true) { importing = true }
+                PillButton("Add from phone (no typing)", Icons.Filled.PhoneAndroid, primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
+            }
             if (busy) Spinner(Modifier.fillMaxWidth().height(48.dp))
         }
         uniqueItems(addons, key = { it.url }) { a ->
             ListRow(a.manifest.name, listOf("v${a.manifest.version}", a.manifest.types.joinToString(", "), a.manifest.description).filter { it.isNotBlank() }.joinToString(" · "),
                 a.manifest.logo) {
+                PingBadge(io.github.sherazi5110.cloudstream.Ping.results[a.url], Modifier.padding(end = 6.dp))
                 androidx.compose.material3.Switch(a.enabled, onCheckedChange = { io.github.sherazi5110.cloudstream.StremioAddons.setEnabled(a.url, it); version++ },
                     colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Palette.accent))
                 IconAction(Icons.Filled.Delete, "Remove") {

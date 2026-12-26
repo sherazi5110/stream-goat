@@ -375,8 +375,62 @@ class StremioPane : VBox(18.0) {
             "Stremio community add-ons work here: their catalogs show on Home, in Search and in the catalog editor, and their " +
                 "streams play in the built-in player. Add-ons that only offer torrents aren't supported.", "muted").apply { isWrapText = true; maxWidth = 900.0 })
         val add = vbox(10.0, label("ADD AN ADD-ON", "section-label"), hbox(10.0, field, install), status).apply { styleClass += "card" }
-        children.addAll(header, add, list)
+        children.addAll(header, add, importCard(), list)
         StremioAddons.onChange { javafx.application.Platform.runLater { render() } }
+    }
+
+    private var linkJob: kotlinx.coroutines.Job? = null
+
+    /**
+     * Your Stremio account's add-ons, brought here: sign in on Stremio's page in the browser (the app waits for it),
+     * or with email and password. Nothing about the account is kept.
+     */
+    private fun importCard(): Node {
+        val state = label("", "muted").apply { isWrapText = true }
+        val email = TextField().apply { promptText = "Stremio email"; prefColumnCount = 22 }
+        val password = javafx.scene.control.PasswordField().apply { promptText = "Password"; prefColumnCount = 16 }
+        fun done(r: StremioAddons.ImportResult) { state.text = r.summary(); state.styleClass.setAll("label", "muted"); Toasts.show(r.summary()) }
+        fun failed(t: Throwable) { state.text = t.message ?: t.toString(); state.styleClass.setAll("label", "error-text") }
+        val browser = button("Sign in with the browser", Icons.ADD, "btn-accent") {
+            linkJob?.cancel()
+            state.text = "Getting a code from Stremio…"; state.styleClass.setAll("label", "muted")
+            linkJob = ui.launch {
+                try {
+                    val code = withContext(Engine.dispatcher) { com.lagradost.cloudstream3.linux.StremioAccount.createLink() }
+                    openUrl(code.link)
+                    state.text = "In the page that opened (${code.link}), sign in to Stremio and allow this device (code ${code.code}). Waiting…"
+                    repeat(200) {
+                        kotlinx.coroutines.delay(3000)
+                        val key = withContext(Engine.dispatcher) { com.lagradost.cloudstream3.linux.StremioAccount.readLink(code.code) }
+                        if (key != null) {
+                            state.text = "Adding your add-ons…"
+                            done(withContext(Engine.dispatcher) { com.lagradost.cloudstream3.linux.StremioAccount.import(key, endSession = false) })
+                            return@launch
+                        }
+                    }
+                    state.text = "The code ran out: try again."
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (t: Throwable) { failed(t) }
+            }
+        }
+        fun withEmail() {
+            if (email.text.isBlank() || password.text.isEmpty()) return
+            linkJob?.cancel()
+            state.text = "Signing in…"; state.styleClass.setAll("label", "muted")
+            val (e, p) = email.text.trim() to password.text
+            password.clear()
+            ui.launch {
+                try {
+                    val key = withContext(Engine.dispatcher) { com.lagradost.cloudstream3.linux.StremioAccount.login(e, p) }
+                    state.text = "Adding your add-ons…"
+                    done(withContext(Engine.dispatcher) { com.lagradost.cloudstream3.linux.StremioAccount.import(key, endSession = true) })
+                } catch (t: Throwable) { failed(t) }
+            }
+        }
+        password.setOnAction { withEmail() }
+        val signIn = button("Sign in and import", null, "btn-ghost") { withEmail() }
+        return vbox(10.0, label("IMPORT FROM YOUR STREMIO ACCOUNT", "section-label"),
+            label("Adds the add-ons of your Stremio account here. Stream Goat doesn't keep your sign-in or password.", "faint", "small").apply { isWrapText = true },
+            browser, hbox(10.0, email, password, signIn), state).apply { styleClass += "card" }
     }
 
     private fun install(text: String) {

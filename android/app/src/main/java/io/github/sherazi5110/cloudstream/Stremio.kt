@@ -26,6 +26,7 @@ import com.lagradost.cloudstream3.utils.newExtractorLink
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -170,6 +171,47 @@ object StremioAddons {
     }
 
     fun remove(url: String) = save(stored().filterNot { it.first.url == url })
+
+    /**
+     * Adds many add-ons at once (an account import): each manifest is fetched fresh, or the copy that came with the
+     * list is used when the add-on's server doesn't answer. Already installed ones (same address or id) are skipped.
+     */
+    suspend fun installMany(list: List<Pair<String, JSONObject?>>): ImportResult = coroutineScope {
+        val have = stored()
+        val haveUrls = have.map { it.first.url }.toSet(); val haveIds = have.map { it.first.manifest.id }.toSet()
+        val semaphore = kotlinx.coroutines.sync.Semaphore(6)
+        val fetched = list.distinctBy { normalize(it.first) }.map { (raw, given) ->
+            async<Triple<String, JSONObject?, String?>> {
+                val url = normalize(raw)
+                if (url in haveUrls) return@async Triple(url, null as JSONObject?, "here")
+                val json = semaphore.withPermit {
+                    withTimeoutOrNull(25_000) { runCatching { app.get(url, timeout = 20).takeIf { it.isSuccessful }?.let { JSONObject(it.text) } }.getOrNull() }
+                } ?: given
+                Triple(url, json, null)
+            }
+        }.awaitAll()
+        val added = mutableListOf<Pair<Addon, JSONObject>>(); var already = 0; val failed = mutableListOf<String>()
+        for ((url, json, state) in fetched) {
+            if (state == "here") { already++; continue }
+            val manifest = json?.let { runCatching { Manifest.parse(it) }.getOrNull() }
+            when {
+                manifest == null -> failed += url.removePrefix("https://").substringBefore('/')
+                manifest.id in haveIds || added.any { it.first.manifest.id == manifest.id } -> already++
+                manifest.resources.isEmpty() && manifest.catalogs.isEmpty() -> failed += manifest.name
+                else -> added += Addon(url, manifest, true) to json
+            }
+        }
+        if (added.isNotEmpty()) save(have + added)
+        ImportResult(added.map { it.first.manifest.name }, already, failed)
+    }
+
+    data class ImportResult(val added: List<String>, val alreadyHere: Int, val failed: List<String>) {
+        fun summary(): String = buildString {
+            append(if (added.isEmpty()) "No new add-ons" else "Added ${added.size} add-on${if (added.size == 1) "" else "s"}")
+            if (alreadyHere > 0) append(" ($alreadyHere already here)")
+            if (failed.isNotEmpty()) append(". Couldn't add: ${failed.take(4).joinToString()}${if (failed.size > 4) "…" else ""}")
+        }
+    }
 
     private fun offered(): MutableSet<String> =
         runCatching { JSONArray(prefs.getString("preinstalled", "[]")).let { a -> (0 until a.length()).map { a.getString(it) } } }

@@ -922,7 +922,8 @@ object LiveTv {
                 // Only the channels in your lists: big lists point at worldwide guides with tens of thousands of channels,
                 // and keeping all of them filled the app's memory (#125–#128).
                 val wanted = synchronized(channels) { channels.values.flatMap { l -> l.flatMap { listOfNotNull(it.epgId, it.name) } }.toHashSet() }
-                val parsed = parseXmltv(file.inputStream(), wanted.takeIf { it.isNotEmpty() })
+                // Closed after reading: each guide load left the file open before.
+                val parsed = file.inputStream().use { parseXmltv(it, wanted.takeIf { w -> w.isNotEmpty() }) }
                 synchronized(guide) { guide.putAll(parsed) }
                 guideLoaded += url
                 loadedAny = true

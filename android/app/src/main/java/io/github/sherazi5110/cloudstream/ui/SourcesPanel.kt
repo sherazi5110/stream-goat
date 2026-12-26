@@ -162,6 +162,12 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
         }
     }
     val chips = remember(rows) { SourceFilters.chips(rows.map { it.tags }) }
+    // How fast each stream answers (#156), measured while the list is open, a few at a time.
+    LaunchedEffect(rows.size) {
+        io.github.sherazi5110.cloudstream.Ping.start(rows.map { r ->
+            r.link.url to (r.link.headers + listOfNotNull(r.link.referer.takeIf { it.isNotBlank() }?.let { "Referer" to it }))
+        })
+    }
     val shown = rows.filter { r -> picked.all { it in r.tags } && SourceFilters.matches(r.text, query) }
     val first = remember { FocusRequester() }   // where the remote starts: the source playing now, else the top one
     val top = remember { FocusRequester() }     // the top source (↓ from the search box and the chips)
@@ -243,6 +249,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
                                 }
                             }
                         }
+                        PingBadge(io.github.sherazi5110.cloudstream.Ping.results[r.link.url], Modifier.padding(start = 10.dp))
                         if (playing) Icon(Icons.Filled.Check, "Playing", tint = Palette.accent, modifier = Modifier.padding(start = 10.dp))
                     }
                 }
@@ -250,4 +257,19 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
         }
     }
     }
+}
+
+/** A stream's or site's answer time: green when quick, amber when slow, red when it didn't answer. */
+@Composable
+fun PingBadge(r: io.github.sherazi5110.cloudstream.Ping.Result?, modifier: Modifier = Modifier) {
+    val label = io.github.sherazi5110.cloudstream.Ping.label(r) ?: return
+    val color = when {
+        r is io.github.sherazi5110.cloudstream.Ping.Answered && r.ms < 400 -> Palette.watched
+        r is io.github.sherazi5110.cloudstream.Ping.Answered && r.ms < 1200 -> Palette.warning
+        r is io.github.sherazi5110.cloudstream.Ping.Answered -> Palette.error.copy(alpha = 0.85f)
+        r == io.github.sherazi5110.cloudstream.Ping.NoAnswer -> Palette.error
+        else -> Palette.muted
+    }
+    Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold, color = color, modifier = modifier
+        .background(color.copy(alpha = 0.14f), RoundedCornerShape(6.dp)).padding(horizontal = 7.dp, vertical = 3.dp))
 }
