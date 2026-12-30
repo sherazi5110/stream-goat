@@ -1,8 +1,8 @@
-name: Build
+name: Build test
 
 on:
   push:
-    branches: [main, picture-keys]
+    branches: [main, picture-keys, arm32]
     tags: ["v*", "V*", "[0-9]*"]
   pull_request:
 
@@ -174,22 +174,35 @@ jobs:
           ./gradlew assembleRelease $VERSION_ARG
           mkdir -p ../build/apk
           for f in app/build/outputs/apk/release/app-*-release.apk; do
+            [ -e "$f" ] || continue
             abi=$(basename "$f" | sed -E 's/app-(.+)-release\.apk/\1/')
             cp "$f" "../build/apk/streamgoat-android-$abi.apk"
           done
+          ls -la ../build/apk
+          # Pick armeabi-v7a APK for badging if present, otherwise fall back to universal/first APK.
+          APK_FOR_BADGING="../build/apk/streamgoat-android-armeabi-v7a.apk"
+          if [ ! -f "$APK_FOR_BADGING" ]; then
+            APK_FOR_BADGING="../build/apk/streamgoat-android-universal.apk"
+          fi
+          if [ ! -f "$APK_FOR_BADGING" ]; then
+            APK_FOR_BADGING=$(ls ../build/apk/streamgoat-android-*.apk 2>/dev/null | head -n 1 || true)
+          fi
           # The version of these APKs, for the apps' update check (a higher version is a newer test build).
           aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
-          badging=$("$aapt2" dump badging ../build/apk/streamgoat-android-universal.apk | head -1)
-          printf 'versionCode=%s\nversionName=%s\nbuild=%s\n' \
-            "$(echo "$badging" | sed -E "s/.*versionCode='([0-9]+)'.*/\1/")" \
-            "$(echo "$badging" | sed -E "s/.*versionName='([^']+)'.*/\1/")" "${GITHUB_SHA:0:12}" > ../build/apk/streamgoat-android.properties
-          cat ../build/apk/streamgoat-android.properties
-          ls -la ../build/apk
+          if [ -n "$APK_FOR_BADGING" ] && [ -f "$APK_FOR_BADGING" ]; then
+            badging=$("$aapt2" dump badging "$APK_FOR_BADGING" | head -1)
+            printf 'versionCode=%s\nversionName=%s\nbuild=%s\n' \
+              "$(echo "$badging" | sed -E "s/.*versionCode='([0-9]+)'.*/\1/")" \
+              "$(echo "$badging" | sed -E "s/.*versionName='([^']+)'.*/\1/")" "${GITHUB_SHA:0:12}" > ../build/apk/streamgoat-android.properties
+            cat ../build/apk/streamgoat-android.properties
+          fi
 
       - uses: actions/upload-artifact@v4
         with:
           name: streamgoat-android
-          path: build/apk/*.apk
+          path: |
+            build/apk/streamgoat-android-armeabi-v7a.apk
+            build/apk/streamgoat-android.properties
 
       - name: Update patches
         # Small in-app updates: a bsdiff patch from the previous build's APK to this one, per CPU type (not the
@@ -212,6 +225,7 @@ jobs:
             gh release download -R "$GITHUB_REPOSITORY" -p 'streamgoat-android-*.apk' -D build/old-release || true
           fi
           for new in build/apk/streamgoat-android-*.apk; do
+            [ -e "$new" ] || continue
             name=$(basename "$new")
             [[ "$name" == *universal* ]] && continue
             for old in "build/old/$name" "build/old-release/$name"; do
