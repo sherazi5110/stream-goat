@@ -332,6 +332,33 @@ class TvScreensTest {
         assertTrue(focusNode(-1, focusable("Close comments"))); press(Key.DirectionCenter); settle()
         assertTrue("closed", !open && selected() != null)
     }
+    @Test fun `the slow internet message goes away by itself, but not from under the remote`() {
+        var shown by androidx.compose.runtime.mutableStateOf(true); var opened = ""
+        rule.mainClock.autoAdvance = false
+        fun later(ms: Long) { rule.mainClock.advanceTimeBy(ms); shadowOf(Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeByFrame() }
+        fun on(button: String) = rule.onNode(SemanticsMatcher(button) { name(it) == button } and hasClickAction())
+        fun select(button: String) { on(button).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) }
+        try {
+            rule.setContent { CloudStreamTheme { androidx.compose.foundation.layout.Column {
+                PillButton("Play", null) { }
+                SlowNotice(shown, androidx.compose.ui.Modifier, onHide = { shown = false }, onQuality = { opened = "quality" }, onSources = { opened = "sources" })
+            } } }
+            later(7_000); assertTrue("it shows long enough to read", shown && nodes("too slow for this video"))
+            later(2_000); assertTrue("gone by itself", !shown && !nodes("too slow for this video"))
+            // The remote on one of its buttons: it stays, and the button works.
+            shown = true; later(1_000)
+            select("Sources"); later(20_000)
+            assertTrue("it stays while the remote is on it: ${focused()}", shown && focused() == "Sources")
+            select("Play"); later(7_000); assertTrue("not at once after leaving it", shown)
+            later(2_000); assertTrue("gone after leaving it", !shown && !nodes("too slow for this video"))
+            // Hidden by its own button, it goes away by itself the next time too.
+            shown = true; later(1_000)
+            select("Sources"); on("Sources").performKeyInput { pressKey(Key.DirectionCenter) }; later(1_000)
+            assertTrue("Sources opens: $opened", opened == "sources" && !shown)
+            shown = true; later(1_000); assertTrue("it shows again", nodes("too slow for this video")); later(9_000); assertTrue("gone by itself again", !shown)
+        } finally { rule.mainClock.autoAdvance = true }
+    }
+
     @Test fun `the record player's arm - onto the record on play, along with the song, off it on pause`() {
         val song = Music.Track("song", "A song", "Someone", null, 200)
         fun music(at: Long, on: Boolean) { Music.showForTests(song, emptyList(), at, emptyList(), emptyList(), on = on); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }

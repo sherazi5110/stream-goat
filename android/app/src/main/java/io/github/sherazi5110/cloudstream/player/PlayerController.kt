@@ -606,6 +606,8 @@ class PlayerController(
     fun play(link: ExtractorLink, variantUrl: String? = null) {
         val startPaused = reopenPaused.also { reopenPaused = false }
         heldPaused = startPaused
+        // About the stream before this one.
+        slowWarning = false
         if (variantUrl == null && openTorrent != null && openTorrent != link.url) closeTorrent()
         if (variantUrl == null) debridStatus = null
         // A torrent with a debrid service: the service gives a normal HTTPS link for the video, played like any source.
