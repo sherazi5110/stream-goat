@@ -54,7 +54,10 @@ object Music {
     private fun StreamInfoItem.track() = Track(url, name, uploaderName.orEmpty().removeSuffix(" - Topic"),
         thumbnails.maxByOrNull { it.width }?.url, duration)
 
-    private fun videoId(url: String) = Regex("(?:v=|youtu\\.be/|/shorts/)([\\w-]{11})").find(url)?.groupValues?.get(1)
+    internal fun idIn(url: String) = Regex("(?:v=|youtu\\.be/|/shorts/)([\\w-]{11})").find(url)?.groupValues?.get(1)
+
+    /** The video a song plays from; a chart song's once it was found (when it plays). */
+    fun videoId(t: Track): String? = idIn(found[t.url] ?: t.url)
 
     private fun io.github.sherazi5110.cloudstream.yt.Yt.Item.track() = Track("https://www.youtube.com/watch?v=$videoId", title,
         subtitle.substringBefore('•').trim().removeSuffix(" - Topic"), thumbnail, durationMs / 1000)
@@ -122,7 +125,7 @@ object Music {
     suspend fun loadSuggestions(track: Track) = withContext(Dispatchers.IO) {
         if (suggestionsFor == track.url && suggestions.isNotEmpty()) return@withContext
         // YouTube Music's radio first: songs only. The video's ordinary "Up next" (the engine's) mixes in any video.
-        videoId(track.url)?.let { id ->
+        idIn(track.url)?.let { id ->
             val radio = runCatching { io.github.sherazi5110.cloudstream.yt.YtMusic.radio(id) }
                 .onFailure { android.util.Log.w("music", "YouTube Music radio: $it") }.getOrDefault(emptyList())
             if (radio.isNotEmpty()) { suggestions = radio; suggestionsFor = track.url; return@withContext }
@@ -134,7 +137,7 @@ object Music {
 
     /** Songs like [url] from the YouTube engine ("Up next" of the video, your own when signed in). */
     private suspend fun engineSuggestions(url: String): Boolean {
-        val id = videoId(url) ?: return false
+        val id = idIn(url) ?: return false
         val related = runCatching { io.github.sherazi5110.cloudstream.yt.Yt.related(id) }.getOrDefault(emptyList())
             .filter { it.videoId != id && it.durationMs / 1000 in 60..900 }.map { it.track() }
         if (related.isEmpty()) return false
@@ -144,7 +147,7 @@ object Music {
 
     /** A song's audio from the YouTube engine (deciphered, no ads). [m4a] prefers AAC. */
     private fun engineAudio(url: String, m4a: Boolean): String? {
-        val id = videoId(url) ?: return null
+        val id = idIn(url) ?: return null
         io.github.sherazi5110.cloudstream.yt.Yt.init(App.context)
         val info = io.github.sherazi5110.cloudstream.yt.Yt.service.mediaItemService.getFormatInfo(id) ?: return null
         val audio = info.adaptiveFormats.orEmpty().filter { it.mimeType.orEmpty().startsWith("audio/") && !it.url.isNullOrBlank() }
@@ -181,7 +184,7 @@ object Music {
                         when {
                             // YouTube refused the engine's link: fresh links from another client first (as MeeTube does).
                             t != null && freshFor != t.url -> { freshFor = t.url; if (Music.position > 0) resumeAt = Music.position; App.scope.launch {
-                                withContext(Dispatchers.IO) { io.github.sherazi5110.cloudstream.yt.Yt.afterRefusedStream(videoId(t.url)) }
+                                withContext(Dispatchers.IO) { io.github.sherazi5110.cloudstream.yt.Yt.afterRefusedStream(videoId(t)) }
                                 start(t) } }
                             t != null && retriedFor != t.url -> { retriedFor = t.url; if (Music.position > 0) resumeAt = Music.position; App.scope.launch { start(t, skipEngine = true) } }
                             else -> { loading = false; playing = false; error = "Couldn't play this song" }
@@ -206,7 +209,10 @@ object Music {
     }
 
     /** libVLC's equalizer presets (Flat, Classical, Club, Dance…), for Settings → Music. */
-    val equalizerPresets: List<String> get() = runCatching { (0 until MediaPlayer.Equalizer.getPresetCount()).map { MediaPlayer.Equalizer.getPresetName(it) } }.getOrDefault(emptyList())
+    val equalizerPresets: List<String> get() = presetsForTests ?: runCatching { (0 until MediaPlayer.Equalizer.getPresetCount()).map { MediaPlayer.Equalizer.getPresetName(it) } }.getOrDefault(emptyList())
+
+    /** Tests: libVLC ends the whole process where it can't be loaded. */
+    internal var presetsForTests: List<String>? = null
 
     /** When the sleep timer pauses the music (System.currentTimeMillis()), or 0. */
     var sleepAt by mutableLongStateOf(0L)

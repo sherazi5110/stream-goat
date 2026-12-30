@@ -1,5 +1,6 @@
 package com.lagradost.cloudstream3.linux.ui
 
+import com.lagradost.cloudstream3.linux.Lyrics
 import com.lagradost.cloudstream3.linux.Music
 import com.lagradost.cloudstream3.linux.MusicCharts
 import com.lagradost.cloudstream3.linux.MusicLibrary
@@ -204,6 +205,7 @@ internal object SongMenu {
             hbox(12.0, tile(Icons.QUEUE_MUSIC, "Play next") { Music.playNext(t) }, tile(Icons.PLAYLIST_ADD, "Save to playlist") { SaveToPlaylist.open(t) }, tile(Icons.SHARE, "Share") { share(t) }).apply { pad(16.0) },
             line(Icons.RADIO, "Start mix") { Music.startMix(t) },
             line(Icons.QUEUE_MUSIC, "Add to queue") { Music.addToQueue(t) },
+            line(Icons.EDIT, if (Lyrics.own(t.url) != null) "Change your lyrics" else "Add lyrics") { LyricsSheet.open(t) },
             line(if (liked) Icons.FAVORITE else Icons.FAVORITE_OUTLINE, if (liked) "Remove from liked songs" else "Add to liked songs") { MusicLibrary.toggleFavourite(t) },
             line(Icons.VIDEOCAM, "Music video") { MusicPlayer.video(t) },
             playlist?.let { p -> line(Icons.CLOSE, "Remove from $p") { MusicLibrary.removeFromPlaylist(p, t) } },
@@ -246,6 +248,108 @@ internal object NewPlaylist {
         val name = nameField("Name", ::make)
         Nav.window.showOverlay(dialog("New playlist", hbox(10.0, name.apply { HBox.setHgrow(this, Priority.ALWAYS) }, button("Create", Icons.ADD, "btn-accent") { name.text.trim().takeIf { it.isNotEmpty() }?.let(::make) })))
         name.requestFocus()
+    }
+}
+
+/**
+ * Your own lyrics for a song: a subtitle or lyrics file, or pasted text. Kept for the song; shared with other listeners
+ * unless that's switched off.
+ */
+internal object LyricsSheet {
+    private const val MAX = 300_000
+    private const val EXAMPLE = "Paste the lyrics here, for example:   00:00:20,000 --> 00:00:35,000   The first line of the song"
+    /** Goes up when a song's lyrics were added, changed or removed: the lyrics shown are read again. */
+    var version = 0
+        private set
+
+    private fun changed() { version++; Music.changed() }
+
+    fun open(t: Music.Track) {
+        val mine = Lyrics.own(t.url)
+        val note = label("", "bold").apply { isWrapText = true }
+        fun say(text: String?, wrong: Boolean = false) { note.text = text.orEmpty(); note.styleClass.remove("error-text"); if (wrong) note.styleClass += "error-text"; note.isVisible = text != null; note.isManaged = text != null }
+        val box = javafx.scene.control.TextArea(mine.orEmpty()).apply { promptText = EXAMPLE; isWrapText = true; prefRowCount = 9; styleClass += "music-lyrics-box" }
+        fun tell() {
+            box.styleClass.remove("rtl"); if (box.text.lineSequence().any(Lyrics::rightToLeft) && rtlFont) box.styleClass += "rtl"
+            say(Lyrics.about(box.text)?.let { "✓ $it" } ?: if (box.text.isNotBlank()) "No lyrics in this text yet." else null)
+        }
+        box.textProperty().addListener { _, _, _ -> tell() }
+        val share = javafx.scene.control.CheckBox("Share with other listeners").apply { isSelected = if (mine != null) Lyrics.isShared(t.url) else Lyrics.sharing }
+        fun choose() {
+            val file = javafx.stage.FileChooser().apply {
+                title = "Choose lyrics"
+                extensionFilters += javafx.stage.FileChooser.ExtensionFilter("Lyrics and subtitles", "*.srt", "*.vtt", "*.lrc", "*.ass", "*.ssa", "*.txt")
+                extensionFilters += javafx.stage.FileChooser.ExtensionFilter("All files", "*.*")
+            }.showOpenDialog(Nav.window.stage) ?: return
+            val text = runCatching { if (file.length() > MAX) "" else lyricsText(file.readBytes()) }.getOrElse { say("Couldn't open that file: ${it.message}", true); return }
+            if (Lyrics.about(text) == null) say("No lyrics in that file. Choose a .srt, .vtt, .lrc, .ass or .txt file.", true) else box.text = text.trim()
+        }
+        fun paste() {
+            val text = Clipboard.getSystemClipboard().string.orEmpty()
+            if (text.isBlank()) say("Nothing copied yet: copy the lyrics first.", true)
+            else if (text.length > MAX) say("That's too long for a song's lyrics.", true)
+            else box.text = text.trim()
+        }
+        fun save() {
+            if (Lyrics.about(box.text) == null) { say("Choose a file or paste the lyrics first.", true); return }
+            Nav.window.closeOverlay()
+            save(t, box.text, share.isSelected)
+        }
+        val fromListener = Lyrics.isFromListener(t.url)
+        val hint = when {
+            mine != null -> "These show instead of the lyrics found by themselves."
+            fromListener -> "The lyrics showing now were shared by another listener. If they're wrong, say so, or add better ones here."
+            else -> "Choose a subtitle or lyrics file (.srt, .vtt, .lrc), or paste the text with its times. They're kept for this song."
+        }
+        Nav.window.showOverlay(dialog(if (mine != null) "Your lyrics" else "Add lyrics",
+            label(hint, "muted").apply { isWrapText = true; minHeight = Region.USE_PREF_SIZE },
+            hbox(10.0, button("Choose a file", Icons.FOLDER, "btn-ghost") { choose() }, button("Paste", Icons.SUBTITLES, "btn-ghost") { paste() }), box, note,
+            VBox(4.0, share, label("Everyone who plays this song in Stream Goat can see them. Only the lyrics and the song's name are sent, nothing about you.", "muted")
+                .apply { isWrapText = true; minHeight = Region.USE_PREF_SIZE; Insets(0.0, 0.0, 0.0, 26.0).let { padding = it } }),
+            hbox(10.0, *listOfNotNull(
+                if (mine != null) button("Remove", Icons.DELETE, "btn-ghost") { Nav.window.closeOverlay(); remove(t) }
+                else if (fromListener) button("These are wrong", Icons.CLOSE, "btn-ghost") { Nav.window.closeOverlay(); wrong(t) } else null,
+                spacer(), button("Save", Icons.CHECK, "btn-accent") { save() }).toTypedArray())))
+        tell()
+        box.requestFocus()
+    }
+
+    internal fun save(t: Music.Track, text: String, share: Boolean) {
+        Lyrics.saveOwn(t.url, text)
+        Lyrics.sharing = share
+        changed()
+        ui.launch {
+            if (share && Lyrics.timed(Lyrics.read(text))) {
+                val why = Lyrics.share(t)
+                Toasts.show(if (why == null) "Lyrics saved and shared" else "Lyrics saved, not shared: $why")
+            } else {
+                Toasts.show(if (share) "Lyrics saved. Without times they aren't shared." else "Lyrics saved")
+                if (!Lyrics.takeBack(t.url)) Toasts.show("The shared copy couldn't be removed: check your internet, then save again")
+            }
+        }
+    }
+
+    private fun remove(t: Music.Track) {
+        Lyrics.removeOwn(t.url)
+        changed()
+        Toasts.show("Lyrics removed")
+        ui.launch { Lyrics.takeBack(t.url) }
+    }
+
+    private fun wrong(t: Music.Track) {
+        val id = Lyrics.wrong(t.url) ?: return
+        changed()
+        Toasts.show("Thanks. These won't show again here.")
+        ui.launch { Lyrics.report(id) }
+    }
+
+    /** A file's text: UTF-8 or UTF-16, else an older code page (the Arabic one when most of it isn't Latin letters). */
+    internal fun lyricsText(b: ByteArray): String {
+        if (b.size >= 2 && (b[0] == 0xFF.toByte() && b[1] == 0xFE.toByte() || b[0] == 0xFE.toByte() && b[1] == 0xFF.toByte())) return String(b, Charsets.UTF_16)
+        runCatching { return Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(b)).toString() }
+        val high = b.count { it < 0 }
+        val latin = b.count { it.toInt().toChar().let { c -> c in 'a'..'z' || c in 'A'..'Z' } }
+        return String(b, java.nio.charset.Charset.forName(if (high > latin) "windows-1256" else "windows-1252"))
     }
 }
 

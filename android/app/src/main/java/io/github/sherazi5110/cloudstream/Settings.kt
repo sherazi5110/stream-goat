@@ -158,6 +158,10 @@ object Settings {
     var musicFade: Int
         get() = string("music_fade", "0").toIntOrNull() ?: 0
         set(v) = put("music_fade", v)
+    /** Music: how the lyrics' lines come to life as they're sung. */
+    var lyricsMotion: LyricsMotion
+        get() = LyricsMotion.of(string("music_lyrics_motion", ""))
+        set(v) = put("music_lyrics_motion", v.name)
     /** Music: playback speed (1 = normal). */
     var musicSpeed: Float
         get() = string("music_speed", "1").toFloatOrNull() ?: 1f

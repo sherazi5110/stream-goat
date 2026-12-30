@@ -1,17 +1,27 @@
 package com.lagradost.cloudstream3.linux.ui
 
 import com.lagradost.cloudstream3.linux.Lyrics
+import com.lagradost.cloudstream3.linux.LyricsMotion
 import com.lagradost.cloudstream3.linux.Music
 import com.lagradost.cloudstream3.linux.MusicLibrary
+import com.lagradost.cloudstream3.linux.Settings
 import com.lagradost.cloudstream3.linux.yt.Yt
+import javafx.animation.AnimationTimer
 import javafx.geometry.Pos
 import javafx.scene.Node
 import javafx.scene.control.ProgressIndicator
+import javafx.scene.effect.DropShadow
 import javafx.scene.layout.HBox
 import javafx.scene.layout.Priority
 import javafx.scene.layout.Region
 import javafx.scene.layout.StackPane
 import javafx.scene.layout.VBox
+import javafx.scene.paint.Color
+import javafx.scene.paint.CycleMethod
+import javafx.scene.paint.LinearGradient
+import javafx.scene.paint.Stop
+import javafx.scene.text.Text
+import javafx.scene.text.TextFlow
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -23,6 +33,7 @@ class MusicPlayer : StackPane(), OwnBack {
     private val heading = label("NOW PLAYING", "music-over")
     private val smallPlay = round(Icons.PAUSE, "Play or pause") { Music.toggle() }
     private val words = round(Icons.FULLSCREEN, "Lyrics alone") { showLyrics(!lyricsOnly) }
+    private val change = round(Icons.EDIT, "Add or change lyrics") { Music.current?.let(LyricsSheet::open) }
     private val body = StackPane().apply { VBox.setVgrow(this, Priority.ALWAYS); minHeight = 0.0 }
     private var lyricsOnly = false
     private val whole by lazy { WholePlayer() }
@@ -31,7 +42,7 @@ class MusicPlayer : StackPane(), OwnBack {
         styleClass += "music-player"
         // Black stays black on AMOLED screens.
         if (Theme.mode == ThemeMode.AMOLED) styleClass += "plain"
-        val bar = hbox(14.0, round(Icons.CHEVRON_DOWN, "Close (Esc)") { ownBack() || Nav.window.closeCover() }, heading, spacer(), smallPlay, words)
+        val bar = hbox(14.0, round(Icons.CHEVRON_DOWN, "Close (Esc)") { ownBack() || Nav.window.closeCover() }, heading, spacer(), change, smallPlay, words)
         children += VBox(10.0, bar, body).pad(16.0, 40.0, 0.0, 40.0)
         musicKeys(this)
         followMusic(this) {
@@ -48,6 +59,7 @@ class MusicPlayer : StackPane(), OwnBack {
         lyricsOnly = on
         heading.text = if (on) "LYRICS" else "NOW PLAYING"
         smallPlay.isVisible = on
+        change.isVisible = on
         words.children.setAll(icon(if (on) Icons.FULLSCREEN_EXIT else Icons.FULLSCREEN, 20.0))
         words.styleClass.remove("active"); if (on) words.styleClass += "active"
         body.children.setAll(if (on) LyricsView(big = true) else whole)
@@ -133,6 +145,7 @@ private class WholePlayer : HBox(24.0) {
     private fun drawTabs(): Unit = keepFocus(tabs) {
         tabs.children.setAll(listOf("lyrics" to "LYRICS", "next" to "UP NEXT", "info" to "INFO").map { (id, name) ->
             label(name, "music-tab").apply { if (id == tab) styleClass += "active"; onClick { tab = id; drawTabs() } } })
+        if (tab == "lyrics") tabs.children.addAll(spacer(), button(null, Icons.EDIT, "yt-icon-button") { Music.current?.let(LyricsSheet::open) }.apply { graphic = icon(Icons.EDIT, 17.0); tooltip("Add or change lyrics") })
         drawPage()
     }
 
@@ -175,16 +188,41 @@ internal class LyricsView(private val big: Boolean) : StackPane() {
     private val scroll = pageScroll(lines)
     private var url: String? = null
     private var list: List<Lyrics.Line> = emptyList()
+    private var version = 0
     private var now = -2
     /** Scrolled by hand: it stays there for a few seconds. */
     private var heldUntil = 0L
+    private var motion = LyricsMotion.FILL
+
+    /** While something in the sung line moves: draws it evenly between the player's own reports (ten a second at most). */
+    private val clock = object : AnimationTimer() {
+        private var on = false
+        private var said = -1L
+        private var saidAt = 0L
+        private var drawn = 0L
+        private var at = 0L
+        override fun handle(time: Long) {
+            val line = list.getOrNull(now)
+            if (scene == null || !Music.playing || line == null || Music.position - line.ms >= motion.moving) { stop(); line?.let { draw(Music.position) }; return }
+            if (Music.position != said) { said = Music.position; saidAt = time }
+            if (Settings.batterySaver && time - drawn < 64_000_000) return
+            drawn = time
+            val next = said + ((time - saidAt) / 1e6 * Settings.musicSpeed).toLong().coerceAtMost(700)
+            // A report a little behind what's drawn already: it waits there (a jump back in the song goes there).
+            if (next > at || at - next > 700) at = next
+            draw(at)
+        }
+        override fun start() { if (!on) { on = true; said = -1; at = 0; super.start() } }
+        override fun stop() { on = false; super.stop() }
+        val running get() = on
+    }
 
     init {
         styleClass += if (big) "music-lyrics-big" else "music-lyrics"
         lines.pad(12.0, 10.0, if (big) 400.0 else 160.0, 0.0)
         children += scroll
         scroll.addEventFilter(javafx.scene.input.ScrollEvent.SCROLL) { heldUntil = System.currentTimeMillis() + 5_000 }
-        followMusic(this) { Music.current?.let { if (it.url != url) load(it) } }
+        followMusic(this) { Music.current?.let { if (it.url != url || version != LyricsSheet.version) load(it) } }
         followMusic(lines, ticks = true) { sing() }
         // The page got its size: the sung line is where it belongs from the start.
         heightProperty().addListener { _, _, _ -> javafx.application.Platform.runLater { follow(false) } }
@@ -192,46 +230,58 @@ internal class LyricsView(private val big: Boolean) : StackPane() {
 
     private fun load(t: Music.Track) {
         url = t.url
+        version = LyricsSheet.version
         Lyrics.cached(t.url)?.let { show(it); return }
         children.setAll(ProgressIndicator().apply { setMaxSize(34.0, 34.0) })
         ui.launch {
             val found = runCatching { Lyrics.find(t) }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
-            if (url == t.url) show(found)
+            if (url == t.url && version == LyricsSheet.version) show(found)
+            else if (url == t.url) load(t)
         }
     }
 
     private fun show(found: List<Lyrics.Line>) {
         list = found; now = -2
-        if (found.isEmpty()) { children.setAll(label("No synced lyrics found for this song", "muted")); return }
-        lines.children.setAll(found.map { l -> label(l.text.ifBlank { "♪" }, "music-line").apply { isWrapText = true; maxWidth = Double.MAX_VALUE; minHeight = Region.USE_PREF_SIZE; onClick { heldUntil = 0; Music.seekTo(l.ms) } } })
+        if (found.isEmpty()) {
+            children.setAll(VBox(14.0, label("No synced lyrics found for this song", "muted"), button("Add lyrics", Icons.ADD, "btn-accent") { Music.current?.let(LyricsSheet::open) })
+                .apply { alignment = Pos.CENTER; maxHeight = Region.USE_PREF_SIZE })
+            return
+        }
+        val timed = Lyrics.timed(found)
+        val sung = found.filter { it.text.isNotBlank() }
+        val rightward = sung.count { Lyrics.rightToLeft(it.text) } * 2 > sung.size
+        motion = Settings.lyricsMotion
+        lines.children.setAll(found.map { l -> LyricLine(l, rightward, motion).apply { if (timed) onClick { heldUntil = 0; Music.seekTo(l.ms) } else styleClass += "still" } })
+        scroll.vvalue = 0.0
         children.setAll(scroll)
         sing()
         javafx.application.Platform.runLater { follow(false) }
     }
 
     private fun sing() {
-        if (list.isEmpty() || lines.children.size != list.size) return
+        // Lyrics without times only stand there.
+        if (list.isEmpty() || lines.children.size != list.size || !Lyrics.timed(list)) return
         val i = list.indexOfLast { it.ms <= Music.position }
         if (i != now) {
             val before = now
             now = i
             // Only the lines that change: the ones between the old and the new sung line.
             val range = if (before == -2) list.indices else (minOf(before, i).coerceAtLeast(0)..maxOf(before, i).coerceAtMost(list.lastIndex))
-            for (k in range) lines.children[k].let { l ->
-                l.style = ""
-                l.styleClass.removeAll("sung", "past")
-                if (k == i) l.styleClass += "sung" else if (k < i) l.styleClass += "past"
-            }
+            for (k in range) (lines.children[k] as LyricLine).mark(if (k == i) "sung" else if (k < i) "past" else null)
             follow(before != -2)
         }
         val line = list.getOrNull(i) ?: return
-        // How much of this line has been sung, from its start to the next line's.
-        val end = list.getOrNull(i + 1)?.ms ?: (line.ms + 4000)
-        val f = ((Music.position - line.ms).toDouble() / (end - line.ms).coerceAtLeast(1)).coerceIn(0.0, 1.0)
-        val rest = if (Theme.isLight) "rgba(16,16,20,0.6)" else "rgba(255,255,255,0.7)"
-        val part = "%.1f".format(java.util.Locale.ROOT, f * 100)
-        // An inline style: a colour set in code loses to the theme's own.
-        lines.children[i].style = "-fx-text-fill: linear-gradient(to right, -cs-accent-text $part%, $rest $part%);"
+        if (Music.playing && Music.position - line.ms < motion.moving) clock.start()
+        if (!clock.running || i != shown) draw(Music.position)
+        shown = i
+    }
+    private var shown = -1
+
+    private fun draw(position: Long) {
+        val line = list.getOrNull(now) ?: return
+        // It's sung until its end (the next line's start when it has none).
+        val end = line.end ?: list.getOrNull(now + 1)?.ms ?: (line.ms + 4000)
+        (lines.children.getOrNull(now) as? LyricLine)?.sing(position - line.ms, end - line.ms)
     }
 
     private fun follow(smoothly: Boolean) {
@@ -241,6 +291,121 @@ internal class LyricsView(private val big: Boolean) : StackPane() {
         val to = (y / (lines.height - scroll.viewportBounds.height)).coerceIn(0.0, 1.0)
         if (smoothly) animate(scroll.vvalueProperty(), to, 380.0) else scroll.vvalue = to
     }
+}
+
+/**
+ * A font with every Urdu, Arabic and Persian letter (Vazirmatn, SIL OFL), read when it's first needed. Inter has none,
+ * and letters taken from several of the computer's fonts within one word came out in the wrong order.
+ */
+internal val rtlFont: Boolean by lazy {
+    listOf("Vazirmatn-Regular", "Vazirmatn-Bold").all { f -> DesktopApp::class.java.getResourceAsStream("/ui/fonts/$f.ttf")?.use { javafx.scene.text.Font.loadFont(it, 13.0) } != null }
+}
+
+/**
+ * One line of the lyrics. As it's sung, its words come to life the way [motion] has it, from where they're read: the
+ * right in Urdu and Arabic ([rightward]: most of the song is, so a pause's ♪ is there too).
+ */
+internal class LyricLine(line: Lyrics.Line, private val rightward: Boolean, private val motion: LyricsMotion) : VBox() {
+    val text = line.text.ifBlank { if (line.ms >= 0) "♪" else " " }
+    private class Piece(val word: LyricsMotion.Word, val node: Text, val rtl: Boolean)
+    /** The words, while it's being sung (else each row is one piece of text). */
+    private var pieces: List<Piece> = emptyList()
+    private val music = line.text.isBlank()
+    val rows: List<TextFlow> get() = children.map { it as TextFlow }
+
+    init { styleClass += "music-line"; whole() }
+
+    /** A row of the line. (Always a new one: given other words, a TextFlow kept its place but not its width.) */
+    private fun row(words: List<Text>): TextFlow = TextFlow(*words.toTypedArray()).apply {
+        maxWidth = Double.MAX_VALUE; minHeight = Region.USE_PREF_SIZE
+        val rtl = if (music) rightward else Lyrics.rightToLeft(words.joinToString("") { it.text })
+        nodeOrientation = if (rtl) javafx.geometry.NodeOrientation.RIGHT_TO_LEFT else javafx.geometry.NodeOrientation.LEFT_TO_RIGHT
+        if (rtl && !music) { rtlFont; styleClass += "rtl" }
+    }
+
+    private fun piece(t: String) = Text(t).apply { styleClass += "music-word" }
+    private fun whole() { pieces = emptyList(); children.setAll(text.lines().map { row(listOf(piece(it))) }) }
+
+    private fun split() {
+        val words = LyricsMotion.words(text)
+        val made = ArrayList<Piece>()
+        var start = 0
+        children.setAll(text.lines().map { row ->
+            val nodes = ArrayList<Text>()
+            var at = 0
+            words.filter { it.start >= start && it.end <= start + row.length }.forEach { w ->
+                if (w.start - start > at) nodes += piece(row.substring(at, w.start - start))
+                val t = row.substring(w.start - start, w.end - start)
+                // A colour set in code loses to the theme's own, so these have none there.
+                nodes += Text(t).apply { styleClass += "music-sung-word"; made += Piece(w, this, Lyrics.rightToLeft(t)) }
+                at = w.end - start
+            }
+            if (at < row.length) nodes += piece(row.substring(at))
+            start += row.length + 1
+            row(nodes)
+        })
+        pieces = made
+    }
+
+    fun mark(state: String?) {
+        styleClass.removeAll("sung", "past")
+        state?.let { styleClass += it }
+        if (state == "sung") split() else if (pieces.isNotEmpty()) whole()
+    }
+
+    /** [at] ms after it began, of the [length] ms it's sung. */
+    fun sing(at: Long, length: Long) {
+        val accent = Color.web(Theme.accentText)
+        val rest = if (Theme.isLight) Color.rgb(16, 16, 20, 0.6) else Color.rgb(255, 255, 255, 0.7)
+        pieces.forEach { p ->
+            val look = motion.look(p.word, at, length)
+            val t = p.node
+            val em = t.font.size
+            val base = if (look.rest == 1f) rest else rest.deriveColor(0.0, 1.0, 1.0, look.rest.toDouble())
+            val colour = if (look.lit == 1f) accent else base.interpolate(accent, look.lit.toDouble())
+            val part = look.part.toDouble()
+            t.fill = when {
+                part >= 1 -> colour
+                part <= 0 -> base
+                else -> LinearGradient(if (p.rtl) 1.0 else 0.0, 0.0, if (p.rtl) 0.0 else 1.0, 0.0, true, CycleMethod.NO_CYCLE, Stop(part, colour), Stop(part, base))
+            }
+            t.translateX = look.shift * em * (if (t.parent.nodeOrientation == javafx.geometry.NodeOrientation.RIGHT_TO_LEFT) 1 else -1)
+            t.translateY = -look.lift * em
+            t.scaleX = look.scale.toDouble(); t.scaleY = look.scale.toDouble()
+            t.effect = if (look.glow <= 0f) null else ((t.effect as? DropShadow) ?: DropShadow(em * 0.7, accent).apply { spread = 0.35 }).apply { color = accent.deriveColor(0.0, 1.0, 1.0, look.glow.toDouble()) }
+        }
+    }
+}
+
+/** Settings: a line read from each side, played twice when it opens and each time the [motion] changes. */
+internal class LyricsPreview(motion: LyricsMotion) : VBox(6.0) {
+    private var from = 0L
+    private val round = LyricsMotion.SAMPLE_MS + 900
+    /** Tests: it stands at this moment. */
+    internal var still: Long? = null
+    private val clock = object : AnimationTimer() {
+        override fun handle(now: Long) {
+            still?.let { show(it); return stop() }
+            if (from == 0L) from = now
+            val ms = (now - from) / 1_000_000
+            show(if (ms >= round * 2) round else ms % round)
+            if (ms >= round * 2 || scene == null) stop()
+        }
+    }
+
+    init {
+        styleClass += "music-lyrics-sample"
+        play(motion)
+        sceneProperty().addListener { _, _, s -> if (s == null) clock.stop() else { from = 0; clock.start() } }
+    }
+
+    fun play(motion: LyricsMotion) {
+        children.setAll(LyricsMotion.SAMPLES.map { s -> LyricLine(Lyrics.Line(0, s), false, motion).apply { styleClass += "still"; mark("sung") } })
+        show(0); from = 0
+        if (scene != null) clock.start()
+    }
+
+    private fun show(ms: Long) = children.forEach { (it as LyricLine).sing(ms, LyricsMotion.SAMPLE_MS) }
 }
 
 /** The song carrying on while you use the rest of the app: its pill at the bottom right (X stops the music). */

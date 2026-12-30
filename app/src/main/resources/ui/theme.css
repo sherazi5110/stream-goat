@@ -1184,11 +1184,16 @@
 .music-tab { -fx-font-size: 13px; -fx-font-weight: bold; -fx-text-fill: -cs-muted; -fx-padding: 9 14 9 14; -fx-border-color: transparent transparent transparent transparent; -fx-border-width: 0 0 2 0; -fx-cursor: hand; }
 .music-tab:hover { -fx-text-fill: -cs-text; }
 .music-tab.active { -fx-text-fill: -cs-text; -fx-border-color: transparent transparent -cs-accent transparent; }
-.music-line { -fx-font-size: 19px; -fx-font-weight: bold; -fx-text-fill: -cs-text; -fx-opacity: 0.5; -fx-cursor: hand; }
+.music-line { -fx-opacity: 0.5; -fx-cursor: hand; }
+.music-line .music-word, .music-line .music-sung-word { -fx-font-family: "Inter"; -fx-font-size: 19px; -fx-font-weight: bold; }
+.music-line .music-word { -fx-fill: -cs-text; }
 .music-line.past { -fx-opacity: 0.32; }
-.music-line.sung { -fx-opacity: 1; -fx-text-fill: -cs-accent-text; }
+.music-line.sung { -fx-opacity: 1; }
 .music-line:hover { -fx-opacity: 0.85; }
-.music-lyrics-big .music-line { -fx-font-size: 38px; }
+.music-line.still { -fx-opacity: 0.9; -fx-cursor: default; }
+.music-lyrics-big .music-line .music-word, .music-lyrics-big .music-line .music-sung-word { -fx-font-size: 38px; }
+.music-lyrics-sample { -fx-padding: 14 16 16 16; }
+.music-line .rtl .music-word, .music-line .rtl .music-sung-word, .music-lyrics-box.rtl { -fx-font-family: "Vazirmatn"; }
 .light .music-row:hover, .light .music-menu-line:hover { -fx-background-color: rgba(0,0,0,0.05); }
 .light .music-play { -fx-background-color: #101214; }
 .light .music-play .icon { -fx-background-color: white; }

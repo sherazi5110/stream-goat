@@ -37,7 +37,9 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import io.github.sherazi5110.cloudstream.App
+import io.github.sherazi5110.cloudstream.LyricsMotion
 import io.github.sherazi5110.cloudstream.Music
+import io.github.sherazi5110.cloudstream.PhoneLink
 import com.lagradost.cloudstream3.newEpisode
 import com.lagradost.cloudstream3.newMovieLoadResponse
 import com.lagradost.cloudstream3.newMovieSearchResponse
@@ -380,6 +382,86 @@ class TvScreensTest {
             music(150_000, true); later(600); music(150_000, false); later(500); music(150_000, true); later(2000)
             assertTrue("on the record after quick presses: ${arm.angle.value}, ${arm.lift.value}", kotlin.math.abs(arm.angle.value - Deck.angle(0.75f)) < 0.1f && arm.lift.value == 0f)
         } finally { rule.mainClock.autoAdvance = true; Music.showForTests(null, emptyList(), 0, emptyList(), emptyList()) }
+    }
+
+    @Test fun `a song without lyrics - added with the remote and a phone, shown, changed and removed`() {
+        val song = Music.Track("https://www.youtube.com/watch?v=lyricssong1", "A song", "Someone", null, 1776)
+        val lyrics = "1\n00:00:20,000 --> 00:00:35,000\nحیدریَم قلندر مست\n\n2\n00:00:49,000 --> 00:01:30,000\nجے پیدا نہ ہوندے علی کعبے اندر\nتے اللہ دے گھر وچ عبادت نہ ہوندی"
+        io.github.sherazi5110.cloudstream.Lyrics.clearForTests()
+        io.github.sherazi5110.cloudstream.Lyrics.putForTests(song.url, emptyList())
+        PhoneLink.testAddress = java.net.InetAddress.getByName("127.0.0.1"); PhoneLink.fixedCode = "4821"
+        io.github.sherazi5110.cloudstream.Settings.musicSetupDone = true
+        // Sharing is tested on its own (LyricsTest): here nothing is sent.
+        io.github.sherazi5110.cloudstream.Lyrics.sharing = false
+        fun send(text: String): Pair<Int, String> {
+            var out: Pair<Int, String>? = null
+            val base = PhoneLink.address!!
+            Thread {
+                val c = java.net.URL("$base/send").openConnection() as java.net.HttpURLConnection
+                c.requestMethod = "POST"; c.doOutput = true
+                c.outputStream.use { it.write(org.json.JSONObject().put("code", "4821").put("text", text).toString().toByteArray()) }
+                out = c.responseCode to (if (c.responseCode < 400) c.inputStream else c.errorStream).use { it.readBytes().decodeToString() }
+            }.start()
+            val end = System.currentTimeMillis() + 5_000
+            while (out == null && System.currentTimeMillis() < end) { Thread.sleep(30); settle() }
+            settle(); return out ?: error("the TV didn't answer")
+        }
+        fun until(what: String, test: () -> Boolean) { val end = System.currentTimeMillis() + 5_000; while (!test()) { if (System.currentTimeMillis() > end) error("never: $what (on ${focused()})"); Thread.sleep(50); rule.mainClock.advanceTimeBy(300); settle() } }
+        /** In the pop-up: presses [keys] until [name] is selected. */
+        fun go(name: String, key: Key) { repeat(12) { if (selected()?.let(::name)?.contains(name) == true) return; press(key, selected()?.id) }; error("the remote can't get to $name (on ${selected()?.let(::name)})") }
+        try {
+            Music.showForTests(song, listOf(song), 60_000, emptyList(), emptyList(), on = false)
+            MusicUi.playerOpen = true; MusicUi.playerTab = "lyrics"
+            show { MusicScreen() }
+            assertTrue(nodes("No synced lyrics found for this song"))
+            // Along the tabs to the pencil, and down to the button. (Not up to the timeline: seeking needs a real player.)
+            focusNode(-1, focusable("LYRICS"))
+            for (w in listOf("UP NEXT", "INFO", "Add or change lyrics")) { press(Key.DirectionRight); assertTrue("▶ to $w: ${focused()}", focused() == w) }
+            press(Key.DirectionDown); assertTrue("▼ to the button: ${focused()}", focused() == "Add lyrics")
+            press(Key.DirectionCenter)
+            assertTrue("the window with the QR code", nodes("Scan the code with your phone") && nodes("4821") && PhoneLink.running)
+            // Not lyrics: the phone is told so.
+            assertTrue(send("12345").let { it.first == 400 && "No lyrics" in it.second })
+            assertTrue(send(lyrics).let { it.first == 200 && "2 lines with times" in it.second })
+            until("the lyrics that came") { nodes("2 lines with times, 0:20 to 1:30") }
+            go("Share with other listeners", Key.DirectionDown); press(Key.DirectionDown, selected()?.id); go("Save", Key.DirectionRight)
+            press(Key.DirectionCenter, selected()?.id)
+            until("the song's lyrics") { nodes("حیدریَم قلندر مست") && nodes("تے اللہ دے گھر") && !nodes("No synced lyrics") }
+            assertTrue("it stopped listening", !PhoneLink.running)
+            assertTrue(io.github.sherazi5110.cloudstream.Lyrics.own(song.url) == lyrics)
+            focusNode(-1, focusable("LYRICS")); press(Key.DirectionDown); assertTrue("▼ to the lines: ${focused()}", focused()?.contains("حیدریَم") == true)
+            repeat(2) { press(Key.DirectionDown) }; assertTrue("▼ along the lines: ${focused()}", focused()?.contains("تے اللہ") == true)
+            repeat(3) { press(Key.DirectionUp) }; assertTrue("▲ back to the tabs: ${focused()}", focused() in listOf("LYRICS", "UP NEXT", "INFO", "Add or change lyrics"))
+            // Removed again.
+            focusNode(-1, focusable("Add or change lyrics")); press(Key.DirectionCenter)
+            assertTrue(nodes("Your lyrics"))
+            go("Cancel", Key.DirectionDown); go("Remove", Key.DirectionLeft); press(Key.DirectionCenter, selected()?.id)
+            until("none again") { nodes("No synced lyrics found for this song") }
+        } finally {
+            MusicUi.lyricsFor = null; MusicUi.playerOpen = false; Music.showForTests(null, emptyList(), 0, emptyList(), emptyList())
+            PhoneLink.stop(); PhoneLink.testAddress = null; PhoneLink.fixedCode = null; io.github.sherazi5110.cloudstream.Lyrics.clearForTests()
+        }
+    }
+
+    @Test fun `the lyrics animation is chosen with the remote in the music settings`() {
+        val settings = io.github.sherazi5110.cloudstream.Settings
+        settings.lyricsMotion = LyricsMotion.FILL
+        Music.presetsForTests = listOf("Flat", "Rock")
+        try {
+            show { SettingsPageScreen(Screen.SettingsPage("MUSIC")) }
+            // Only up and down on the rows beside it: changing those needs a real player.
+            focusNode(-1, focusable("Track transition"))
+            for ((k, w) in listOf(Key.DirectionDown to "Lyrics animation", Key.DirectionDown to "Playback speed", Key.DirectionUp to "Lyrics animation")) {
+                press(k); assertTrue("$w (on ${focused()})", focused()?.contains(w) == true)
+            }
+            assertTrue(nodes("گیت کے بول") && nodes("This is how the words light up"))
+            for (m in LyricsMotion.entries.drop(1)) {
+                press(Key.DirectionRight)
+                assertTrue("▶ to ${m.title} (is ${settings.lyricsMotion})", settings.lyricsMotion == m && nodes(m.about))
+            }
+            repeat(2) { press(Key.DirectionLeft) }
+            assertTrue(settings.lyricsMotion == LyricsMotion.SLIDE && focused()?.contains("Lyrics animation") == true)
+        } finally { settings.lyricsMotion = LyricsMotion.FILL; Music.presetsForTests = null }
     }
 
     @Test fun `a youtube channel's page with the remote alone - its tabs, videos, Shorts, posts, search and Back`() {

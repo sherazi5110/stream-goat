@@ -129,7 +129,7 @@ internal val settingsIndex: List<Pair<String, Section>> = listOf(
     Section.APPEARANCE to "Theme|Themes|Background|Wallpaper|Accent colour|Second colour|Effects|Poster size|App language|Language|Logo|Layout|Text size|Home|Hero slider|Tabs|Memory use|Pictures|Dark mode|Tablet layout",
     Section.PLAYER to "When you press Play|Autoplay|Play next episode|Player engine|VLC|ExoPlayer|ExoPlayer add-ons|Buffering|Playback|Skip intro|Skip buttons|Preferred quality|HDR|Wait for sources|Audio language|Subtitles|Subtitle language|Online subtitles|OpenSubtitles|Subtitle style|Subtitle size|Subtitle height|Subtitle colour|Sound|Volume boost|Equalizer|Picture|Rotation|Picture size|Zoom|Fit Fill Stretch",
     Section.LIVETV to "Live TV layout|Add a source|M3U playlist|Xtream Codes|TV guide|EPG|Free channels by country|Live TV options",
-    Section.MUSIC to "Charts|Music country|Music languages|Background play|Keep music playing|Music quality|Audio quality|Autoplay|Track transition|Fade|Playback speed|Music equalizer|Music volume boost|Sleep timer|Music setup",
+    Section.MUSIC to "Charts|Music country|Music languages|Background play|Keep music playing|Music quality|Audio quality|Autoplay|Track transition|Fade|Lyrics animation|Lyrics transition|Playback speed|Music equalizer|Music volume boost|Sleep timer|Music setup",
     Section.YOUTUBE to "YouTube look|Phone or TV look|Quality on Wi-Fi|Quality on mobile data|YouTube playing|YouTube speed|YouTube sign in",
     Section.WETRAKR to "WeTrakr sync|WeTrakr",
     Section.TRACKING to "Tracking|AniList|MyAnimeList|MAL|Simkl|Trakt",
@@ -608,6 +608,12 @@ internal fun MusicSettings() {
     StepRow("Track transition", "A fade softens the join between songs.", listOf(0, 2, 4, 6, 8), fade, { if (it == 0) "Off" else "Fade $it s" }) {
         fade = it; Settings.musicFade = it; Music.applySound()
     }
+    MusicHeading("LYRICS")
+    var motion by remember { mutableStateOf(Settings.lyricsMotion) }
+    StepRow("Lyrics animation", motion.about + " Urdu, Arabic and Persian go from right to left.", io.github.sherazi5110.cloudstream.LyricsMotion.entries, motion, { it.title }) {
+        motion = it; Settings.lyricsMotion = it
+    }
+    LyricsPreview(motion)
     MusicHeading("SOUND")
     var speed by remember { mutableStateOf(Settings.musicSpeed) }
     StepRow("Playback speed", "Lyrics and progress follow the speed.", listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f), speed,

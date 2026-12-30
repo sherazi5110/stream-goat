@@ -4,7 +4,15 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.text.drawText
+import io.github.sherazi5110.cloudstream.Lyrics
+import io.github.sherazi5110.cloudstream.LyricsMotion
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.draw.shadow
@@ -132,6 +140,10 @@ object MusicUi {
     /** Which playlist the menu was opened from (for "Remove from …"). */
     var menuPlaylist: String? = null
     var saveFor by mutableStateOf<Music.Track?>(null)
+    /** The song whose lyrics are being added or changed. */
+    var lyricsFor by mutableStateOf<Music.Track?>(null)
+    /** Goes up when a song's lyrics were added, changed or removed: the lyrics shown are read again. */
+    var lyricsVersion by androidx.compose.runtime.mutableIntStateOf(0)
     /** Your playlists on YouTube (signed in), and the songs of the ones opened. */
     var ytLists by mutableStateOf<List<io.github.sherazi5110.cloudstream.yt.Yt.Item>>(emptyList())
     val ytTracks = androidx.compose.runtime.mutableStateMapOf<String, List<Music.Track>>()
@@ -275,6 +287,7 @@ fun MusicScreen() {
         MusicUi.menuFor?.let { SongMenu(it) }
     }
     MusicUi.saveFor?.let { SaveToPlaylist(it) }
+    MusicUi.lyricsFor?.let { LyricsDialog(it) }
     if (MusicUi.newPlaylist) NewPlaylistDialog()
 }
 
@@ -839,6 +852,7 @@ private fun SongMenu(t: Music.Track) {
             }
             MenuLine(Icons.Filled.Radio, "Start mix") { Music.startMix(t); close() }
             MenuLine(Icons.AutoMirrored.Filled.QueueMusic, "Add to queue") { Music.addToQueue(t); close() }
+            MenuLine(Icons.Filled.Edit, if (Lyrics.own(t.url) != null) "Change your lyrics" else "Add lyrics") { MusicUi.lyricsFor = t; close() }
             MenuLine(if (MusicLibrary.isFavourite(t)) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder,
                 if (MusicLibrary.isFavourite(t)) "Remove from liked songs" else "Add to liked songs") { MusicLibrary.toggleFavourite(t); close() }
             // Songs can't be downloaded any more; ones downloaded before can still be removed.
@@ -929,6 +943,7 @@ private fun PlayerTopBar(t: Music.Track) {
             letterSpacing = 2.sp, color = Palette.text.copy(alpha = 0.8f), modifier = Modifier.padding(start = 14.dp).weight(1f))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // Full-screen lyrics hide the controls: play/pause stays here for the remote and the mouse.
+            if (MusicUi.lyricsFull) RoundButton(Icons.Filled.Edit, "Add or change lyrics", size = 44.dp) { MusicUi.lyricsFor = t }
             if (MusicUi.lyricsFull) RoundButton(if (Music.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (Music.playing) "Pause" else "Play",
                 size = 44.dp) { Music.toggle() }
             RoundButton(if (MusicUi.lyricsFull) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, "Full-screen lyrics",
@@ -1030,7 +1045,7 @@ private fun PlayerInfo(t: Music.Track, centered: Boolean) {
 @Composable
 private fun PlayerTabs(t: Music.Track, modifier: Modifier) {
     Column(modifier) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf("lyrics" to "LYRICS", "next" to "UP NEXT", "info" to "INFO").forEach { (id, label) ->
                 val on = MusicUi.playerTab == id
                 val shape = RoundedCornerShape(10.dp)
@@ -1040,6 +1055,12 @@ private fun PlayerTabs(t: Music.Track, modifier: Modifier) {
                     Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
                         color = if (on) Palette.text else Palette.muted)
                     Box(Modifier.padding(top = 4.dp).width(22.dp).height(2.dp).background(if (on) Palette.accent else Color.Transparent, RoundedCornerShape(1.dp)))
+                }
+            }
+            if (MusicUi.playerTab == "lyrics") {
+                Spacer(Modifier.weight(1f))
+                Box(Modifier.size(36.dp).card(CircleShape) { MusicUi.lyricsFor = t }, contentAlignment = Alignment.Center) {
+                    Icon(Icons.Filled.Edit, "Add or change lyrics", tint = Palette.muted, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -1094,10 +1115,14 @@ private fun ActionPill(icon: ImageVector, label: String, on: Boolean = false, on
  */
 @Composable
 private fun LyricsView(t: Music.Track, modifier: Modifier, big: Boolean) {
-    var lines by remember(t.url) { mutableStateOf(io.github.sherazi5110.cloudstream.Lyrics.cached(t.url)) }
-    LaunchedEffect(t.url) { if (lines == null) lines = runCatching { io.github.sherazi5110.cloudstream.Lyrics.find(t) }.getOrDefault(emptyList()) }
+    val version = MusicUi.lyricsVersion
+    var lines by remember(t.url, version) { mutableStateOf(Lyrics.cached(t.url)) }
+    LaunchedEffect(t.url, version) { if (lines == null) lines = runCatching { Lyrics.find(t) }.getOrDefault(emptyList()) }
     val list = lines
-    val now by remember(list) { androidx.compose.runtime.derivedStateOf { list?.indexOfLast { it.ms <= Music.position } ?: -1 } }
+    val timed = remember(list) { list != null && Lyrics.timed(list) }
+    // Most of the song reads from the right (Urdu, Arabic): a pause's ♪ is there too.
+    val rightward = remember(list) { list.orEmpty().filter { it.text.isNotBlank() }.let { l -> l.count { Lyrics.rightToLeft(it.text) } * 2 > l.size } }
+    val now by remember(list) { androidx.compose.runtime.derivedStateOf { if (timed) list!!.indexOfLast { it.ms <= Music.position } else -1 } }
     // While the remote is on a line, the list stays put (it scrolled the selected line away at each new line).
     var inList by remember { mutableStateOf(false) }
     // Opens at the line being sung (then follows it as it's sung).
@@ -1107,29 +1132,138 @@ private fun LyricsView(t: Music.Track, modifier: Modifier, big: Boolean) {
     val size = when { !big -> 17.sp; isTv -> 34.sp; isWide -> 30.sp; else -> 24.sp }
     when {
         list == null -> Box(modifier, contentAlignment = Alignment.Center) { CircularProgressIndicator() }
-        list.isEmpty() -> Box(modifier, contentAlignment = Alignment.Center) {
+        list.isEmpty() -> Column(modifier, verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically), horizontalAlignment = Alignment.CenterHorizontally) {
             Text("No synced lyrics found for this song", color = Palette.muted, textAlign = TextAlign.Center)
+            PillButton("Add lyrics", Icons.Filled.Add, compact = true) { MusicUi.lyricsFor = t }
         }
         else -> LazyColumn(modifier.onFocusChanged { inList = it.hasFocus }, state = state, verticalArrangement = Arrangement.spacedBy(if (big) 14.dp else 8.dp),
             contentPadding = PaddingValues(vertical = 12.dp)) {
             items(list.size) { i ->
                 val line = list[i]
                 val sung = i == now
-                // How much of this line has been sung, from its start to the next line's.
-                val end = list.getOrNull(i + 1)?.ms ?: (line.ms + 4000)
-                val f = if (sung) ((Music.position - line.ms).toFloat() / (end - line.ms).coerceAtLeast(1)).coerceIn(0f, 1f) else 0f
-                val rest = Color.White.copy(alpha = 0.7f)
-                val base = MaterialTheme.typography.titleMedium.copy(
+                // Urdu, Arabic and other right-to-left lines start at the right.
+                val style = MaterialTheme.typography.titleMedium.copy(
                     fontSize = if (sung) size * (if (big) 1.15f else 1.25f) else size, lineHeight = size * 1.35f,
-                    fontWeight = if (sung) FontWeight.Bold else FontWeight.Medium)
-                val style = if (sung) base.copy(brush = Brush.horizontalGradient(0f to accent, f to accent, f to rest, 1f to rest))
-                    else base.copy(color = Color.White.copy(alpha = if (i < now) 0.38f else 0.55f))
-                androidx.compose.material3.Text(line.text.ifBlank { "♪" }, style = style,
-                    modifier = Modifier.fillMaxWidth().card(RoundedCornerShape(8.dp), focusScale = 1.01f) { Music.seekTo(line.ms) })
+                    fontWeight = if (sung) FontWeight.Bold else FontWeight.Medium, textAlign = TextAlign.Start,
+                    textDirection = if (line.text.isBlank() && rightward) androidx.compose.ui.text.style.TextDirection.Rtl else androidx.compose.ui.text.style.TextDirection.Content)
+                val at = when {
+                    timed -> Modifier.fillMaxWidth().card(RoundedCornerShape(8.dp), focusScale = 1.01f) { Music.seekTo(line.ms) }
+                    // Only words: nothing to jump to, but the remote still walks (and scrolls) through them.
+                    isTv -> Modifier.fillMaxWidth().card(RoundedCornerShape(8.dp), focusScale = 1.01f) { }
+                    else -> Modifier.fillMaxWidth()
+                }
+                val words = line.text.ifBlank { if (timed) "♪" else "" }
+                if (sung) {
+                    // How much of this line has been sung, from its start to its end (the next line's start when it has none).
+                    val end = line.end ?: list.getOrNull(i + 1)?.ms ?: (line.ms + 4000)
+                    val motion = io.github.sherazi5110.cloudstream.Settings.lyricsMotion
+                    val moves by remember(line, motion) { androidx.compose.runtime.derivedStateOf { Music.playing && Music.position - line.ms < motion.moving } }
+                    val position = evenPosition(moves)
+                    SungLine(words, style, accent, at, motion, end - line.ms) { position() - line.ms }
+                } else androidx.compose.material3.Text(words, style = style, modifier = at,
+                    color = Color.White.copy(alpha = if (!timed) 0.88f else if (i < now) 0.38f else 0.55f))
             }
         }
     }
 }
+
+/**
+ * The line being sung, each word as [motion] has it [at] ms after the line began ([length]: how long it's sung), from
+ * where it starts reading (the right in Urdu and Arabic). Only the drawing follows the song, the text isn't laid out again.
+ */
+@Composable
+internal fun SungLine(text: String, style: androidx.compose.ui.text.TextStyle, accent: Color, modifier: Modifier, motion: LyricsMotion, length: Long, at: () -> Long) {
+    var layout by remember { mutableStateOf<androidx.compose.ui.text.TextLayoutResult?>(null) }
+    val words = remember(text) { LyricsMotion.words(text) }
+    val white = Color.White
+    // Glow shines around its word alone, not the ones beside it: each is laid out by itself for that.
+    val measurer = androidx.compose.ui.text.rememberTextMeasurer(0)
+    val alone = remember(text, style, motion) { if (motion == LyricsMotion.GLOW) words.map { measurer.measure(text.substring(it.start, it.end), style) } else emptyList() }
+    androidx.compose.material3.Text(text, style = style, color = white.copy(alpha = 0.7f), onTextLayout = { layout = it },
+        modifier = modifier.drawWithCache {
+            val l = layout?.takeIf { it.layoutInput.text.text == text }
+            val em = style.fontSize.toPx()
+            // Half a space more at each side: some letters reach out of their word's box.
+            val boxes = if (l == null) emptyList() else words.map { w -> l.getPathForRange(w.start, w.end).getBounds().let { it.copy(left = it.left - em * 0.12f, right = it.right + em * 0.12f) } }
+            val rtl = if (l == null) emptyList() else words.map { l.getBidiRunDirection(it.start) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl }
+            val side = if (l != null && l.getParagraphDirection(0) == androidx.compose.ui.text.style.ResolvedTextDirection.Rtl) 1f else -1f
+            onDrawWithContent {
+                if (l == null) { drawContent(); return@onDrawWithContent }
+                val ms = at()
+                val looks = words.map { motion.look(it, ms, length) }
+                // The words stand where the text has them: it's drawn once, and only the colour goes over it.
+                val still = looks.none { it.moved }
+                if (still) drawContent()
+                looks.forEachIndexed { i, look ->
+                    val box = boxes[i]
+                    withTransform({
+                        translate(look.shift * em * side, -look.lift * em)
+                        if (look.scale != 1f) scale(look.scale, look.scale, box.center)
+                    }) {
+                        if (look.glow > 0f) alone.getOrNull(i)?.let {
+                            drawText(it, accent.copy(alpha = look.glow), Offset(box.left + em * 0.12f, box.top), shadow = androidx.compose.ui.graphics.Shadow(accent, Offset.Zero, em * 0.7f))
+                        }
+                        if (!still && look.rest > 0f) clipRect(box.left, box.top, box.right, box.bottom) { drawText(l, color = white.copy(alpha = 0.7f * look.rest)) }
+                        val w = box.width * look.part
+                        if (w > 0f && look.lit > 0f) clipRect(if (rtl[i]) box.right - w else box.left, box.top, if (rtl[i]) box.right else box.left + w, box.bottom) {
+                            drawText(l, color = accent.copy(alpha = look.lit))
+                        }
+                    }
+                }
+            }
+        })
+}
+
+/**
+ * Where the song is, moving evenly between the player's own reports (four a second at most) while [on]. Weak devices
+ * draw it fifteen times a second.
+ */
+@Composable
+private fun evenPosition(on: Boolean): () -> Long {
+    if (!on) return { Music.position }
+    val at = remember { androidx.compose.runtime.mutableLongStateOf(Music.position) }
+    LaunchedEffect(Unit) {
+        val gap = if (io.github.sherazi5110.cloudstream.Memory.saver) 64_000_000L else 0L
+        val speed = io.github.sherazi5110.cloudstream.Settings.musicSpeed
+        var said = -1L; var saidAt = 0L; var drawn = 0L
+        while (true) androidx.compose.runtime.withFrameNanos { now ->
+            val p = Music.position
+            if (p != said) { said = p; saidAt = now }
+            if (now - drawn < gap) return@withFrameNanos
+            drawn = now
+            val next = said + ((now - saidAt) / 1_000_000f * speed).toLong().coerceAtMost(700)
+            // A report a little behind what's drawn already: it waits there (a jump back in the song goes there).
+            if (next > at.longValue || at.longValue - next > 700) at.longValue = next
+        }
+    }
+    return { at.longValue }
+}
+
+/** Settings: a line read from each side with [motion], played twice each time it changes. */
+@Composable
+internal fun LyricsPreview(motion: LyricsMotion) {
+    val clock = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(motion) {
+        repeat(2) {
+            clock.snapTo(0f)
+            clock.animateTo(1f, androidx.compose.animation.core.tween((LyricsMotion.SAMPLE_MS + 900).toInt(), easing = androidx.compose.animation.core.LinearEasing))
+        }
+    }
+    LyricsSample(motion) { (clock.value * (LyricsMotion.SAMPLE_MS + 900)).toLong() }
+}
+
+@Composable
+internal fun LyricsSample(motion: LyricsMotion, at: () -> Long) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp).background(Palette.pane(0.6f), shape).border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+        .padding(horizontal = 18.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        LyricsMotion.SAMPLES.forEach { SungLine(it, sungStyle(20.sp), Palette.accentText, Modifier.fillMaxWidth(), motion, LyricsMotion.SAMPLE_MS, at) }
+    }
+}
+
+@Composable
+private fun sungStyle(size: androidx.compose.ui.unit.TextUnit) = MaterialTheme.typography.titleMedium.copy(fontSize = size, lineHeight = size * 1.35f,
+    fontWeight = FontWeight.Bold, textAlign = TextAlign.Start, textDirection = androidx.compose.ui.text.style.TextDirection.Content)
 
 /** What plays after this song, then similar songs (YouTube's suggestions). */
 @Composable

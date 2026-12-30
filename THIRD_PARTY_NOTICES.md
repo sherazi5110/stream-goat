@@ -39,6 +39,12 @@ The bundled J2V8 library (V8 for Android, used to read YouTube's player code) is
 
 Synced lyrics come from LRCLIB (https://lrclib.net).
 
+## Fonts (desktop app)
+
+[Inter](https://github.com/rsms/inter) and, for lyrics in Urdu, Arabic and Persian,
+[Vazirmatn](https://github.com/rastikerdar/vazirmatn), both under the SIL Open Font License 1.1
+(`app/src/main/resources/ui/fonts/OFL.txt`).
+
 ## Other libraries
 
 - **NewPipe Extractor** (https://github.com/TeamNewPipe/NewPipeExtractor), GPL-3.0: YouTube stream fallback.
