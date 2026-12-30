@@ -15,7 +15,7 @@ Live TV and metadata stand-ins; /translate_a/single stands in for subtitle trans
 
 /addon/ is a whole Stremio add-on ("Test Add-on"): manifest, catalogs (with search and
 skip paging), metadata (a film and a series with episodes), streams (with proxy headers,
-plus a torrent-only stream the app must skip) and subtitles.
+plus a torrent-only stream, played through a debrid service) and subtitles.
 """
 import json, os, sys, time, urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler

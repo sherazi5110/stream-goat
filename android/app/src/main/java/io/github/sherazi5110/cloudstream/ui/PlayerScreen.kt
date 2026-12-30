@@ -94,6 +94,7 @@ import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -369,6 +370,14 @@ fun PlayerScreen(screen: Screen.Player) {
             )
         }
 
+        // Another player app (#161): a warning first, then Android asks which app; this player closes.
+        val outside = androidx.compose.ui.platform.LocalContext.current
+        var askExternal by remember(c) { mutableStateOf(false) }
+        if (askExternal) SimpleDialog("Play in another app?", { askExternal = false }, confirm = "Continue", onConfirm = {
+            askExternal = false
+            if (c.playElsewhere(outside)) Nav.back()
+        }) { Text(io.github.sherazi5110.cloudstream.ExternalApps.WARNING, style = MaterialTheme.typography.bodyMedium) }
+
         // Settings → Player → Ask every time: which player plays this video.
         if (c.askingEngine && c.current != null) {
             var remember by remember { mutableStateOf(false) }
@@ -382,6 +391,11 @@ fun PlayerScreen(screen: Screen.Player) {
                         Text(k.label + if (isDefault) "  (default)" else "", style = MaterialTheme.typography.titleMedium)
                         Text(k.detail, style = MaterialTheme.typography.bodySmall, color = Palette.muted)
                     }
+                }
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp).card(RoundedCornerShape(12.dp)) { askExternal = true }
+                    .background(Palette.surface, RoundedCornerShape(12.dp)).padding(14.dp)) {
+                    Text("Another app", style = MaterialTheme.typography.titleMedium)
+                    Text("MX Player, VLC, Just Player… Streams may or may not work there.", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
                 }
                 Row(Modifier.padding(top = 10.dp).card(RoundedCornerShape(8.dp)) { remember = !remember }.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.Checkbox(remember, null)
@@ -404,28 +418,8 @@ fun PlayerScreen(screen: Screen.Player) {
                     else { holdFrom?.let { if (c.speed == 2f) c.setRate(it) }; holdFrom = null }
                 }))
             if (c.buffering && c.error == null) Spinner(Modifier.fillMaxSize())
-            if (c.slowWarning && c.error == null) {
-                val slowText = "Your internet seems too slow for this video. A lower quality or another source will play smoother."
-                val slowButtons: @Composable () -> Unit = {
-                    if (c.variants.size > 1) PillButton("Lower quality", null, primary = false, compact = true) { c.slowWarning = false; sheet = Sheet.QUALITY }
-                    PillButton("Sources", null, primary = false, compact = true) { c.slowWarning = false; sheet = Sheet.SOURCES }
-                    IconAction(androidx.compose.material.icons.Icons.Filled.Clear, "Dismiss") { c.slowWarning = false }
-                }
-                // A phone held upright: the message above the buttons (beside them it got about 40 dp, a word a line).
-                if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) {
-                    Column(Modifier.align(Alignment.TopCenter).padding(top = 72.dp, start = 12.dp, end = 12.dp)
-                        .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(slowText, style = MaterialTheme.typography.bodyMedium)
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { slowButtons() }
-                    }
-                } else Row(Modifier.align(Alignment.TopCenter).padding(top = 72.dp).widthIn(max = 640.dp)
-                    .background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(slowText, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    slowButtons()
-                }
-            }
+            SlowNotice(c.slowWarning && c.error == null, Modifier.align(Alignment.TopCenter), onHide = { c.slowWarning = false },
+                onQuality = if (c.variants.size > 1) ({ sheet = Sheet.QUALITY }) else null, onSources = { sheet = Sheet.SOURCES })
             seekShown?.takeIf { !controls }?.let { ms ->
                 Text("${if (ms < 0) "−" else "+"}${abs(ms) / 1000} s  ·  ${clock(c.time / 1000.0)}" +
                     (if (c.length > 0 && !c.isLive) " / ${clock(c.length / 1000.0)}" else ""), style = MaterialTheme.typography.titleLarge,
@@ -436,6 +430,8 @@ fun PlayerScreen(screen: Screen.Player) {
                 Column(Modifier.align(Alignment.Center).widthIn(max = 560.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(10.dp)).padding(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(it, style = MaterialTheme.typography.titleMedium)
+                    // TVs: Sources has it, within the remote's reach.
+                    if (!isTv && c.current != null) PillButton("Try another app", null, Modifier.padding(top = 12.dp), primary = false, compact = true) { askExternal = true }
                     // Not the link's fault: one tap writes it up for the developer (GitHub issue, filled in).
                     c.appIssue?.let { details ->
                         PillButton("Report to the developer", Icons.Filled.BugReport, modifier = Modifier.padding(top = 12.dp)) {
@@ -499,13 +495,48 @@ fun PlayerScreen(screen: Screen.Player) {
 
         sheet?.let { s ->
             // Closed without picking (nothing playing or starting): back to the title page, not the loading screen.
-            if (s == Sheet.SOURCES) SourcesPanel(c) { if (!c.started && c.current == null) Nav.back() else sheet = null }
+            if (s == Sheet.SOURCES) SourcesPanel(c, onClose = { if (!c.started && c.current == null) Nav.back() else sheet = null }, onExternal = { askExternal = true })
             else if (s == Sheet.SUB_STYLE) SubtitleStylePanel(c) { sheet = null }
             else if (s == Sheet.SUB_SYNC || s == Sheet.AUDIO_SYNC) SyncPanel(c, audio = s == Sheet.AUDIO_SYNC) { sheet = null }
             else SheetPanel(s, c, Modifier.align(Alignment.CenterEnd), onOpen = { sheet = it }) { sheet = null }
         }
     }
 }
+
+/**
+ * The video keeps stopping to load: a lower quality or another source would play better. It goes away by itself after
+ * [SLOW_NOTICE_MS], but not while the remote is on one of its buttons; then as soon as it has been off them that long.
+ */
+@Composable
+internal fun SlowNotice(shown: Boolean, modifier: Modifier, onHide: () -> Unit, onQuality: (() -> Unit)?, onSources: () -> Unit) {
+    var selected by remember { mutableStateOf(false) }
+    val hide by androidx.compose.runtime.rememberUpdatedState(onHide)
+    LaunchedEffect(shown, selected) { if (shown && !selected) { delay(SLOW_NOTICE_MS); hide() } }
+    AnimatedVisibility(shown, modifier, enter = fadeIn(), exit = fadeOut()) {
+        val text = "Your internet seems too slow for this video. A lower quality or another source will play smoother."
+        val buttons: @Composable () -> Unit = {
+            onQuality?.let { PillButton("Lower quality", null, primary = false, compact = true) { onHide(); it() } }
+            PillButton("Sources", null, primary = false, compact = true) { onHide(); onSources() }
+            IconAction(Icons.Filled.Clear, "Dismiss") { onHide() }
+        }
+        val box = Modifier.onFocusChanged { selected = it.hasFocus }.background(Color.Black.copy(alpha = 0.8f), RoundedCornerShape(12.dp)).padding(horizontal = 14.dp, vertical = 10.dp)
+        // A phone held upright: the message above the buttons (beside them it got about 40 dp, a word a line).
+        if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) {
+            Column(Modifier.padding(top = 72.dp, start = 12.dp, end = 12.dp).then(box), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(text, style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
+            }
+        } else Row(Modifier.padding(top = 72.dp).widthIn(max = 640.dp).then(box),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+            buttons()
+        }
+    }
+    // Gone with the remote on it: the next one starts afresh.
+    if (!shown) androidx.compose.runtime.SideEffect { selected = false }
+}
+
+internal const val SLOW_NOTICE_MS = 8_000L
 
 /** "Next episode in N s" with Play now / Cancel. OK on the remote plays, Back cancels. */
 @Composable

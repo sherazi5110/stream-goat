@@ -79,7 +79,7 @@ object Engine {
         .onEach { SiteOverrides.apply(it) }
         .sortedBy { it.name.lowercase() }
 
-    fun provider(name: String): MainAPI? = providers().firstOrNull { it.name.equals(name, ignoreCase = true) }
+    fun provider(name: String): MainAPI? = if (name == DiscoverApi.NAME) DiscoverApi.api else if (name == CloudApi.NAME) CloudApi.api else providers().firstOrNull { it.name.equals(name, ignoreCase = true) }
 
     private fun log(api: MainAPI, what: String, t: Throwable) {
         if (t !is CancellationException) System.err.println("W/${api.name}: $what failed: $t")

@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 APP_ID=io.github.sherazi5110.CloudStreamLinux
 
 # The app image (with its own Java), packed for the manifest.
-[ -d upstream/cloudstream ] || ./scripts/fetch-upstream.sh
+{ [ -d upstream/cloudstream ] && [ -d upstream/MediaServiceCore ]; } || ./scripts/fetch-upstream.sh
 ./gradlew --quiet :app:packageDeb -PjpackageType=app-image
 tar -C app/build/jpackage -cf build/cloudstream-linux-app.tar cloudstream-linux
 

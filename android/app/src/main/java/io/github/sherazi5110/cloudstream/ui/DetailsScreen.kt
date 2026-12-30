@@ -182,7 +182,7 @@ private fun Details(api: MainAPI, r: LoadResponse) {
     // Asked again for a moment: right after loading, Play may not be laid out yet, and the selection stayed elsewhere.
     LaunchedEffect(Unit) {
         if (isTv && !FocusKeeper.returning) repeat(4) { i ->
-            if (runCatching { playFocus.requestFocus() }.isSuccess && i > 0) return@LaunchedEffect
+            if (playFocus.took() && i > 0) return@LaunchedEffect
             kotlinx.coroutines.delay(80)
         }
     }
@@ -541,7 +541,7 @@ private fun EpisodeCard(api: MainAPI, r: LoadResponse, ep: Playable, libraryVers
             }
             Row(Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 4.dp).height(72.dp)) {
                 Column(Modifier.weight(1f)) {
-                    Text(ep.code(), style = MaterialTheme.typography.labelSmall, color = Palette.accent)
+                    Text(ep.code(), style = MaterialTheme.typography.labelSmall, color = Palette.accentText)
                     Text(ep.name ?: "Episode ${ep.episode ?: ""}", style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
                     ep.description?.takeIf { it.isNotBlank() && !(io.github.sherazi5110.cloudstream.Settings.antiSpoiler && !watched) }?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp)) }
                 }
@@ -616,7 +616,7 @@ private fun EpisodeRow(api: MainAPI, r: LoadResponse, ep: Playable, libraryVersi
                 if (progress != null && progress.duration > 0 && !watched) ProgressLine((progress.position / progress.duration).toFloat(), Modifier.align(Alignment.BottomStart))
             }
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                Text(ep.code(), style = MaterialTheme.typography.labelSmall, color = Palette.accent)
+                Text(ep.code(), style = MaterialTheme.typography.labelSmall, color = Palette.accentText)
                 Text(ep.name ?: "Episode ${ep.episode ?: ""}", style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 val left = progress?.takeIf { !watched && it.duration > 0 && it.position > 30 }?.let { "${((it.duration - it.position) / 60).toInt()}m left" }
                 (left ?: ep.description?.takeIf { it.isNotBlank() })?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis) }

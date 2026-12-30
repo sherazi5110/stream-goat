@@ -96,11 +96,11 @@ internal fun ThemeSettings() {
 private fun ThemeCard(name: String, mode: ThemeMode, accent: Color, accent2: Color?, on: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     val bg = when (mode) {
         ThemeMode.CINEMA -> Color(0xFF0B1216); ThemeMode.DARK -> Color(0xFF0C0C10); ThemeMode.AMOLED -> Color.Black
-        ThemeMode.MIDNIGHT -> Color(0xFF0A0F1C); ThemeMode.GLASS -> Color(0xFF1A1240)
+        ThemeMode.MIDNIGHT -> Color(0xFF0A0F1C); ThemeMode.GLASS -> Palette.ink(0.20f, of = accent)
     }
     val shape = RoundedCornerShape(16.dp)
     Column(Modifier.width(132.dp).card(shape, onLongClick = onLongClick, onClick = onClick)
-        .background(Brush.linearGradient(listOf(bg, androidx.compose.ui.graphics.lerp(bg, accent, 0.18f))), shape)
+        .background(Brush.linearGradient(listOf(bg, androidx.compose.ui.graphics.lerp(bg, accent, if (mode == ThemeMode.GLASS) 0.45f else 0.18f))), shape)
         .then(if (on) Modifier.border(2.dp, Palette.focusRing, shape) else Modifier.border(1.dp, Palette.outline, shape))
         .padding(12.dp)) {
         Box(Modifier.fillMaxWidth().height(22.dp).background(Brush.horizontalGradient(listOf(accent, accent2 ?: accent)), RoundedCornerShape(50)))

@@ -50,7 +50,7 @@ object Network {
             .cache(cache)
             .dispatcher(dispatcher)
             // Each open secure connection holds native memory: fewer kept on small devices (Memory: Saver).
-            .connectionPool(if (runCatching { Memory.level == Memory.Level.SAVER }.getOrDefault(false)) ConnectionPool(8, 30, TimeUnit.SECONDS) else ConnectionPool(32, 90, TimeUnit.SECONDS))
+            .connectionPool(if (runCatching { Memory.level == Memory.Level.SAVER }.getOrDefault(false)) ConnectionPool(12, 60, TimeUnit.SECONDS) else ConnectionPool(32, 90, TimeUnit.SECONDS))
             .cookieJar(cookies)
             .followRedirects(true)
             .followSslRedirects(true)

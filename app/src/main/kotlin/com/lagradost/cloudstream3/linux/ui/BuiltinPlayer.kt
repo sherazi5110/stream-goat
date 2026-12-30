@@ -7,6 +7,8 @@ import com.lagradost.cloudstream3.USER_AGENT
 import com.lagradost.cloudstream3.app
 import com.lagradost.cloudstream3.linux.AppDirs
 import com.lagradost.cloudstream3.linux.Engine
+import com.lagradost.cloudstream3.linux.DataUrl
+import com.lagradost.cloudstream3.linux.HlsVariants
 import com.lagradost.cloudstream3.linux.Library
 import com.lagradost.cloudstream3.linux.OnlineSubtitles
 import com.lagradost.cloudstream3.linux.Picture
@@ -150,63 +152,101 @@ class BuiltinPlayer(
     private val bottom: Node
     private val menu = PlayerMenu()
 
-    // ---------- qualities inside one source (an HLS link with 4K / 1080p / 720p… in it) ----------
-    private var master: com.lagradost.cloudstream3.linux.HlsVariants.Master? = null
-    private var pinned: com.lagradost.cloudstream3.linux.HlsVariants.Variant? = null
-    private val qualityButton: javafx.scene.Node = iconButton(Icons.TUNE, "Quality (Q)") { showQuality() }.apply { isVisible = false; isManaged = false }
+    // ---------- quality: those inside one source (an HLS link with 4K / 1080p / 720p… in it), then the other sources' ----------
+    private var master: HlsVariants.Master? = null
+    /** The quality playing out of [master] (null: the player adapts by itself). */
+    private var playingVariant: HlsVariants.Variant? = null
+    /** Picked in the Quality menu: kept for the next source and episode of this playback too. Null: Settings → Player. */
+    private var wantedHeight: Int? = null
+    private val qualityButton: javafx.scene.Node = iconButton(Icons.TUNE, "Quality (Q)") { showQuality() }
 
-    /** Reads the source's master playlist in the background; the Quality button shows when it has 2+ qualities. */
+    /** The stream says which qualities it has: remembers them for the menu and answers with the one to play. */
+    private fun chooser(link: ExtractorLink) = StreamProxy.Pick { m ->
+        val v = HlsVariants.pick(m, wantedHeight ?: Settings.preferredQuality)
+        Platform.runLater { found(link, m, v) }
+        v
+    }
+
+    private fun found(link: ExtractorLink, m: HlsVariants.Master, playing: HlsVariants.Variant?) {
+        if (current !== link) return
+        master = m
+        playingVariant = playing
+        sourceChip.text = playing?.let { "${link.name.replace(qualityWord, "").trim(' ', '-', '·')} · ${it.label}" } ?: chipText(link)
+        if (menu.isVisible && menu.kind == "quality") showQuality()
+    }
+    private val qualityWord = Regex("\\b(2160|1440|1080|720|576|480|360|240)p\\b|\\b4K\\b", RegexOption.IGNORE_CASE)
+
+    private fun chipText(link: ExtractorLink): String {
+        val quality = Qualities.getStringByInt(link.quality)
+        return if (quality.isBlank() || link.name.contains(quality, true)) link.name else "${link.name} · $quality"
+    }
+
+    /** VLC reads streams itself: their qualities are looked up on the side. */
     private fun findQualities(link: ExtractorLink) {
-        master = null; pinned = null
-        qualityButton.isVisible = false; qualityButton.isManaged = false
-        if (!(link.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.M3U8 || link.url.substringBefore('?').endsWith(".m3u8"))) return
+        if (!isHls(link)) return
+        val headers = link.getAllHeaders()
         Thread({
             val m = runCatching {
-                val req = okhttp3.Request.Builder().url(link.url).apply {
-                    link.getAllHeaders().forEach { (k, v) -> header(k, v) }
-                    if (link.getAllHeaders().keys.none { it.equals("user-agent", true) }) header("User-Agent", USER_AGENT)
-                }.build()
-                com.lagradost.cloudstream3.app.baseClient.newCall(req).execute().use { r ->
-                    if (!r.isSuccessful) null else com.lagradost.cloudstream3.linux.HlsVariants.parse(r.body.string().take(512 * 1024), r.request.url.toString())
+                DataUrl.decode(link.url)?.let { text ->
+                    HlsVariants.parse(text, headers.entries.firstOrNull { it.key.equals("Referer", true) }?.value ?: "https://localhost/")
+                } ?: run {
+                    val req = okhttp3.Request.Builder().url(link.url).apply {
+                        StreamProxy.cleanHeaders(headers).forEach { (k, v) -> header(k, v) }
+                        if (headers.keys.none { it.equals("user-agent", true) }) header("User-Agent", USER_AGENT)
+                    }.build()
+                    com.lagradost.cloudstream3.app.baseClient.newCall(req).execute().use { r ->
+                        if (!r.isSuccessful) null else HlsVariants.parse(r.body.string().take(512 * 1024), r.request.url.toString())
+                    }
                 }
             }.getOrNull()
-            javafx.application.Platform.runLater {
-                if (current === link && m != null) { master = m; qualityButton.isVisible = true; qualityButton.isManaged = true }
-            }
+            Platform.runLater { if (m != null) found(link, m, null) }
         }, "hls-qualities").apply { isDaemon = true }.start()
     }
 
+    /** Always there: what this source offers, then the other sources by quality. */
     private fun showQuality() {
-        val m = master ?: return
-        menu.open("quality", "Quality", listOf(PlayerMenu.Item("Auto (adapts to your connection)", active = pinned == null) { setQuality(null); menu.close() }) +
-            m.variants.map { v -> PlayerMenu.Item(v.label + (v.bandwidth?.let { " · ${it / 1000} kbps" } ?: ""), active = v == pinned) { setQuality(v); menu.close() } })
+        val items = mutableListOf<PlayerMenu.Item>()
+        val m = master
+        if (m != null) {
+            val auto = when {
+                engine.kind == EngineKind.VLC -> "adapts to your connection"
+                Settings.preferredQuality > 0 -> "up to ${Settings.preferredQuality}p, from Settings"
+                else -> "the best there is"
+            }
+            items += PlayerMenu.Item("Auto", hint = auto, active = wantedHeight == null) { setQuality(null); menu.close() }
+            m.variants.forEach { v ->
+                items += PlayerMenu.Item(v.label, hint = v.bandwidth?.let { "%.1f Mbit/s".format(it / 1e6) }, active = wantedHeight != null && v == playingVariant) { setQuality(v); menu.close() }
+            }
+        } else {
+            val now = Qualities.getStringByInt(current.quality).ifBlank { null } ?: video.sourceH.takeIf { it > 0 }?.let { "${it}p" }
+            items += PlayerMenu.Item(now ?: "This source", hint = "the only quality of this source", active = true, enabled = false) {}
+        }
+        // The best working source of each other quality.
+        val others = sources.ranked().filter { it.url != current.url && it.url !in failed && it.quality > 0 }.distinctBy { it.quality }.sortedByDescending { it.quality }
+        if (others.isNotEmpty()) items += PlayerMenu.Item("Other sources", enabled = false) {}
+        others.forEach { link ->
+            items += PlayerMenu.Item(Qualities.getStringByInt(link.quality).ifBlank { "${link.quality}p" }, hint = link.name) { menu.close(); switchTo(link) }
+        }
+        menu.open("quality", "Quality", items)
     }
 
     /** Plays the same source at one quality (or back to Auto), from the same moment. */
-    private fun setQuality(v: com.lagradost.cloudstream3.linux.HlsVariants.Variant?) {
+    private fun setQuality(v: HlsVariants.Variant?) {
         val m = master ?: return
         val link = current
-        val at = position
-        pinned = v
-        if (v == null) { val keep = m; open(link, at); master = keep; pinned = null; qualityButton.isVisible = true; qualityButton.isManaged = true; return }
-        // A copy of the master with only this quality (and its audio), saved as a file VLC opens; addresses that
+        val at = position.takeIf { it > 1000 }
+        wantedHeight = v?.let { it.height ?: 0 }
+        flash(v?.label ?: "Auto quality")
+        // mpv gets the one-quality playlist from the local proxy (see chooser).
+        if (engine.kind == EngineKind.MPV || v == null) { open(link, at); return }
+        // VLC: a copy of the master with only this quality (and its audio), saved as a file it opens; addresses that
         // need headers go through the local proxy.
         val headers = link.getAllHeaders()
-        sourceChip.text = "${link.name} · ${v.label}"
-        if (engine.kind == EngineKind.MPV) {
-            // mpv gets streams from the local proxy: the one-quality playlist is served there.
-            val all = headers.toMutableMap().apply { if (keys.none { it.equals("user-agent", true) }) put("User-Agent", USER_AGENT) }
-            val text = com.lagradost.cloudstream3.linux.HlsVariants.single(m, v) { u -> u }
-            val data = "data:application/vnd.apple.mpegurl;base64," + java.util.Base64.getEncoder().encodeToString(text.toByteArray())
-            val url = StreamProxy.wrapData(data, all) ?: return onError()
-            if (!engine.open(url, emptyList(), at.takeIf { it > 1000 })) onError()
-            return
-        }
         val needsProxy = headers.keys.any { !it.equals("referer", true) && !it.equals("user-agent", true) }
-        val text = com.lagradost.cloudstream3.linux.HlsVariants.single(m, v) { u -> if (needsProxy) com.lagradost.cloudstream3.linux.StreamProxy.wrap(u, headers) else u }
+        val text = HlsVariants.single(m, v) { u -> if (needsProxy) StreamProxy.wrap(u, headers) else u }
         val file = java.io.File.createTempFile("quality-", ".m3u8").apply { deleteOnExit(); writeText(text) }
-        val opts = mrl(link).second
-        if (!engine.open(file.toURI().toString(), opts, at.takeIf { it > 1000 })) onError()
+        found(link, m, v)
+        if (!engine.open(file.toURI().toString(), mrl(link).second, at)) onError()
     }
     private val hideTimer = PauseTransition(Duration.seconds(2.8)).apply { setOnFinished { hideControls() } }
     private var controlsVisible = true
@@ -272,7 +312,16 @@ class BuiltinPlayer(
             if (menu.isVisible) { menu.close(); return@setOnMouseClicked }
             if (e.clickCount == 2) toggleFullscreen() else togglePause()
         }
-        video.setOnScroll { e: ScrollEvent -> setVolume(volume.value.toInt() + if (e.deltaY > 0) 5 else -5) }
+        // 5% a notch. A trackpad sends dozens of small steps (and momentum after them): a swipe across it is about 30%.
+        var steps = 0.0
+        video.setOnScroll { e: ScrollEvent ->
+            if (e.isInertia || e.deltaY == 0.0) return@setOnScroll
+            steps += if (Wheel.precise(e)) e.deltaY / 10 else if (e.deltaY > 0) 5.0 else -5.0
+            val whole = steps.toInt()
+            if (whole == 0) return@setOnScroll
+            steps -= whole
+            setVolume(volume.value.toInt() + whole)
+        }
         menu.onClosed = { scheduleHide() }
 
         sources.onUpdate { Platform.runLater { onSourcesChanged() } }
@@ -298,7 +347,70 @@ class BuiltinPlayer(
     /** A TV channel that hasn't started after 12 s counts as failed (it has nothing else to wait for). */
     private var liveWatch: javafx.animation.PauseTransition? = null
 
+    /** The debrid service is being asked for the video of a torrent source. */
+    private var asking = false
+    private var debridJob: kotlinx.coroutines.Job? = null
+
+    /** Starts [link]. A torrent goes to the debrid service first, which gives a normal HTTPS link for its video. */
     private fun open(link: ExtractorLink, startAt: Long?) {
+        debridJob?.cancel()
+        asking = false
+        if (!com.lagradost.cloudstream3.linux.Torrents.isTorrent(link)) { openStream(link, link, startAt); return }
+        val debrid = com.lagradost.cloudstream3.linux.Debrid
+        liveWatch?.stop()
+        if (engine.isPlaying) engine.pause()
+        current = link
+        master = null
+        playingVariant = null
+        spinner.isVisible = true
+        sourceChip.text = chipText(link)
+        fun say(text: String) { osdTimer.stop(); osd.text = text; osd.isVisible = true }
+        say("Asking ${debrid.kind?.label ?: "the debrid service"}…")
+        asking = true
+        debridJob = ui.launch {
+            val direct = runCatching {
+                debrid.resolve(link.url, wanted()) { step -> Platform.runLater { if (!finished && current === link && asking) say(step) } }
+            }
+            if (finished || current !== link || direct.exceptionOrNull() is kotlinx.coroutines.CancellationException) return@launch
+            asking = false
+            osd.isVisible = false
+            direct.onSuccess { url ->
+                val media = com.lagradost.cloudstream3.utils.newExtractorLink(link.source, link.name, url, com.lagradost.cloudstream3.utils.ExtractorLinkType.VIDEO) { quality = link.quality }
+                openStream(link, media, startAt)
+            }.onFailure { e ->
+                debrid.note("${link.name}: ${e.message}")
+                Toasts.show(e.message ?: "The debrid service couldn't play this torrent", seconds = 8.0)
+                nextSource()
+            }
+        }
+    }
+
+    private var prepared = false
+
+    /** Which video of a torrent to play (season packs have one file per episode). */
+    private fun wanted() = com.lagradost.cloudstream3.linux.Debrid.Want(season = playable.season, episode = playable.episode)
+
+    /**
+     * Prepare links (Settings → Debrid service): the next ⚡ cached torrents get their stream address in the background,
+     * so choosing one, or moving on when a source fails, starts at once. Only ready ones: preparing adds the torrent to
+     * the account, and services limit how many links are made in a while.
+     */
+    private fun prepareDebrid() {
+        val n = Settings.debridPrepare
+        if (prepared || n <= 0 || !sources.finished || !com.lagradost.cloudstream3.linux.Debrid.active) return
+        prepared = true
+        ui.launch {
+            kotlinx.coroutines.delay(3_000)
+            val torrents = com.lagradost.cloudstream3.linux.Torrents
+            sources.ranked().filter { torrents.viaDebrid(it) && torrents.order(it) == 0 && it.url !in failed && it.url != current.url }.take(n).forEach { l ->
+                if (finished) return@launch
+                runCatching { com.lagradost.cloudstream3.linux.Debrid.resolve(l.url, wanted()) }
+            }
+        }
+    }
+
+    /** Plays [media] for the source [link] (the same thing, except for a torrent: the address the debrid service gave). */
+    private fun openStream(link: ExtractorLink, media: ExtractorLink, startAt: Long?) {
         openedAt = System.currentTimeMillis()
         liveWatch?.stop()
         if (api is com.lagradost.cloudstream3.linux.LiveApi) liveWatch = javafx.animation.PauseTransition(javafx.util.Duration.seconds(12.0)).apply {
@@ -306,14 +418,14 @@ class BuiltinPlayer(
             play()
         }
         current = link
-        findQualities(link)
+        master = null
+        playingVariant = null
         com.lagradost.cloudstream3.linux.Glitch.screen = "Player: $title (${api.name})"
         com.lagradost.cloudstream3.linux.Glitch.playing = "$title (${api.name}), source ${link.name} [${link.type}] from " +
             (runCatching { java.net.URI(link.url).host }.getOrNull() ?: "?")
         spinner.isVisible = true
-        val quality = Qualities.getStringByInt(link.quality)
-        sourceChip.text = if (quality.isBlank() || link.name.contains(quality, true)) link.name else "${link.name} · $quality"
-        val (url, options) = mrl(link)
+        sourceChip.text = chipText(link)
+        val (url, options) = mrl(media)
         val opts = options.toMutableList()
         // macOS: VLC's Mac build doesn't sharpen when it upscales (measured: slightly softer), so it's left off there.
         enhancing = !com.lagradost.cloudstream3.linux.Os.isMac && (enhanceOverride ?: Picture.enhance(response, link))
@@ -335,9 +447,15 @@ class BuiltinPlayer(
             }
         }
         enginesTried.getOrPut(link.url) { mutableSetOf() } += engine.kind
-        val target = if (engine.kind == EngineKind.MPV) streamUrl(link) else url
+        val target = if (engine.kind == EngineKind.MPV) streamUrl(media) else url
+        if (engine.kind != EngineKind.MPV) findQualities(media)
         com.lagradost.cloudstream3.linux.Glitch.step("Playing ${link.name} with ${engine.kind.label}")
-        if (!engine.open(target, opts, startAt)) {
+        // Sound in files of its own (some extensions): VLC played it, mpv never heard of it.
+        val sound = media.audioTracks.map { t ->
+            if (engine.kind != EngineKind.MPV || !t.url.startsWith("http")) t.url
+            else StreamProxy.wrap(t.url, t.headers?.takeIf { it.isNotEmpty() } ?: media.getAllHeaders())
+        }
+        if (!engine.open(target, opts, startAt, sound)) {
             onError()
         }
     }
@@ -353,7 +471,6 @@ class BuiltinPlayer(
             add(":http-user-agent=$ua")
             referer?.let { add(":http-referrer=$it") }
             add(":network-caching=${if (Settings.batterySaver) 3000 else 1500}")
-            link.audioTracks.forEach { add(":input-slave=${it.url}") }
         }
         // A playlist given inline (data: address, NetMirror): VLC can't open those; the proxy serves it.
         if (url.startsWith("data:", true)) {
@@ -393,6 +510,7 @@ class BuiltinPlayer(
         hideTimer.stop()
         onlineJob?.cancel()
         sources.cancel()
+        debridJob?.cancel()
         video.close()
         scene?.cursor = Cursor.DEFAULT
         if (Nav.window.stage.isFullScreen) Nav.window.stage.isFullScreen = false
@@ -419,7 +537,7 @@ class BuiltinPlayer(
         if (duration <= 0 || position < 5000 || response.type == com.lagradost.cloudstream3.TvType.Live) return
         val entry = WatchEntry(api.name, response.url, response.name, response.posterUrl, playable.data,
             if (all.size > 1) playable.label else null, position / 1000.0, duration / 1000.0, System.currentTimeMillis())
-        if (exiting) runCatching { Library.record(entry) } else ui.launch(Dispatchers.IO) { Library.record(entry) }
+        if (exiting) runCatching { Library.record(entry) } else ui.launch(saving) { Library.record(entry) }
     }
 
     // ---------- VLC events (arrive on VLC's threads) ----------
@@ -437,6 +555,7 @@ class BuiltinPlayer(
             applyEqualizer(Settings.playerEqualizer)
             pickAudioLanguage()
             scheduleHide()
+            prepareDebrid()
             trakr?.playing(percent())
         }
 
@@ -502,24 +621,8 @@ class BuiltinPlayer(
 
     // ---------- players ----------
 
-    private fun makeEngine(kind: EngineKind): PlayerEngine {
-        if (kind == EngineKind.MPV || Vlc.factory == null) {
-            val failed = runCatching { MpvEngine(video, events) }.onSuccess { return it }.exceptionOrNull()
-            android.util.Log.w("player", "mpv: ${failed?.message}")
-            // Neither player: say so (Playback.start shows it), not a crash inside VLC's missing libraries.
-            if (Vlc.factory == null) throw IllegalStateException("mpv couldn't start (${failed?.message}) and VLC isn't installed", failed)
-        }
-        return VlcEngine(video, events)
-    }
-
-    /** Both players' stop() waits for their threads: never on the UI thread. */
-    private fun releaseEngine(old: PlayerEngine) {
-        Thread({
-            runCatching { old.stop() }
-            runCatching { old.release() }
-            if (old.kind == EngineKind.VLC) Vlc.playbackEnded()
-        }, "player-release").start()
-    }
+    private fun makeEngine(kind: EngineKind): PlayerEngine = Engines.make(kind, video, events)
+    private fun releaseEngine(old: PlayerEngine) = Engines.release(old)
 
     /** HLS: an .m3u8 address, an HLS link, or a playlist given inline. */
     private fun isHls(link: ExtractorLink): Boolean {
@@ -532,16 +635,7 @@ class BuiltinPlayer(
     private fun kindFor(link: ExtractorLink): EngineKind {
         forcedEngine?.let { return it }
         pinnedEngine?.let { return it }
-        return when (com.lagradost.cloudstream3.linux.Settings.playerEngine) {
-            "VLC" -> EngineKind.VLC
-            else -> EngineKind.MPV
-        }.let {
-            when {
-                it == EngineKind.MPV && !Mpv.available && Vlc.factory != null -> EngineKind.VLC
-                it == EngineKind.VLC && Vlc.factory == null && Mpv.available -> EngineKind.MPV
-                else -> it
-            }
-        }
+        return Engines.preferred()
     }
 
     /** mpv gets every stream from the local proxy (headers, disguised segments, inline playlists), HLS as an .m3u8 address. */
@@ -550,7 +644,7 @@ class BuiltinPlayer(
         if (url.startsWith("file:")) return url
         val headers = link.getAllHeaders().toMutableMap()
         if (headers.keys.none { it.equals("user-agent", true) }) headers["User-Agent"] = USER_AGENT
-        val wrapped = StreamProxy.wrap(url, headers, link.name == com.lagradost.cloudstream3.linux.LiveApi.EXPIRED)
+        val wrapped = StreamProxy.wrap(url, headers, link.name == com.lagradost.cloudstream3.linux.LiveApi.EXPIRED, chooser(link))
         return if (isHls(link)) wrapped.substringBeforeLast('/') + "/playlist.m3u8" else wrapped
     }
 
@@ -566,6 +660,8 @@ class BuiltinPlayer(
 
     /** A source that fails is skipped automatically, keeping the position. */
     private fun onError() {
+        // The last source stopping while the debrid service is asked about this one: nothing to do with it.
+        if (asking) return
         // First the same source on the other player, then the next source.
         val other = if (engine.kind == EngineKind.MPV) EngineKind.VLC else EngineKind.MPV
         val tried = enginesTried[current.url].orEmpty()
@@ -575,6 +671,13 @@ class BuiltinPlayer(
             open(current, startAt = position.takeIf { it > 1000 })
             return
         }
+        // A debrid link that failed isn't handed out again (the service is asked afresh next time).
+        if (com.lagradost.cloudstream3.linux.Torrents.isTorrent(current)) com.lagradost.cloudstream3.linux.Debrid.forget(current.url)
+        nextSource()
+    }
+
+    /** Gives up on the current source: the next one that hasn't failed, keeping the position. */
+    private fun nextSource() {
         forcedEngine = null
         failed += current.url
         val alternative = sources.ranked().firstOrNull { it.url !in failed }
@@ -625,11 +728,13 @@ class BuiltinPlayer(
     private fun onSourcesChanged() {
         if (finished) return
         if (menu.isVisible && menu.kind == "sources") showSources()
+        if (menu.isVisible && menu.kind == "quality") showQuality()
         if (retryWhenAvailable) sources.ranked().firstOrNull { it.url !in failed }?.let {
             retryWhenAvailable = false
             switchTo(it)
         }
         if (subtitlesFor == current.url) addExtensionSubtitles()
+        if (playing) prepareDebrid()
     }
 
     private fun switchTo(link: ExtractorLink) {
@@ -945,7 +1050,7 @@ class BuiltinPlayer(
             items += PlayerMenu.Item("No subtitle file to translate yet", enabled = false) {}
             items += PlayerMenu.Item("Search online (OpenSubtitles)…", icon = Icons.CLOUD_DOWNLOAD, keepOpen = true) { showOnline() }
         } else {
-            items += PlayerMenu.Item("From: ${source.second}", enabled = false) {}
+            items += PlayerMenu.Item("From: ${source.second}", hint = if (com.lagradost.cloudstream3.linux.AiTranslator.ready) "with ${com.lagradost.cloudstream3.linux.AiTranslator.serviceName}" else "with Google Translate", enabled = false) {}
             SubtitleTranslator.languages.forEach { (code, name) ->
                 items += PlayerMenu.Item(name, hint = code) { translateTo(source, code) }
             }
@@ -957,13 +1062,17 @@ class BuiltinPlayer(
         menu.close()
         val name = SubtitleTranslator.languageName(lang)
         flash("Translating subtitles to $name…")
+        SubtitleTranslator.lastAiError = null
         translateJob?.cancel()
         translateJob = ui.launch {
             try {
-                val out = SubtitleTranslator.translateFile(source.first, lang, File(AppDirs.data, "cache/subtitles"))
+                val out = SubtitleTranslator.translateFile(source.first, lang, File(AppDirs.data, "cache/subtitles")) { p ->
+                    if (p < 100) javafx.application.Platform.runLater { if (!finished && translateJob?.isActive == true) flash("Translating subtitles to $name… $p%") }
+                }
                 if (finished) return@launch
                 addSubtitleFile(out, "${source.second} → $name", true)
-                flash("Subtitles: $name (translated)")
+                val problem = SubtitleTranslator.lastAiError
+                flash(if (problem == null) "Subtitles: $name (translated)" else "Subtitles: $name. Some lines used Google Translate: $problem")
             } catch (t: Throwable) {
                 if (t is kotlinx.coroutines.CancellationException) throw t
                 flash("Couldn't translate: ${t.message ?: t}")
@@ -1084,7 +1193,8 @@ class BuiltinPlayer(
         val items = links.map { link ->
             val quality = Qualities.getStringByInt(link.quality).ifEmpty { "Auto" }
             val host = runCatching { URI(link.url).host?.removePrefix("www.") }.getOrNull().orEmpty()
-            PlayerMenu.Item(link.name, hint = listOf(quality, link.type.name, host).filter { it.isNotBlank() }.joinToString(" · "),
+            val torrent = com.lagradost.cloudstream3.linux.Torrents.tag(link)
+            PlayerMenu.Item(link.name, hint = listOf(com.lagradost.cloudstream3.linux.DiscoverApi.origin[link.url].orEmpty(), quality, torrent?.let { "Torrent · $it" } ?: link.type.name, host).filter { it.isNotBlank() }.joinToString(" · "),
                 active = link.url == current.url, enabled = true, muted = link.url in failed) {
                 menu.close()
                 if (link.url != current.url) switchTo(link)
@@ -1137,6 +1247,7 @@ class BuiltinPlayer(
             KeyCode.ESCAPE, KeyCode.BACK_SPACE -> back()
             KeyCode.S -> if (e.isShiftDown) screenshot() else showSources()
             KeyCode.C -> showSubtitles()
+            KeyCode.Q -> showQuality()
             KeyCode.A -> showAudio()
             // Z: the Picture menu (zoom, anime enhance, HDR); Shift+Z cycles the zoom; E: anime enhance on/off.
             KeyCode.Z -> if (e.isShiftDown) cycleZoom() else showZoom()
@@ -1193,6 +1304,9 @@ class BuiltinPlayer(
         }
 
     private companion object {
+        /** Places are saved one after another: the last one, on leaving, can't be overtaken by the one before. */
+        val saving = Dispatchers.IO.limitedParallelism(1)
+
         fun format(ms: Long): String {
             val s = (ms / 1000).coerceAtLeast(0)
             return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s % 3600 / 60, s % 60) else "%d:%02d".format(s / 60, s % 60)

@@ -159,6 +159,8 @@ fun AppRoot() {
             }
             ProfileOverlays()
             UpdateDialog()
+            // Once a week, not over a video (players return above) nor over an update or crash report.
+            if (UpdateState.available == null && io.github.sherazi5110.cloudstream.CrashReport.pending == null) { TelegramPromptDialog(); DonatePromptDialog() }
             DownloadChooserDialog()
             ConfirmDialog()
             CrashDialog()

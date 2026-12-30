@@ -41,7 +41,7 @@ import kotlin.system.exitProcess
 
 object AppInfo {
     const val NAME = "Stream Goat"
-    const val VERSION = "14.0.4"
+    const val VERSION = "14.0.6"
     const val CREDIT = "Syed Ali Hamza"
 }
 
@@ -84,6 +84,8 @@ class DesktopApp : Application() {
         stage.setOnCloseRequest {
             // Closing while a video plays keeps where it was (the background save used to be cut off by the exit).
             Playback.active?.quitForExit()
+            YtSession.quitForExit()
+            com.lagradost.cloudstream3.linux.Music.savePlace()
             Platform.exit()
             exitProcess(0)
         }
@@ -100,10 +102,28 @@ class DesktopApp : Application() {
     companion object {
         private var repoLink: String? = null
 
+        /**
+         * Room for pictures on the graphics card, before JavaFX starts. Its default (64 MB, then it throws out what wasn't
+         * drawn in the last moments and uploads it again) holds about one screen of posters on a Retina display.
+         */
+        private fun graphics() {
+            // Java's own limit is a quarter of the computer's memory. (Not com.sun.management, which tells it exactly: the
+            // Java inside the installed app doesn't have that part, and the app didn't start.)
+            val memory = Runtime.getRuntime().maxMemory() * 4
+            fun default(key: String, value: String) { if (System.getProperty(key) == null) System.setProperty(key, value) }
+            if (memory >= 6L shl 30) {
+                default("prism.maxvram", if (Os.isMac) "1g" else "512m")
+                default("prism.targetvram", if (Os.isMac) "512m" else "256m")
+            }
+            // A picture as wide as a 5K display (the glass backdrop, the banner): 4096 is the default limit.
+            default("prism.maxTextureSize", "8192")
+        }
+
         fun launch(link: String?) {
             repoLink = link
             // JavaFX warns when loaded from the classpath; harmless for an application.
             Logger.getLogger("com.sun.javafx.application.PlatformImpl").level = Level.SEVERE
+            graphics()
             Application.launch(DesktopApp::class.java)
         }
     }
@@ -111,7 +131,10 @@ class DesktopApp : Application() {
 
 enum class Tab(val label: String, val icon: String, val forKids: Boolean = true) {
     HOME("Home", Icons.HOME),
+    DISCOVER("Discover", Icons.EXPLORE, forKids = false),
     LIVE("Live TV", Icons.TV),
+    YOUTUBE("YouTube", Icons.YOUTUBE, forKids = false),
+    MUSIC("Music", Icons.MUSIC_NOTE, forKids = false),
     SEARCH("Search", Icons.SEARCH),
     LIBRARY("My list", Icons.LIBRARY),
     EXTENSIONS("Extensions & add-ons", Icons.EXTENSION, forKids = false),
@@ -146,6 +169,13 @@ class AppWindow(val stage: Stage) : StackPane() {
     private val main = StackPane(content, topBar).apply { minWidth = 0.0; minHeight = 0.0 }
     private val layout = BorderPane(main)
     private val overlay = StackPane().apply { isPickOnBounds = false }
+    /** The YouTube video carrying on away from its page. */
+    private val miniVideo = YtMini()
+    /** The song carrying on while another page shows. */
+    private val miniMusic = MusicMini()
+    private val minis = VBox(10.0, miniMusic, miniVideo).apply { alignment = Pos.BOTTOM_RIGHT; isPickOnBounds = false; maxWidth = Region.USE_PREF_SIZE; maxHeight = Region.USE_PREF_SIZE }
+    /** Music's full-screen player: over the pages, under the sheets and menus it opens. */
+    private val coverLayer = StackPane().apply { isPickOnBounds = false }
     private val playerLayer = StackPane().apply { isPickOnBounds = false }
     private val navItems = mutableMapOf<Tab, Node>()
     private val pages = mutableMapOf<Tab, Node>()
@@ -177,7 +207,9 @@ class AppWindow(val stage: Stage) : StackPane() {
         // The intro plays unless it's turned off; screenshot tours skip it (except the "intro" tour).
         splash = SplashScreen(Settings.startupAnimation &&
             (System.getenv("CS_SCREENSHOT") == null || System.getenv("CS_SCREENSHOT_ONLY") == "intro"))
-        children.addAll(wallpaper, layout, statusPill, overlay, toastHost, playerLayer, splash)
+        StackPane.setAlignment(minis, Pos.BOTTOM_RIGHT)
+        StackPane.setMargin(minis, Insets(0.0, 22.0, 22.0, 0.0))
+        children.addAll(wallpaper, layout, statusPill, minis, coverLayer, overlay, toastHost, playerLayer, splash)
 
         applyTheme()
         Theme.onChange { applyTheme() }
@@ -259,7 +291,7 @@ class AppWindow(val stage: Stage) : StackPane() {
      * screen's source list), so they don't reach the buttons behind its dimmed backdrop.
      */
     private fun focusScope(): Node? {
-        val top = overlay.children.lastOrNull() ?: return null
+        val top = overlay.children.lastOrNull() ?: return coverLayer.children.lastOrNull()
         return (top as? javafx.scene.Parent)?.childrenUnmodifiable?.lastOrNull { it is InnerSheet && it.isVisible } ?: top
     }
 
@@ -284,6 +316,7 @@ class AppWindow(val stage: Stage) : StackPane() {
 
     /** After switching profile: its own look, library and home; kids lose the grown-up pages. */
     private fun profileChanged() {
+        YtPip.close(); YtSession.close(); closeCover(); com.lagradost.cloudstream3.linux.Music.stop()
         backStack.forEach { (it as? Disposable)?.dispose() }
         backStack.clear()
         pages.values.forEach { (it as? Disposable)?.dispose() }
@@ -303,6 +336,8 @@ class AppWindow(val stage: Stage) : StackPane() {
         scene?.fill = Color.web(Theme.background)
         styleClass.remove("glass")
         if (Theme.isGlass) styleClass += "glass"
+        styleClass.remove("light")
+        if (Theme.isLight) styleClass += "light"
         val path = Theme.wallpaper
         if (path == null) {
             wallpaper.children.setAll(listOfNotNull(
@@ -328,7 +363,10 @@ class AppWindow(val stage: Stage) : StackPane() {
     private fun page(tab: Tab): Node = pages.getOrPut(tab) {
         when (tab) {
             Tab.HOME -> HomePage()
+            Tab.DISCOVER -> DiscoverPage()
             Tab.LIVE -> LiveTvPage()
+            Tab.YOUTUBE -> YouTubePage()
+            Tab.MUSIC -> MusicPage()
             Tab.SEARCH -> SearchPage()
             Tab.LIBRARY -> LibraryPage()
             Tab.EXTENSIONS -> ExtensionsPage()
@@ -339,6 +377,18 @@ class AppWindow(val stage: Stage) : StackPane() {
     fun show(tab: Tab) {
         if (Profiles.isKids && !tab.forKids) return
         if (tab == Tab.LIVE && !LiveTv.availableToProfile) return
+        closeCover()
+        // Settings → Music → Keep music playing is off: it waits for you to come back.
+        if (currentTab == Tab.MUSIC && tab != Tab.MUSIC && !Settings.musicBackground) com.lagradost.cloudstream3.linux.Music.pause()
+        val leaving = backStack.lastOrNull() ?: pages[currentTab]
+        if (backStack.isEmpty() && tab == currentTab && leaving != null && leaving.scene != null) {
+            // The tab that's already open: to its top, as everywhere else.
+            Place.forget(leaving)
+            scrollToTop(leaving)
+            (leaving as? Refreshable)?.onShow()
+            return
+        }
+        if (backStack.isEmpty()) Place.save(leaving)
         backStack.forEach { (it as? Disposable)?.dispose() }
         backStack.clear()
         navItems[currentTab]?.styleClass?.remove("active")
@@ -347,6 +397,12 @@ class AppWindow(val stage: Stage) : StackPane() {
         val node = page(tab)
         setContent(node)
         (node as? Refreshable)?.onShow()
+        Place.back(node)
+    }
+
+    private fun scrollToTop(page: Node) {
+        (page.lookupAll(".scroll-pane").firstOrNull { it is javafx.scene.control.ScrollPane && it.properties[PAGE_SCROLL] == true }
+            as? javafx.scene.control.ScrollPane)?.let { animate(it.vvalueProperty(), 0.0, 260.0) }
     }
 
     /** Shows a page under the top bar; Home's banner runs underneath it, other pages start below. */
@@ -359,6 +415,42 @@ class AppWindow(val stage: Stage) : StackPane() {
         content.padding = if (fullBleed) Insets.EMPTY else Insets(TopBar.BAR + 4, 0.0, 0.0, 0.0)
         topBar.setSolid(!fullBleed)
         topBar.pageChanged(node, currentTab)
+        ytChanged()
+    }
+
+    /** The page showing: a sub-page, or the tab itself. */
+    private val visiblePage: Node? get() = backStack.lastOrNull() ?: pages[currentTab]
+
+    /** Where the YouTube video shows now: its page, the small player, or neither (full screen, its own window). */
+    fun ytChanged() {
+        if (playerLayer.children.isNotEmpty()) return
+        val watch = visiblePage as? YtWatchPage
+        miniVideo.show(watch == null)
+        miniMusic.show(currentTab != Tab.MUSIC || backStack.isNotEmpty())
+        watch?.claimPicture()
+    }
+
+    /** Opens (or goes on with) a YouTube video's watch page: one at a time, a new video takes the place of the old one's. */
+    fun watchYt(item: com.lagradost.cloudstream3.linux.yt.Yt.Item) {
+        (visiblePage as? YtWatchPage)?.let { it.play(item); return }
+        backStack.filterIsInstance<YtWatchPage>().forEach { backStack.remove(it); it.dispose() }
+        val page = YtWatchPage(item)
+        push(page)
+        page.onShow()
+    }
+
+    /** The YouTube tab, on one of its sections (Home, Subscriptions, History, Playlists). */
+    fun youTubeSection(name: String) {
+        if (currentTab != Tab.YOUTUBE || backStack.isNotEmpty()) show(Tab.YOUTUBE)
+        (pages[Tab.YOUTUBE] as? YouTubePage)?.section(name)
+    }
+
+    /** Settings turned the YouTube or Music tab on or off. */
+    fun tabsChanged(tab: Tab, on: Boolean) {
+        topBar.render()
+        if (on) return
+        if (tab == Tab.YOUTUBE) { YtPip.close(); YtSession.close() }
+        (pages.remove(tab) as? Disposable)?.dispose()
     }
 
     /** Home's Search button: searches only the extension Home shows; elsewhere, every extension. */
@@ -376,7 +468,7 @@ class AppWindow(val stage: Stage) : StackPane() {
 
     /** Opens a settings category directly. */
     fun openSettings(category: String) {
-        show(Tab.SETTINGS)
+        if (currentTab != Tab.SETTINGS || backStack.isNotEmpty() || pages[Tab.SETTINGS]?.scene == null) show(Tab.SETTINGS)
         (pages[Tab.SETTINGS] as? SettingsPage)?.open(category)
     }
 
@@ -397,6 +489,7 @@ class AppWindow(val stage: Stage) : StackPane() {
         val below = backStack.lastOrNull() ?: pages[currentTab]
         val fromPage = below != null && isInside(scene?.focusOwner, below)
         saveFocus(below)
+        Place.save(below)
         backStack.addLast(node)
         setContent(node)
         // Opened from the page with the keyboard: carry on in the new page (its first control), not at the top bar's logo.
@@ -405,13 +498,37 @@ class AppWindow(val stage: Stage) : StackPane() {
         animate(node.opacityProperty(), 1.0, 160.0)
     }
 
+    /** Fills the window with Music's player; Back, or its button, closes it. Sheets and menus open over it. */
+    fun showCover(node: Node) {
+        if (coverLayer.children.isEmpty()) focusBeforeCover = scene?.focusOwner
+        coverLayer.children.setAll(node)
+        layout.isVisible = false; minis.isVisible = false
+        node.applyCss()
+        focusables(node).firstOrNull()?.requestFocus()
+        node.opacity = 0.0
+        animate(node.opacityProperty(), 1.0, 180.0)
+    }
+    private var focusBeforeCover: Node? = null
+
+    fun closeCover(): Boolean {
+        if (coverLayer.children.isEmpty()) return false
+        coverLayer.children.clear()
+        layout.isVisible = true; minis.isVisible = true
+        focusBeforeCover?.takeIf { it.scene === scene }?.requestFocus()
+        focusBeforeCover = null
+        return true
+    }
+
     fun back(): Boolean {
+        coverLayer.children.lastOrNull()?.let { return (it as? OwnBack)?.ownBack() == true || closeCover() }
+        if ((visiblePage as? OwnBack)?.ownBack() == true) return true
         val top = backStack.removeLastOrNull() ?: return false
         (top as? Disposable)?.dispose()
         val node = backStack.lastOrNull() ?: page(currentTab)
         setContent(node)
         (node as? Refreshable)?.onShow()
         restorePageFocus(node)
+        Place.back(node)
         return true
     }
 
@@ -493,8 +610,12 @@ class AppWindow(val stage: Stage) : StackPane() {
 
     /** While the player fills the window, hide everything else so JavaFX does no extra work. */
     fun enterPlayer(surface: Node) {
-        saveFocus(backStack.lastOrNull() ?: pages[currentTab])
+        (backStack.lastOrNull() ?: pages[currentTab]).let { saveFocus(it); Place.save(it) }
+        closeCover()
+        if (surface !is YtFullscreen) { YtSession.pause(); com.lagradost.cloudstream3.linux.Music.pauseForVideo() }
         layout.isVisible = false
+        miniVideo.isVisible = false
+        minis.isVisible = false
         overlay.isVisible = false
         wallpaper.isVisible = false
         playerLayer.children.setAll(surface)
@@ -505,11 +626,14 @@ class AppWindow(val stage: Stage) : StackPane() {
         playerLayer.children.remove(surface)
         layout.isVisible = true
         overlay.isVisible = true
+        minis.isVisible = true
         wallpaper.isVisible = true
+        ytChanged()
         val visible = backStack.lastOrNull() ?: pages[currentTab]
         (visible as? Refreshable)?.onShow()
         // Back from the player: the keyboard focus is on what started it again (Play, the episode), not lost.
         restorePageFocus(visible)
+        Place.back(visible)
     }
 
     fun startup(repoLink: String?) {
@@ -594,11 +718,7 @@ class AppWindow(val stage: Stage) : StackPane() {
             if (Settings.checkUpdates && System.currentTimeMillis() - Updates.lastCheck > 20 * 3600_000L &&
                 System.getenv("CS_SCREENSHOT") == null) {
                 Updates.lastCheck = System.currentTimeMillis()
-                runCatching { Updates.check(AppInfo.VERSION) }.getOrNull()?.let { r ->
-                    if (r.patch != null) Toasts.show("Stream Goat ${r.version} is available (${"%.1f".format(r.patch.size / 1048576.0)} MB)",
-                        "Settings" to { show(Tab.SETTINGS) }, 15.0)
-                    else Toasts.show("Stream Goat ${r.version} is available", "Download" to { openUrl(r.url) }, 15.0)
-                }
+                runCatching { Updates.check(AppInfo.VERSION) }.getOrNull()?.let { UpdateSteps.popUp(it) }
             }
             Screenshots.runIfRequested(this@AppWindow)
         }
@@ -608,7 +728,7 @@ class AppWindow(val stage: Stage) : StackPane() {
         }
     }
 
-    private fun hideSplash() {
+    internal fun hideSplash() {
         val node = splash ?: return
         splash = null
         statusPill.isVisible = PluginManager.progress.value.running
@@ -631,6 +751,11 @@ interface DefaultFocus {
 
 /** A sheet shown inside an overlay (not through showOverlay): Tab and the arrow keys stay in it while it's there. */
 interface InnerSheet
+
+/** A page that has something of its own to close first with Back (the comments beside a video); false when it doesn't. */
+interface OwnBack {
+    fun ownBack(): Boolean
+}
 
 /** Pages/overlays that cancel their work when closed. */
 interface Disposable {

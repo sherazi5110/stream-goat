@@ -135,7 +135,8 @@ internal val homeState: HomeState get() = sharedHome
 
 @Composable
 fun rememberHomeState(): HomeState {
-    val state = remember { sharedHome }
+    // Continue Watching is up to date in the first picture: the row then opens on what was just watched.
+    val state = remember { sharedHome.also { it.continueWatching = Library.continueWatching() } }
     val version by PluginManager.version.collectAsState()
     LaunchedEffect(version) {
         state.providers = Engine.providers().filter { it.hasMainPage }.let(::pinnedFirst)

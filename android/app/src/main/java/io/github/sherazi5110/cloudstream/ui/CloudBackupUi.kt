@@ -181,7 +181,7 @@ internal fun SignInBody(signIn: CloudBackup.SignIn?, error: String?, tv: Boolean
             !tv -> Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Your code", style = MaterialTheme.typography.bodyMedium)
                 Text(s.userCode, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp,
-                    color = Palette.accent)
+                    color = Palette.accentText)
                 PillButton("Copy the code and open Google", Icons.Filled.OpenInBrowser, compact = true) {
                     runCatching {
                         (App.context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
@@ -201,7 +201,7 @@ internal fun SignInBody(signIn: CloudBackup.SignIn?, error: String?, tv: Boolean
                     Text(s.url.removePrefix("https://").removePrefix("www."), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                     Text("and enter this code:", style = MaterialTheme.typography.bodyMedium)
                     Text(s.userCode, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp,
-                        color = Palette.accent)
+                        color = Palette.accentText)
                     Hint("Then choose your Google account and allow Stream Goat to keep its backup in your Drive. This screen moves on by itself.")
                 }
             }

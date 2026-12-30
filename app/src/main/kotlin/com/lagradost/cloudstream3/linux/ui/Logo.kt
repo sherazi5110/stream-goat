@@ -17,15 +17,15 @@ import kotlin.math.sin
 
 /**
  * The Stream Goat logo (Syed Ali Hamza's goat head): the goat in the theme's accent colour (or a rainbow,
- * Settings → Appearance → Logo) on a black rounded tile. Follows theme changes.
+ * Settings → Appearance → Logo) on a black rounded tile, or a [round] one (the bar's corner). Follows theme changes.
  */
-class Logo(private val size: Double) : StackPane() {
-    private val view = ImageView().apply { fitWidth = size * 0.72; fitHeight = size * 0.72; isSmooth = true; isPreserveRatio = true }
+class Logo(private val size: Double, round: Boolean = false) : StackPane() {
+    private val view = ImageView().apply { fitWidth = size * if (round) 0.66 else 0.72; fitHeight = fitWidth; isSmooth = true; isPreserveRatio = true }
 
     init {
         styleClass += "brand-logo"
         children += view
-        style = "-fx-background-color: black; -fx-background-radius: ${size * 0.24};"
+        style = "-fx-background-color: black; -fx-background-radius: ${if (round) size / 2 else size * 0.24};"
         setMinSize(size, size); setPrefSize(size, size); setMaxSize(size, size)
         isMouseTransparent = true
         refresh()

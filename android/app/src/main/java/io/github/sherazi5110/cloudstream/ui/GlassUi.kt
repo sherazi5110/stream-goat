@@ -43,9 +43,9 @@ object Glass {
         !io.github.sherazi5110.cloudstream.Memory.saver
 
     /** Glass tint over the blur: deep ink, strong enough for white text over any poster. */
-    val tint: Color get() = Color(0xFF120E24).copy(alpha = if (canBlur) 0.58f else 0.90f)
+    val tint: Color get() = Palette.ink(0.20f).copy(alpha = if (canBlur) 0.58f else 0.90f)
     /** For surfaces that can't blur what's behind them (another window, the video): nearly opaque. */
-    val solid: Color get() = Color(0xFF17132B).copy(alpha = 0.95f)
+    val solid: Color get() = Palette.ink(0.20f).copy(alpha = 0.95f)
 }
 
 /**
@@ -112,11 +112,11 @@ fun Modifier.glassPanel(shape: Shape, blur: Boolean = true, elevation: Int = 18,
     if (!Palette.isGlass) return@composed this.background(Palette.panel, shape)
     val haze = Glass.LocalHaze.current
     val base = this.shadow(elevation.dp, shape, clip = false, ambientColor = Color.Black, spotColor = Color.Black).clip(shape)
-    val filled = if (blur && haze != null && Glass.canBlur)
-        base.hazeEffect(haze, HazeStyle(backgroundColor = Palette.background, tint = HazeTint(Glass.tint), blurRadius = 20.dp, noiseFactor = 0.06f))
-    else base.background(if (blur) Glass.tint.copy(alpha = 0.92f) else Glass.solid)
+    if (!(blur && haze != null && Glass.canBlur))
+        return@composed base.background(if (blur) Glass.tint.copy(alpha = 0.92f) else Glass.solid).frost(shape)
+    val filled = base.hazeEffect(haze, HazeStyle(backgroundColor = Palette.background, tint = HazeTint(Glass.tint), blurRadius = 20.dp, noiseFactor = 0.06f))
     // The lens (opt-in: it redraws on every frame, too heavy for bars over scrolling pages) bends what's behind (blurred glass only: flat tint has nothing to bend, the rim still shows).
-    filled.glassRim(shape).then(if (lens && blur && haze != null && Glass.canBlur) Modifier.lens(cornerDp) else Modifier)
+    filled.glassRim(shape).then(if (lens) Modifier.lens(cornerDp) else Modifier)
 }
 
 /**
@@ -143,13 +143,31 @@ fun DialogGlass() {
  */
 /** Pop-ups and panels over other screens: solid enough to read whatever is behind, tinted with the theme. */
 fun Modifier.dialogGlass(shape: Shape): Modifier = composed {
-    this.background(Palette.pane(0.95f), shape).border(1.dp, Color.White.copy(alpha = if (Palette.isGlass) 0.16f else 0.08f), shape)
+    if (Palette.isGlass) this.background(Palette.pane(0.95f), shape).frost(shape)
+    else this.background(Palette.pane(0.95f), shape).border(1.dp, Color.White.copy(alpha = 0.08f), shape)
+}
+
+/**
+ * Frosted finish for glass-theme panels that don't blur (dialogs, side panes, TVs): a rim that's brighter at the top,
+ * a soft light across the top and a faint inner glow at the bottom. Plain drawing (no blur, no layers), so it costs
+ * about as much as a border, on TV boxes too. Other themes: nothing.
+ */
+fun Modifier.frost(shape: Shape): Modifier = composed {
+    if (!Palette.isGlass) return@composed this
+    val accent = Palette.accent
+    this.clip(shape)
+        .border(1.dp, Brush.verticalGradient(listOf(Color.White.copy(alpha = 0.34f), Color.White.copy(alpha = 0.08f), Color.White.copy(alpha = 0.16f))), shape)
+        .drawWithContent {
+            drawRect(Brush.verticalGradient(0f to Color.White.copy(alpha = 0.12f), 0.30f to Color.White.copy(alpha = 0.03f), 0.6f to Color.Transparent))
+            drawRect(Brush.verticalGradient(0.7f to Color.Transparent, 1f to accent.copy(alpha = 0.07f)))
+            drawContent()
+        }
 }
 
 fun Modifier.barGlass(shape: Shape, elevation: Int = 14): Modifier = composed {
     if (!Palette.isGlass) return@composed this.shadow(elevation.dp, shape).background(Palette.bar, shape).border(1.dp, Color.White.copy(alpha = 0.12f), shape)
     val haze = Glass.LocalHaze.current
-    val ink = androidx.compose.ui.graphics.lerp(Color(0xFF120E24), Palette.accent, 0.22f)
+    val ink = Palette.ink(0.34f)
     val base = this.shadow(elevation.dp, shape, clip = false, ambientColor = Color.Black, spotColor = Color.Black).clip(shape)
     val filled = if (haze != null && Glass.canBlur)
         base.hazeEffect(haze, HazeStyle(backgroundColor = Palette.background, tint = HazeTint(ink.copy(alpha = 0.42f)), blurRadius = 24.dp, noiseFactor = 0.05f))
@@ -183,5 +201,18 @@ fun Modifier.artworkFade(h: List<Pair<Float, Float>>, v: List<Pair<Float, Float>
 
 /** A page's own background: the theme's colour, or nothing in the glass theme (the glass background shows). */
 fun Modifier.pageBackground(): Modifier = composed { if (Palette.isGlass) this else this.background(Palette.background) }
+
+/**
+ * A page that covers the one under it (the music and podcast players): the theme's colour, lit from the corner by the
+ * accent; in the glass theme the same glass background as everywhere. AMOLED stays black.
+ */
+fun Modifier.coverBackground(): Modifier = composed {
+    when {
+        Palette.isAmoled -> this.background(Palette.background)
+        Palette.isGlass -> this.glassBackdrop()
+        else -> this.background(Palette.background).background(Brush.linearGradient(listOf(
+            androidx.compose.ui.graphics.lerp(Palette.background, Palette.accent, 0.30f), Palette.background, Palette.background)))
+    }
+}
 
 internal fun Modifier.graphicsLayerAlpha(a: Float): Modifier = this.graphicsLayer { alpha = a }

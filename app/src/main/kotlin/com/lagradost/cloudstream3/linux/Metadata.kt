@@ -32,7 +32,7 @@ import java.text.Normalizer
  */
 object Metadata {
     data class Person(val name: String, val role: String?, val photo: String?)
-    data class Similar(val title: String, val year: Int?, val poster: String?, val vote: Double?)
+    data class Similar(val title: String, val year: Int?, val poster: String?, val vote: Double?, val tmdbId: Int = 0, val tv: Boolean = false)
     data class Info(
         val title: String? = null,
         val tmdbId: Int? = null,
@@ -78,7 +78,7 @@ object Metadata {
     private val tmdbBase get() = System.getProperty("cs.tmdb.base") ?: "https://api.themoviedb.org/3"
     private val imageBase get() = System.getProperty("cs.tmdb.images") ?: "https://image.tmdb.org/t/p/"
     private val anilistBase get() = System.getProperty("cs.anilist") ?: "https://graphql.anilist.co"
-    private val cinemetaBase get() = System.getProperty("cs.subtitles.meta") ?: "https://v3-cinemeta.strem.io"
+    internal val cinemetaBase get() = System.getProperty("cs.subtitles.meta") ?: "https://v3-cinemeta.strem.io"
 
     private val cacheDir get() = File(AppDirs.data, "cache/metadata").apply { mkdirs() }
     private val permits = Semaphore(4)
@@ -113,6 +113,12 @@ object Metadata {
             return JSONObject(r.body.string())
         }
     }
+
+    /** A TMDB request for Discover (its lists and genres), in the chosen language. */
+    internal fun tmdbGet(path: String, params: Map<String, String> = emptyMap()): JSONObject? = tmdb(path, params + ("language" to language))
+
+    /** TMDB's poster or backdrop address for an image path. */
+    internal fun tmdbImage(path: String?, size: String) = image(path, size)
 
     /** Checks a key; returns null when it works, else the reason. */
     suspend fun testKey(key: String): String? = withContext(Dispatchers.IO) {
@@ -398,7 +404,8 @@ object Metadata {
                 val similar = full.optJSONObject("recommendations")?.optJSONArray("results")?.let { a ->
                     (0 until minOf(a.length(), 20)).mapNotNull { a.optJSONObject(it) }.map {
                         Similar(it.optString("title").ifBlank { it.optString("name") }, (it.optString("release_date").ifBlank { it.optString("first_air_date") }).take(4).toIntOrNull(),
-                            image(it.optString("poster_path"), "w342"), it.optDouble("vote_average").takeIf { v -> v > 0 })
+                            image(it.optString("poster_path"), "w342"), it.optDouble("vote_average").takeIf { v -> v > 0 },
+                            it.optInt("id"), it.optString("media_type").ifBlank { if (type == "movie") "movie" else "tv" } == "tv")
                     }
                 }.orEmpty()
                 val rating = if (type == "movie") full.optJSONObject("release_dates")?.optJSONArray("results")?.let { a ->

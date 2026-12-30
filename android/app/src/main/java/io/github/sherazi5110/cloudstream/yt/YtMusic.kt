@@ -29,7 +29,7 @@ object YtMusic {
         val locale = java.util.Locale.getDefault()
         val body = fields
             .put("context", JSONObject().put("client", JSONObject().put("clientName", "WEB_REMIX").put("clientVersion", VERSION)
-                .put("hl", locale.language).put("gl", locale.country.ifBlank { "US" }))).toString()
+                .put("hl", locale.language.ifBlank { "en" }).put("gl", locale.country.ifBlank { "US" }))).toString()
         // Signed in on the web: the youtube.com cookies and their SAPISIDHASH for music.youtube.com, as MeeTube sends them.
         fun call(web: Boolean, tv: String? = null): JSONObject? {
             val req = okhttp3.Request.Builder().url("$ORIGIN/youtubei/v1/$endpoint?prettyPrint=false").post(body.toRequestBody("application/json".toMediaType()))
@@ -107,7 +107,8 @@ object YtMusic {
         val nav = r.optJSONObject("navigationEndpoint")
         val browseId = nav?.optJSONObject("browseEndpoint")?.optString("browseId")?.takeIf { it.isNotBlank() }
         val videoId = nav?.optJSONObject("watchEndpoint")?.optString("videoId")?.takeIf { it.isNotBlank() }
-        if (browseId == null && videoId == null) return null
+        // Songs only: podcasts aren't music.
+        if ((browseId == null && videoId == null) || browseId?.startsWith("MPSP") == true) return null
         return Card(title, text(r.optJSONObject("subtitle")), thumb(r.optJSONObject("thumbnailRenderer")), browseId, videoId)
     }
 
@@ -130,7 +131,9 @@ object YtMusic {
     /** YouTube Music's Home: Quick picks first, then its other shelves (yours when signed in). */
     suspend fun home(): List<Shelf> = withContext(Dispatchers.IO) {
         Yt.init(App.context)
-        val list = shelves(browse("FEmusic_home"))
+        var list = shelves(browse("FEmusic_home"))
+        // Someone YouTube Music doesn't know yet gets podcasts and "pick your artists" there: what's new and trending instead.
+        if (list.size < 2) list = list + runCatching { shelves(browse("FEmusic_explore")) }.getOrDefault(emptyList())
         list.sortedBy { if (it.title.contains("quick picks", true)) 0 else 1 }
     }
 

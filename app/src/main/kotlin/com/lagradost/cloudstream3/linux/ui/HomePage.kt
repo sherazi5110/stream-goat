@@ -82,7 +82,7 @@ class HomePage : StackPane(), Refreshable, TopBarActions {
         // The top bar turns solid once the banner has scrolled away beneath it.
         scroll.vvalueProperty().addListener { _, _, _ -> updateTopBar() }
         ui.launch { PluginManager.version.collect { refreshProviders() } }
-        Library.onChange { ui.launch { if (scene != null) renderContinue() } }
+        Library.onChange { ui.launch { if (scene != null) Place.keep(this@HomePage) { renderContinue() } } }
         // Saved in the Home manager: reload, opening whichever extension or feed was picked there.
         Catalogs.onChange { ui.launch { current = null; refreshProviders(force = true) } }
     }
@@ -92,7 +92,8 @@ class HomePage : StackPane(), Refreshable, TopBarActions {
     private fun updateTopBar() {
         if (scene == null) return
         val offset = scroll.vvalue * ((scroll.content as Region).height - scroll.viewportBounds.height).coerceAtLeast(0.0)
-        Nav.window.setTopBarSolid(hero == null || offset > heroHolder.height - TopBar.HEIGHT - 40)
+        // Without a banner only once something is under it: at the top it was a flat strip with an edge.
+        Nav.window.setTopBarSolid(offset > if (hero == null) 2.0 else heroHolder.height - TopBar.HEIGHT - 40)
     }
 
     override fun onShow() {
@@ -221,8 +222,17 @@ class HomePage : StackPane(), Refreshable, TopBarActions {
             else if (offline) offlineState { current?.let { select(it, force = true) } }
             else emptyState(Icons.INFO, "Nothing here", "${current?.label} returned no home sections. Its site may be down or blocked — try Settings → Network & DNS, or use Search.")
         }
-        body.children.setAll(nodes)
+        showRows(nodes)
         javafx.application.Platform.runLater { updateTopBar() }
+    }
+
+    /** Puts in and takes out only what changed: setting the whole list again styled every card on the page again, for each row that arrived. */
+    private fun showRows(nodes: List<Node>) {
+        val list = body.children
+        val wanted = nodes.toSet()
+        list.removeIf { it !in wanted }
+        if (list != nodes.filter { it in list }) { list.setAll(nodes); return }
+        nodes.forEachIndexed { i, n -> if (list.getOrNull(i) !== n) list.add(i, n) }
     }
 
     private fun shelf(row: Engine.HomeSection, mixed: Boolean): Node {
@@ -300,6 +310,8 @@ class HomePage : StackPane(), Refreshable, TopBarActions {
                     javafx.scene.paint.Stop(0.0, javafx.scene.paint.Color.BLACK), javafx.scene.paint.Stop(0.78, javafx.scene.paint.Color.BLACK),
                     javafx.scene.paint.Stop(1.0, javafx.scene.paint.Color.TRANSPARENT))
             }
+            // Kept as a picture (its fade needs one anyway), so scrolling moves it instead of blending it all again.
+            isCache = true
             children += slides
             if (items.size > 1) {
                 children += dots

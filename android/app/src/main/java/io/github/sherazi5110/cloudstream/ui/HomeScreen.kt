@@ -236,6 +236,8 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
     val start = state.providers.indexOfFirst { it == state.api }.coerceAtLeast(0)
     val list = androidx.compose.foundation.lazy.rememberLazyListState(initialFirstVisibleItemIndex = (start - 2).coerceAtLeast(0))
     val current = remember { androidx.compose.ui.focus.FocusRequester() }
+    // Each extension's site is pinged when the list opens (results last 5 minutes).
+    LaunchedEffect(state.providers.size) { io.github.sherazi5110.cloudstream.Ping.start(state.providers.map { it.mainUrl to emptyMap() }, limit = 300) }
     androidx.compose.ui.window.Dialog(onClose) {
         DialogGlass()
         Column(Modifier.widthIn(max = 460.dp).fillMaxWidth().heightIn(max = 560.dp)
@@ -271,6 +273,7 @@ private fun SourceList(state: HomeState, onClose: () -> Unit) {
                         Text(api.name, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.padding(start = 10.dp).weight(1f).heightIn(min = 44.dp).wrapContentHeight(Alignment.CenterVertically))
                         if (pinned) Icon(Icons.Filled.Star, "Pinned", tint = Palette.accent, modifier = Modifier.padding(start = 10.dp).size(18.dp))
+                        PingBadge(io.github.sherazi5110.cloudstream.Ping.results[api.mainUrl], Modifier.padding(start = 8.dp))
                     }
                 }
             }
@@ -297,13 +300,13 @@ fun UpNextRow(cardWidth: androidx.compose.ui.unit.Dp) {
     // don't shift (Home then reopened at the wrong place).
     val profile = io.github.sherazi5110.cloudstream.Profiles.current.id
     val items by androidx.compose.runtime.produceState(HomeRowsMemory.upNext.takeIf { it.first == profile }?.second.orEmpty(), version, profile) {
-        value = runCatching { io.github.sherazi5110.cloudstream.UpNext.items() }.getOrDefault(value).also { HomeRowsMemory.upNext = profile to it }
+        runCatching { io.github.sherazi5110.cloudstream.UpNext.items(value) { value = it; HomeRowsMemory.upNext = profile to it } }
     }
     if (items.isEmpty()) return
     val edge = if (isWide) 40.dp else 16.dp
     Column(Modifier.padding(top = 12.dp)) {
         SectionTitle("Up next", Modifier.padding(horizontal = edge))
-        TvRowScroll { rowState -> LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp),
+        TvRowScroll { rowState -> NewestFirst(rowState, items.first().let { "${it.api.name}|${it.response.url}" }); LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             uniqueItems(items, key = { "up|${it.api.name}|${it.response.url}" }) { u ->
                 val ep = listOfNotNull(u.next.season?.let { "S$it" }, u.next.episode?.let { "E$it" }).joinToString("").ifBlank { u.next.label }
@@ -337,7 +340,7 @@ fun ContinueRow(entries: List<WatchEntry>, cardWidth: androidx.compose.ui.unit.D
         SectionTitle("Continue Watching", Modifier.padding(horizontal = edge))
         val first = remember { androidx.compose.ui.focus.FocusRequester() }
         val firstKey = entries.firstOrNull()?.let { "${it.apiName}|${it.url}" }
-        TvRowScroll(first) { rowState -> LazyRow(state = rowState,
+        TvRowScroll(first) { rowState -> NewestFirst(rowState, firstKey); LazyRow(state = rowState,
             contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -475,7 +478,7 @@ private fun FocusInfo(item: SearchResponse, modifier: Modifier) {
     val details = rememberDetails(item.apiName, item.url)
     val info = rememberMetadata(details)
     Column(modifier.padding(start = 48.dp, top = 28.dp, end = 24.dp), verticalArrangement = Arrangement.Bottom) {
-        Text(item.apiName.uppercase(), style = MaterialTheme.typography.labelMedium, color = Palette.accent)
+        Text(item.apiName.uppercase(), style = MaterialTheme.typography.labelMedium, color = Palette.accentText)
         Text(item.name, style = MaterialTheme.typography.displayMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 6.dp))
         MetaLine(item, details)
         (details?.plot?.takeIf { it.isNotBlank() } ?: info?.overview)?.let {

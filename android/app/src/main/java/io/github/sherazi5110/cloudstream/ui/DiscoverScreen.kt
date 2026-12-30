@@ -136,6 +136,8 @@ fun DiscoverScreen() {
                     Chip("Series", series, compact = true) { series = true; genre = null }
                 }
                 ChipRow(listOf<Pair<String, String>?>(null) + genres, { it?.second ?: "All" }, { it?.first == genre }) { pickGenre(it?.first, it?.second.orEmpty()) }
+                // Streaming services: what's on each, in this country.
+                if (Discover.fromTmdb) ChipRow(Discover.services, { it.first }, { Discover.SERVICE + it.second == genre }) { pickGenre(Discover.SERVICE + it.second, "On ${it.first}") }
                 if (genre != null) ChipRow(Discover.sorts, { it.label }, { it == sort }) { sort = it }
                 if (!Discover.fromTmdb && genre == null) Text("Tip: with a free TMDB key (Settings → Metadata & integrations) Discover also shows what's trending, in cinemas and on Netflix, Prime Video, Disney+ and more.",
                     style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 4.dp))

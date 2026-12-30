@@ -33,8 +33,14 @@ object Discover {
         override var quality: SearchQuality? = null
     }
 
+    /** [genre]: what "See all" opens (a genre's id, or a service). */
     data class Row(val title: String, val items: List<Title>, val genre: String? = null)
     enum class Sort(val label: String) { POPULAR("Popular"), TOP("Top rated"), NEW("Newest") }
+
+    /** Streaming services (TMDB's watch providers): name to id; a [page] "genre" of "service:8" is Netflix. */
+    val services = listOf("Netflix" to "8", "Prime Video" to "9", "Disney+" to "337", "Apple TV+" to "350", "Max" to "1899", "Hulu" to "15")
+    const val SERVICE = "service:"
+    private val region: String get() = java.util.Locale.getDefault().country.ifBlank { "US" }
 
     val fromTmdb: Boolean get() = Metadata.hasTmdb
     val source: String get() = if (fromTmdb) "TMDB" else "IMDb (Cinemeta)"
@@ -58,7 +64,6 @@ object Discover {
     /** The front page: the lists, then a row for each of the main genres. */
     suspend fun rows(series: Boolean): List<Row> = withContext(Dispatchers.IO) {
         val kind = if (series) "tv" else "movie"
-        val region = java.util.Locale.getDefault().country.ifBlank { "US" }
         val lists: List<Pair<String, suspend () -> List<Title>>> = if (fromTmdb) buildList {
             add("Trending this week" to { tmdbList("/trending/$kind/week", emptyMap(), series) })
             add("Popular" to { tmdbList("/$kind/popular", emptyMap(), series) })
@@ -70,10 +75,7 @@ object Discover {
                 add("In cinemas" to { tmdbList("/movie/now_playing", mapOf("region" to region), false) })
                 add("Coming soon" to { tmdbList("/movie/upcoming", mapOf("region" to region), false) })
             }
-            // Streaming services (TMDB's watch providers, for this country).
-            listOf("Netflix" to "8", "Prime Video" to "9", "Disney+" to "337", "Apple TV+" to "350", "Max" to "1899", "Hulu" to "15").forEach { (name, id) ->
-                add("On $name" to { tmdbList("/discover/$kind", mapOf("with_watch_providers" to id, "watch_region" to region, "sort_by" to "popularity.desc"), series) })
-            }
+            services.forEach { (name, id) -> add("On $name" to { page(series, SERVICE + id, Sort.POPULAR, 1) }) }
         } else buildList {
             add("Popular" to { cinemeta(series, "top", null, 0) })
             add("Top rated" to { cinemeta(series, "imdbRating", null, 0) })
@@ -83,7 +85,7 @@ object Discover {
             else listOf("Action", "Comedy", "Horror", "Science Fiction", "Sci-Fi", "Thriller", "Romance", "Animation", "Family", "Documentary")
         val genreRows = genres(series).filter { (_, name) -> name in main }
         coroutineScope {
-            val a = lists.map { (t, load) -> async { runCatching { Row(t, load()) }.getOrNull() } }
+            val a = lists.map { (t, load) -> async { runCatching { Row(t, load(), genre = services.firstOrNull { "On ${it.first}" == t }?.let { SERVICE + it.second }) }.getOrNull() } }
             val b = genreRows.map { (id, t) -> async { runCatching { Row(t, page(series, id, Sort.POPULAR, 1), genre = id) }.getOrNull() } }
             (a + b).awaitAll().filterNotNull().filter { it.items.size >= 4 }
         }
@@ -95,7 +97,8 @@ object Discover {
             val kind = if (series) "tv" else "movie"
             val dateField = if (series) "first_air_date" else "primary_release_date"
             val params = buildMap {
-                genre?.let { put("with_genres", it) }
+                if (genre?.startsWith(SERVICE) == true) { put("with_watch_providers", genre.removePrefix(SERVICE)); put("watch_region", region) }
+                else genre?.let { put("with_genres", it) }
                 put("page", page.toString())
                 when (sort) {
                     Sort.POPULAR -> put("sort_by", "popularity.desc")

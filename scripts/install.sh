@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-[ -d upstream/cloudstream ] || ./scripts/fetch-upstream.sh
+{ [ -d upstream/cloudstream ] && [ -d upstream/MediaServiceCore ]; } || ./scripts/fetch-upstream.sh
 ./gradlew --quiet :app:installDist
 
 PREFIX="${PREFIX:-$HOME/.local}"

@@ -75,6 +75,37 @@ object Settings {
         get() = string("auto_play", "true").toBoolean()
         set(v) = put("auto_play", v)
 
+    // ---- Debrid (Settings → Metadata & integrations → Debrid service), kept when signing out ----
+
+    /** Prepare links: how many ⚡ cached torrents get their stream ready in the background (0 = off). */
+    var debridPrepare: Int
+        get() = string("debrid_prepare", "1").toIntOrNull()?.coerceIn(0, 3) ?: 1
+        set(v) = put("debrid_prepare", v.coerceIn(0, 3))
+    /** Hide torrents the service says aren't ready (⚡ only). */
+    var debridOnlyCached: Boolean
+        get() = string("debrid_only_cached", "false").toBoolean()
+        set(v) = put("debrid_only_cached", v)
+    /** Hide cinema recordings (CAM, TS, screeners). */
+    var debridHideCam: Boolean
+        get() = string("debrid_hide_cam", "false").toBoolean()
+        set(v) = put("debrid_hide_cam", v)
+    /** Torrent order: "best" (quality, as for all sources), "largest" or "smallest". */
+    var debridSort: String
+        get() = string("debrid_sort", "best")
+        set(v) = put("debrid_sort", v)
+    /** Largest torrent shown, in GB (0 = any size). */
+    var debridMaxGb: Int
+        get() = string("debrid_max_gb", "0").toIntOrNull() ?: 0
+        set(v) = put("debrid_max_gb", v)
+    /** At most this many torrents of each resolution (0 = no limit). */
+    var debridPerResolution: Int
+        get() = string("debrid_per_resolution", "0").toIntOrNull() ?: 0
+        set(v) = put("debrid_per_resolution", v)
+    /** At most this many torrents in all (0 = all). */
+    var debridMaxResults: Int
+        get() = string("debrid_max_results", "0").toIntOrNull() ?: 0
+        set(v) = put("debrid_max_results", v)
+
     /** Preferred maximum quality in pixels; higher sources are ranked below it. 0 = best available. */
     var preferredQuality: Int
         get() = string("preferred_quality", "1080").toInt()
@@ -231,4 +262,71 @@ object Settings {
     var hdrFix: String
         get() = string("hdr_fix", "AUTO")
         set(v) = put("hdr_fix", v)
+
+    // ---------- YouTube and Music (as on Android) ----------
+
+    /** Settings → YouTube: the highest quality videos start at (0 = automatic). */
+    var ytQuality: Int
+        get() = string("yt_quality", "0").toIntOrNull() ?: 0
+        set(v) = put("yt_quality", v)
+    /** Captions on when a video has them. */
+    var ytCaptions: Boolean
+        get() = string("yt_captions", "false").toBoolean()
+        set(v) = put("yt_captions", v)
+    /** The next video plays when one ends. */
+    var ytAutoplay: Boolean
+        get() = string("yt_autoplay", "true").toBoolean()
+        set(v) = put("yt_autoplay", v)
+    var ytSpeed: Float
+        get() = string("yt_speed", "1").toFloatOrNull()?.coerceIn(0.25f, 4f) ?: 1f
+        set(v) = put("yt_speed", v)
+    /** The YouTube and Music tabs (off hides them). */
+    var showYouTube: Boolean
+        get() = string("show_youtube", "true").toBoolean()
+        set(v) = put("show_youtube", v)
+    var showMusic: Boolean
+        get() = string("show_music", "true").toBoolean()
+        set(v) = put("show_music", v)
+
+    /** Settings → Music: the country and song languages of its charts ("" = this computer's country), and its first-time setup. */
+    var musicCountry: String
+        get() = string("music_country", "")
+        set(v) = put("music_country", v)
+    var musicLanguages: List<String>
+        get() = string("music_languages", "").split(',').map { it.trim() }.filter { it.isNotBlank() }.distinct()
+        set(v) = put("music_languages", v.joinToString(","))
+    var musicSetupDone: Boolean
+        get() = string("music_setup", "false").toBoolean()
+        set(v) = put("music_setup", v)
+    /** Songs keep playing on the app's other pages (off: they pause when you leave Music). */
+    var musicBackground: Boolean
+        get() = string("music_background", "true").toBoolean()
+        set(v) = put("music_background", v)
+    /** The best sound there is, or up to 160 kbps. */
+    var musicHighQuality: Boolean
+        get() = string("music_hq", "true").toBoolean()
+        set(v) = put("music_hq", v)
+    /** Songs like the last one go on when the queue ends. */
+    var musicAutoplay: Boolean
+        get() = string("music_autoplay", "true").toBoolean()
+        set(v) = put("music_autoplay", v)
+    /** Seconds each song fades in and out (0 = off). */
+    var musicFade: Int
+        get() = string("music_fade", "0").toIntOrNull()?.coerceIn(0, 20) ?: 0
+        set(v) = put("music_fade", v)
+    /** Music: how the lyrics' lines come to life as they're sung. */
+    var lyricsMotion: LyricsMotion
+        get() = LyricsMotion.of(string("music_lyrics_motion", ""))
+        set(v) = put("music_lyrics_motion", v.name)
+    var musicSpeed: Float
+        get() = string("music_speed", "1").toFloatOrNull()?.coerceIn(0.25f, 4f) ?: 1f
+        set(v) = put("music_speed", v)
+    /** An equalizer preset's place in [EqPresets] (-1 = off). */
+    var musicEq: Int
+        get() = string("music_eq", "-1").toIntOrNull() ?: -1
+        set(v) = put("music_eq", v)
+    /** Percent (100-200). */
+    var musicBoost: Int
+        get() = string("music_boost", "100").toIntOrNull()?.coerceIn(100, 200) ?: 100
+        set(v) = put("music_boost", v)
 }

@@ -260,18 +260,21 @@ object Downloads {
                 is LinkEvent.Done -> Unit
             }
         }
-        val usable = Engine.rank(links.distinctBy { it.url }).filter { it.type == ExtractorLinkType.VIDEO || it.type == ExtractorLinkType.M3U8 }
+        // Torrents can be saved through a signed-in debrid service (it gives a normal link); direct links still come first.
+        val usable = Engine.rank(links.distinctBy { it.url }).filter { it.type == ExtractorLinkType.VIDEO || it.type == ExtractorLinkType.M3U8 || Torrents.viaDebrid(it) }
+            .sortedBy { if (Torrents.isTorrent(it)) 1 else 0 }
         val chosen = item.prefName?.let { n -> usable.firstOrNull { it.name == n && it.source == item.prefSource } ?: usable.firstOrNull { it.name == n } }
         // The chosen quality for a single-file source: the best one at or under it.
         val capped = if (item.maxHeight > 0) usable.filter { it.quality in 1..item.maxHeight }.ifEmpty { null } else null
         val link = chosen ?: capped?.firstOrNull() ?: usable.firstOrNull() ?: throw IOException(if (links.isEmpty()) "No sources found" else "No source can be downloaded (only streams like DASH or torrents)")
-        val hls = link.type == ExtractorLinkType.M3U8 || link.url.substringBefore('?').endsWith(".m3u8")
+        val source = if (Torrents.isTorrent(link)) Debrid.resolve(link.url, Debrid.Want(season = item.season, episode = item.episode)) else link.url
+        val hls = link.type == ExtractorLinkType.M3U8 || source.substringBefore('?').endsWith(".m3u8")
         val base = baseName(item)
-        val ext = if (hls) "ts" else link.url.substringBefore('?').substringAfterLast('.', "mp4").lowercase().takeIf { it in setOf("mp4", "mkv", "webm", "avi", "mov", "m4v", "ts") } ?: "mp4"
+        val ext = if (hls) "ts" else source.substringBefore('?').substringAfterLast('.', "mp4").lowercase().takeIf { it in setOf("mp4", "mkv", "webm", "avi", "mov", "m4v", "ts") } ?: "mp4"
         val headers = link.getAllHeaders().toMutableMap().apply { if (keys.none { it.equals("user-agent", true) }) put("User-Agent", USER_AGENT) }
         val subtitleFiles = saveSubtitles(subs, base, headers)
         return update(item.id) {
-            it.copy(source = link.url, headers = headers, hls = hls, file = File(folder(), "$base.$ext").path, subtitles = subtitleFiles)
+            it.copy(source = source, headers = headers, hls = hls, file = File(folder(), "$base.$ext").path, subtitles = subtitleFiles)
         } ?: throw CancellationException()
     }
 

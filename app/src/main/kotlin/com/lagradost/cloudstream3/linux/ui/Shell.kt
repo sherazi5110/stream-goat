@@ -24,6 +24,7 @@ class TopBar(private val window: AppWindow) : VBox() {
     private val clock = label("", "nav-clock")
     private var page: Node? = null
     private var tab = Tab.HOME
+    private var solid = false
     private val actionRow = hbox(10.0, actions).pad(0.0, 40.0, 0.0, 40.0)
 
     init {
@@ -31,22 +32,32 @@ class TopBar(private val window: AppWindow) : VBox() {
         // buttons on the right. The page's own controls (Home's extension picker, Live TV's sources and search) sit
         // on a row of their own under it, so they never squeeze the tabs.
         // The app's logo (it also goes Home), not a second Home button next to the Home tab.
-        val home = StackPane(Logo(40.0)).apply { styleClass += "nav-logo"; onClick { window.show(Tab.HOME) }; tooltip("Home") }
+        val home = StackPane(Logo(40.0, round = true)).apply { styleClass += "nav-logo"; onClick { window.show(Tab.HOME) }; tooltip("Home") }
         val word = hbox(4.0, label("Stream", "nav-word"), label("Goat", "nav-word-accent")).pad(0.0, 10.0, 0.0, 12.0)
         val pill = hbox(0.0, home, word, tabs).apply {
             styleClass += "nav-pill"; alignment = Pos.CENTER_LEFT; maxWidth = Region.USE_PREF_SIZE; maxHeight = Region.USE_PREF_SIZE; minWidth = Region.USE_PREF_SIZE
         }
-        clock.minWidth = 0.0
+        clock.minWidth = Region.USE_PREF_SIZE
         round.minWidth = Region.USE_PREF_SIZE
         val row = hbox(14.0, pill, spacer(), clock, round).pad(0.0, 28.0, 0.0, 28.0).apply {
             alignment = Pos.CENTER_LEFT; minHeight = BAR; maxHeight = BAR; prefHeight = BAR
         }
         actionRow.apply { alignment = Pos.CENTER_LEFT; minHeight = ROW; maxHeight = ROW; prefHeight = ROW; isPickOnBounds = false; isVisible = false; styleClass += "topbar-actions" }
         row.styleClass += "topbar-row"
+        // A narrow window: first the date goes, then the app's name; the tabs and buttons always fit whole.
+        val fit = {
+            fun show(n: Node, on: Boolean) { if (n.isManaged != on) { n.isManaged = on; n.isVisible = on } }
+            val needed = home.prefWidth(-1.0) + tabs.prefWidth(-1.0) + round.prefWidth(-1.0) + 56 + 28 + 24
+            show(word, needed + word.prefWidth(-1.0) <= row.width)
+            show(clock, needed + word.prefWidth(-1.0) + clock.prefWidth(-1.0) + 14 <= row.width)
+        }
+        listOf(row.widthProperty(), tabs.widthProperty(), round.widthProperty(), clock.textProperty()).forEach { it.addListener { _, _, _ -> javafx.application.Platform.runLater(fit) } }
         children += listOf(row, actionRow)
         minHeight = HEIGHT; prefHeight = HEIGHT; maxHeight = HEIGHT
         isPickOnBounds = false
         row.isPickOnBounds = false
+        // Kept as a picture: its icons, gradients and shadows were drawn again for every frame of the page moving below.
+        isCache = true
         render()
         val ticker = javafx.animation.Timeline(javafx.animation.KeyFrame(javafx.util.Duration.seconds(20.0), { tickClock() }))
         ticker.cycleCount = javafx.animation.Animation.INDEFINITE
@@ -63,7 +74,8 @@ class TopBar(private val window: AppWindow) : VBox() {
         // Redrawn on every page change: the keyboard focus stays on the same tab or button.
         keepFocus(this) {
             val kids = Profiles.isKids
-            tabs.children.setAll(listOf(Tab.HOME, Tab.LIVE, Tab.LIBRARY).filter { (!kids || it.forKids) && (it != Tab.LIVE || com.lagradost.cloudstream3.linux.LiveTv.availableToProfile) }.map { t ->
+            tabs.children.setAll(listOf(Tab.HOME, Tab.DISCOVER, Tab.LIVE, Tab.YOUTUBE, Tab.MUSIC, Tab.LIBRARY).filter { (!kids || it.forKids) && (it != Tab.LIVE || com.lagradost.cloudstream3.linux.LiveTv.availableToProfile) &&
+                (it != Tab.YOUTUBE || com.lagradost.cloudstream3.linux.Settings.showYouTube) && (it != Tab.MUSIC || com.lagradost.cloudstream3.linux.Settings.showMusic) }.map { t ->
                 label(t.label, "nav-tab").apply {
                     // Never squeezed into "Ho…" (in code: CSS can't say "use the preferred width", and trying
                     // logged a warning on every redraw).
@@ -106,6 +118,9 @@ class TopBar(private val window: AppWindow) : VBox() {
 
     /** The bar (and the controls row when it shows) get a solid background over scrolled content. */
     fun setSolid(solid: Boolean) {
+        // Asked on every scroll step: taking the class off and on again restyled the whole bar each time.
+        if (solid == this.solid) return
+        this.solid = solid
         for (n in children) { n.styleClass.remove("solid"); if (solid) n.styleClass += "solid" }
     }
 

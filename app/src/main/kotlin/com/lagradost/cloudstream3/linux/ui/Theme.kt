@@ -91,18 +91,35 @@ object Theme {
     /** The preset matching the current mode and accent, if any. */
     val preset: ThemePreset? get() = ThemePreset.entries.firstOrNull { it.mode == mode && it.accent.equals(accent, true) }
 
+    /** Near-black with [t] of [hex] in it: the glass theme's dark tones, all from the chosen colour (never a fixed purple). */
+    fun ink(hex: String, t: Double, alpha: Double = 1.0): String = mix("#0b0b0b", hex, t, alpha)
+
+    /** [hex] turned a little around the colour wheel, so the backdrop has depth and still reads as one colour. */
+    private fun near(hex: String, degrees: Double): String {
+        val c = javafx.scene.paint.Color.web(hex).deriveColor(degrees, 1.0, 1.0, 1.0)
+        return "#%02x%02x%02x".format((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt())
+    }
+
+    /** [hex] as light behind text: bright colours (gold, green) deeper, so white and grey text keeps its contrast. */
+    fun glow(hex: String): String {
+        val f = Math.pow((0.17 / luminance(hex).coerceAtLeast(0.01)).coerceAtMost(1.0), 1 / 2.2)
+        return hex.removePrefix("#").let { c -> listOf(0, 2, 4).joinToString("", "#") { "%02x".format((c.substring(it, it + 2).toInt(16) * f).toInt()) } }
+    }
+
+    /** The accent as text on a page: lighter in the glass theme, whose pages have the same colour behind them. */
+    val accentText: String get() = if (isGlass) hex(mix(accent, "#ffffff", 0.5, 1.0)) else accent
+
     /**
-     * Liquid glass backdrop when no wallpaper is set: soft light blobs in the accent and two
-     * companion colours over deep ink, which the translucent panels then frost.
+     * Liquid glass backdrop when no wallpaper is set: soft light in the chosen colour (a touch warmer and cooler, never another colour) over
+     * near-black ink of the same colour, as on Android. JavaFX paints the first layer at the bottom and the last on top.
      */
-    fun glassBackdropStyle(): String {
-        val a = accent
+    fun glassBackdropStyle(accent: String = this.accent): String {
+        val a = glow(accent); val warm = near(a, 4.0); val cool = near(a, -3.0)
         return "-fx-background-color: " +
-            "radial-gradient(center 18% 12%, radius 60%, ${rgba(a, 0.72)}, ${rgba(a, 0.0)}), " +
-            "radial-gradient(center 88% 22%, radius 50%, rgba(56,189,248,0.50), rgba(56,189,248,0.0)), " +
-            "radial-gradient(center 62% 105%, radius 65%, rgba(236,72,153,0.48), rgba(236,72,153,0.0)), " +
-            "radial-gradient(center 0% 95%, radius 45%, rgba(34,211,238,0.22), rgba(34,211,238,0.0)), " +
-            "linear-gradient(to bottom right, #0b0820, #120a2c 55%, #070512);"
+            "linear-gradient(to bottom right, ${ink(accent, 0.27)}, ${ink(accent, 0.23)} 55%, ${ink(accent, 0.21)}), " +
+            "radial-gradient(center 62% 108%, radius 65%, ${rgba(warm, 0.30)}, ${rgba(warm, 0.0)}), " +
+            "radial-gradient(center 92% 18%, radius 52%, ${rgba(cool, 0.30)}, ${rgba(cool, 0.0)}), " +
+            "radial-gradient(center 14% 8%, radius 60%, ${rgba(a, 0.44)}, ${rgba(a, 0.0)});"
     }
 
     private data class Palette(
@@ -117,7 +134,7 @@ object Theme {
         ThemeMode.AMOLED -> Palette("#000000", "#000000", "#0b0b0d", "#131316", "#1d1d21", "rgba(255,255,255,0.08)", "#f5f5f7", "#9d9da8", "#66666f", "rgba(0,0,0,0.75)", "rgba(255,255,255,0.06)")
         ThemeMode.MIDNIGHT -> Palette("#0a0f1c", "#0d1324", "#121a2e", "#18223a", "#22304d", "rgba(160,190,255,0.10)", "#eef2fb", "#9aa6c2", "#66728e", "rgba(3,6,15,0.7)", "rgba(160,190,255,0.07)")
         // Translucent layers: whatever is behind (glass backdrop or wallpaper) shows through.
-        ThemeMode.GLASS -> Palette("#0b0820", "rgba(255,255,255,0.09)", "rgba(255,255,255,0.075)", "rgba(255,255,255,0.11)", "rgba(255,255,255,0.17)", "rgba(255,255,255,0.16)", "#ffffff", "rgba(236,236,255,0.74)", "rgba(220,220,245,0.50)", "rgba(8,6,24,0.55)", "rgba(255,255,255,0.10)")
+        ThemeMode.GLASS -> Palette(hex(ink(accent, 0.15)), "rgba(255,255,255,0.09)", "rgba(255,255,255,0.075)", "rgba(255,255,255,0.11)", "rgba(255,255,255,0.17)", "rgba(255,255,255,0.16)", "#ffffff", "rgba(255,255,255,0.72)", "rgba(255,255,255,0.50)", "rgba(0,0,0,0.55)", "rgba(255,255,255,0.10)")
         ThemeMode.LIGHT -> Palette("#f4f4f7", "#ffffff", "#ffffff", "#f0f0f4", "#e3e3ea", "rgba(0,0,0,0.09)", "#15151b", "#5d5d6b", "#8a8a98", "rgba(20,20,30,0.45)", "rgba(0,0,0,0.05)")
     }
 
@@ -128,27 +145,39 @@ object Theme {
         return "-cs-bg: ${p.bg}; -cs-rail: ${p.rail}; -cs-surface: ${p.surface}; -cs-surface-2: ${p.surface2}; " +
             "-cs-surface-3: ${p.surface3}; -cs-line: ${p.line}; -cs-text: ${p.text}; -cs-muted: ${p.muted}; " +
             "-cs-faint: ${p.faint}; -cs-scrim: ${p.scrim}; -cs-chip: ${p.chip}; " +
-            "-cs-accent: $a; -cs-on-accent: ${onAccent(a)}; -cs-glass-tint: ${mix("#120e24", a, 0.22, 0.62)}; -cs-accent-hover: derive($a, 18%); -cs-accent-soft: ${rgba(a, 0.16)}; -cs-accent-glow: ${rgba(a, 0.55)}; " +
+            // The record player's board: solid, also in Glass, whose surfaces are see-through.
+            "-cs-deck: ${when (mode) { ThemeMode.GLASS -> hex(ink(a, 0.26)); ThemeMode.LIGHT -> "#e9ebee"; else -> p.surface2 }}; " +
+            "-cs-accent: $a; -cs-accent-text: $accentText; -cs-on-accent: ${onAccent(a)}; " +
+            "-cs-glass-tint: ${ink(a, 0.24, 0.66)}; -cs-glass-bar: ${ink(a, 0.22, 0.97)}; -cs-glass-bar-low: ${ink(a, 0.22, 0.93)}; " +
+            "-cs-glass-pane: ${ink(a, 0.24, 0.96)}; -cs-glass-pane-low: ${ink(a, 0.18, 0.97)}; -cs-glass-glow: ${rgba(a, 0.10)}; " +
+            "-cs-accent-hover: derive($a, 18%); -cs-accent-soft: ${rgba(a, 0.16)}; -cs-accent-glow: ${rgba(a, 0.55)}; " +
             "-cs-bg-0: ${rgba(p.bg, 0.0)}; -cs-bg-60: ${rgba(p.bg, 0.6)}; -cs-bg-85: ${rgba(p.bg, 0.85)}; -cs-bg-96: ${rgba(p.bg, 0.96)}; " +
             // -fx-base feeds derive() in modena, so it must be opaque.
-            "-fx-base: ${if (isGlass) "#2a2645" else p.surface2}; -fx-control-inner-background: ${if (isGlass) "#1c1838" else p.surface};"
+            "-fx-base: ${if (isGlass) hex(ink(a, 0.26)) else p.surface2}; -fx-control-inner-background: ${if (isGlass) hex(ink(a, 0.18)) else p.surface};"
     }
 
     /** Black or white, whichever reads better on [hex] (dark text on Goat Gold). */
     fun onAccent(hex: String): String {
-        val c = hex.removePrefix("#")
-        fun ch(i: Int) = (c.substring(i, i + 2).toInt(16) / 255.0).let { v -> if (v <= 0.03928) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4) }
-        val l = 0.2126 * ch(0) + 0.7152 * ch(2) + 0.0722 * ch(4)
-        return if (l > 0.45) "#14181a" else "white"
+        return if (luminance(hex) > 0.45) "#14181a" else "white"
     }
 
-    /** [a] mixed with [b] by [t], as rgba with [alpha] (glass: dark ink tinted with the accent). */
+    /** How bright [hex] looks, 0..1 (WCAG). */
+    fun luminance(hex: String): Double {
+        val c = hex.removePrefix("#")
+        fun ch(i: Int) = (c.substring(i, i + 2).toInt(16) / 255.0).let { v -> if (v <= 0.03928) v / 12.92 else Math.pow((v + 0.055) / 1.055, 2.4) }
+        return 0.2126 * ch(0) + 0.7152 * ch(2) + 0.0722 * ch(4)
+    }
+
+    /** [a] mixed with [b] by [t], as rgba with [alpha] . */
     fun mix(a: String, b: String, t: Double, alpha: Double): String {
         fun rgb(h: String) = h.removePrefix("#").let { c -> listOf(0, 2, 4).map { c.substring(it, it + 2).toInt(16) } }
         val x = rgb(a); val y = rgb(b)
         val m = x.indices.map { (x[it] + (y[it] - x[it]) * t).toInt() }
         return "rgba(${m[0]},${m[1]},${m[2]},$alpha)"
     }
+
+    /** "rgba(r,g,b,1.0)" as #rrggbb. */
+    private fun hex(rgba: String): String = rgba.substringAfter('(').split(',').take(3).joinToString("", "#") { "%02x".format(it.trim().toInt()) }
 
     fun rgba(hex: String, alpha: Double): String {
         if (hex.startsWith("rgba")) return hex

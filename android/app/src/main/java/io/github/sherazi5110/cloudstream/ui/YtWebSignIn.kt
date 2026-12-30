@@ -48,7 +48,7 @@ fun YtWebSignIn(onClose: () -> Unit) {
     val url = "https://accounts.google.com/ServiceLogin?service=youtube&prompt=select_account" +
         "&continue=https%3A%2F%2Fwww.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm%26next%3D%252F"
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Color(0xFF0D090E))) {
+        Column(Modifier.fillMaxSize().background(Palette.background)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Sign in to YouTube Music", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)

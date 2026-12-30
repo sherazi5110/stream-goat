@@ -83,10 +83,14 @@ class StremioProfilesTest {
         assertEquals(6, series.episodes.size)
         assertEquals(listOf(1, 1, 1, 2, 2, 2), series.episodes.map { it.season })
 
-        // Streams: three HTTP streams (two with headers); the torrent-only one is skipped. Plus subtitles.
-        val links = mutableListOf<ExtractorLink>()
+        // Streams: three HTTP streams (two with headers) and a torrent, as a magnet link for the debrid service. Plus subtitles.
+        val all = mutableListOf<ExtractorLink>()
         val subs = mutableListOf<SubtitleFile>()
-        assertTrue(api.loadLinks(Engine.playables(film).single().data, false, { subs += it }, { links += it }))
+        assertTrue(api.loadLinks(Engine.playables(film).single().data, false, { subs += it }, { all += it }))
+        val torrent = all.single { Torrents.isTorrent(it) }
+        assertEquals("0123456789abcdef0123456789abcdef01234567", Debrid.hashOf(torrent.url))
+        assertEquals(1080, torrent.quality)
+        val links = all - torrent
         assertEquals(3, links.size)
         assertEquals("$base/", links.first { it.url.endsWith(".mp4") }.headers["Referer"])
         assertEquals("demo", links.first { it.url.endsWith(".m3u8") }.headers["X-CS-Token"])

@@ -39,8 +39,11 @@ interface EngineEvents {
 /** mpv or VLC behind the same calls. Delays are in microseconds, as in VLC. */
 interface PlayerEngine {
     val kind: EngineKind
-    /** Opens [url] (VLC: with its options), starting at [startAt] ms. False when it can't even start. */
-    fun open(url: String, options: List<String>, startAt: Long?): Boolean
+    /**
+     * Opens [url] (VLC: with its options), starting at [startAt] ms; [audio] is sound that comes in files of its own.
+     * False when it can't even start.
+     */
+    fun open(url: String, options: List<String>, startAt: Long?, audio: List<String> = emptyList()): Boolean
     fun play()
     fun pause()
     fun stop()
@@ -69,6 +72,43 @@ interface PlayerEngine {
     /** A subtitle file (SRT or WebVTT); [select] shows it at once. */
     fun addSubtitle(file: File, select: Boolean)
     fun snapshot(file: File): Boolean
+    /** Off: only the sound plays (YouTube's Audio mode). */
+    fun setPicture(on: Boolean)
+}
+
+/** Starting and letting go of a player, the same for the film player, YouTube and Music. */
+object Engines {
+    /** mpv, or VLC when that's asked for or mpv isn't there. Throws when neither starts. */
+    fun make(kind: EngineKind, video: VideoView, events: EngineEvents): PlayerEngine {
+        if (kind == EngineKind.MPV || Vlc.factory == null) {
+            val failed = runCatching { MpvEngine(video, events) }.onSuccess { return it }.exceptionOrNull()
+            android.util.Log.w("player", "mpv: ${failed?.message}")
+            // Neither player: say so (Playback.start shows it), not a crash inside VLC's missing libraries.
+            if (Vlc.factory == null) throw IllegalStateException("mpv couldn't start (${failed?.message}) and VLC isn't installed", failed)
+        }
+        return VlcEngine(video, events)
+    }
+
+    /** Both players' stop() waits for their threads: never on the UI thread. */
+    fun release(old: PlayerEngine) {
+        Thread({
+            runCatching { old.stop() }
+            runCatching { old.release() }
+            if (old.kind == EngineKind.VLC) Vlc.playbackEnded()
+        }, "player-release").start()
+    }
+
+    /** The player chosen in Settings (mpv unless it's VLC), or the other one when that isn't there. */
+    fun preferred(): EngineKind = when (com.lagradost.cloudstream3.linux.Settings.playerEngine) {
+        "VLC" -> EngineKind.VLC
+        else -> EngineKind.MPV
+    }.let {
+        when {
+            it == EngineKind.MPV && !Mpv.available && Vlc.factory != null -> EngineKind.VLC
+            it == EngineKind.VLC && Vlc.factory == null && Mpv.available -> EngineKind.MPV
+            else -> it
+        }
+    }
 }
 
 // ---------------------------------------------------------------- VLC
@@ -92,8 +132,9 @@ class VlcEngine(video: VideoView, events: EngineEvents) : PlayerEngine {
         })
     }
 
-    override fun open(url: String, options: List<String>, startAt: Long?): Boolean {
+    override fun open(url: String, options: List<String>, startAt: Long?, audio: List<String>): Boolean {
         val opts = options.toMutableList()
+        audio.forEach { opts += ":input-slave=$it" }
         // Seeking with :start-time works for files and HLS alike, before the first frame.
         startAt?.takeIf { it > 1000 }?.let { opts += ":start-time=${it / 1000.0}" }
         return player.media().play(url, *opts.toTypedArray())
@@ -126,6 +167,7 @@ class VlcEngine(video: VideoView, events: EngineEvents) : PlayerEngine {
         player.media().addSlave(uk.co.caprica.vlcj.media.MediaSlaveType.SUBTITLE, file.toPath().toUri().toString(), select)
     }
     override fun snapshot(file: File) = runCatching { player.snapshots().save(file) }.getOrDefault(false)
+    override fun setPicture(on: Boolean) { player.video().setTrack(if (on) player.video().trackDescriptions().firstOrNull { it.id() >= 0 }?.id() ?: return else -1) }
 }
 
 // ---------------------------------------------------------------- mpv
@@ -175,6 +217,8 @@ class MpvEngine(private val video: VideoView, private val events: EngineEvents) 
         opt("ytdl", "no")
         opt("audio-client-name", "Stream Goat")
         opt("volume-max", "200")
+        // No sound device (a remote desktop): it plays without sound instead of not at all.
+        opt("audio-fallback-to-null", "yes")
         opt("hls-bitrate", "max")
         opt("network-timeout", "30")
         opt("cache", "yes")
@@ -288,7 +332,12 @@ class MpvEngine(private val video: VideoView, private val events: EngineEvents) 
         }
     }
 
-    override fun open(url: String, options: List<String>, startAt: Long?): Boolean {
+    override fun open(url: String, options: List<String>, startAt: Long?, audio: List<String>): Boolean {
+        // mpv's own options for this stream ("mpv:name=value"); the others are VLC's.
+        set("demuxer-lavf-o", "")
+        options.filter { it.startsWith("mpv:") }.forEach { o -> set(o.removePrefix("mpv:").substringBefore('='), o.substringAfter('=')) }
+        command("change-list", "audio-files", "clr", "")
+        audio.forEach { command("change-list", "audio-files", "append", it) }
         started = false; endedFlag = false; pos = 0
         set("start", startAt?.takeIf { it > 1000 }?.let { "%.3f".format(java.util.Locale.ROOT, it / 1000.0) } ?: "none")
         set("pause", "no")
@@ -354,5 +403,6 @@ class MpvEngine(private val video: VideoView, private val events: EngineEvents) 
     override fun subtitleDelay() = ((prop("sub-delay")?.toDoubleOrNull() ?: 0.0) * 1_000_000).toLong()
     override fun setSubtitleDelay(us: Long) { set("sub-delay", "%.3f".format(java.util.Locale.ROOT, us / 1_000_000.0)) }
     override fun addSubtitle(file: File, select: Boolean) { command("sub-add", file.absolutePath, if (select) "select" else "auto") }
+    override fun setPicture(on: Boolean) { set("vid", if (on) "auto" else "no") }
     override fun snapshot(file: File) = command("screenshot-to-file", file.absolutePath, "subtitles") >= 0 && file.isFile
 }

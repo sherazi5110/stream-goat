@@ -263,6 +263,9 @@ object WeTrakrSync {
         WATCHED("Watched", true), CONTINUE("Continue", false), NEW_EPISODES("New episodes", false)
     }
 
+    /** Changes whenever a poster's stamp might: what was finished here, and what WeTrakr says. */
+    fun marksKey(): Int = listOf(Library.finishedKeys(), movies(), shows(), episodes(), prefs.getString("offered", null)).hashCode()
+
     /**
      * The stamp for a poster: watched here in any extension or on WeTrakr, matched by the title's TMDB / IMDb id.
      * Null: not watched.

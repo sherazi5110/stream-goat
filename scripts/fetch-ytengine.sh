@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Fetches the pinned YouTube engine the Android app's YouTube and Music tabs use: MeeTube's forks of SmartTube's
-# MediaServiceCore and SharedModules (MIT). The Android build compiles them from upstream/ (android/ytengine).
+# Fetches the pinned YouTube engine the apps' YouTube and Music sections use: MeeTube's forks of SmartTube's
+# MediaServiceCore and SharedModules (MIT). They're compiled from upstream/ (android/ytengine; yt-engine on computers).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 MSC_COMMIT="${MSC_COMMIT:-377ea402423b2e03464fac4e681a77c483bd5fa7}"

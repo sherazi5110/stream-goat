@@ -18,12 +18,14 @@ import javafx.scene.control.ComboBox
 import javafx.scene.control.ProgressIndicator
 import javafx.scene.control.TextField
 import javafx.scene.image.ImageView
-import javafx.scene.layout.FlowPane
 import javafx.scene.layout.HBox
 import javafx.scene.layout.Priority
 import javafx.scene.layout.StackPane
 import javafx.scene.layout.VBox
 import javafx.stage.FileChooser
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -58,18 +60,31 @@ private fun typeName(type: String) = when (type) {
 class ExtensionsPage : StackPane(), Refreshable {
     private val repoField = TextField().apply { promptText = "Repository URL or shortcode (the same ones the Android app uses)" }
     private val repoList = VBox()
-    private val filterField = TextField().apply { promptText = "Filter extensions" }
+    private val filterField = TextField().apply { promptText = "Search extensions (name, language, type)" }
     private val language = ComboBox<String>().apply { items.setAll("All languages"); selectionModel.select(0) }
     private val repoFilter = ComboBox<String>().apply { items.setAll("All repositories"); selectionModel.select(0) }
     private val view = ChipGroup { applyFilter() }
     private val types = ChipGroup { applyFilter() }
     private var rows: List<ExtRow> = emptyList()
     private var shown = PAGE
-    private val grid = FlowPane(14.0, 14.0)
+    /** What was installed, then what can be: each its own grid of rows under a heading. */
+    private val installedTitle = label("", "h3")
+    private val installedGrid = grid()
+    private val availableTitle = label("", "h3")
+    private val availableGrid = grid()
+    private val note = label("", "muted")
     private val stats = label("", "muted")
     private val busy = mutableSetOf<String>()
     private var available: List<PluginWrapper> = emptyList()
+    private var perRepo: Map<RepositoryData, List<PluginWrapper>?> = emptyMap()
     private var loadingRepos = false
+    /** All repositories listed, or only the first few. */
+    private var allRepos = false
+    /** The repositories read, and when: opening the page again shows them at once instead of reading them all again. */
+    private var readRepos: List<String> = emptyList()
+    private var readAt = 0L
+    private val typing = javafx.animation.PauseTransition(javafx.util.Duration.millis(140.0)).apply { setOnFinished { applyFilter() } }
+    private var filling = false
 
     init {
         val header = hbox(12.0,
@@ -83,58 +98,79 @@ class ExtensionsPage : StackPane(), Refreshable {
         repoField.setOnAction { addRepository(repoField.text) }
         val repoCard = vbox(10.0, label("REPOSITORIES", "section-label"), addRow, repoList).apply { styleClass += "card" }
 
+        filling = true
         view.setItems(listOf("All", "Installed", "Updates"))
         types.setItems(TYPE_FILTERS.map { it.first })
-        filterField.textProperty().addListener { _, _, _ -> applyFilter() }
+        filling = false
+        filterField.textProperty().addListener { _, _, _ -> typing.playFromStart() }
         language.setOnAction { applyFilter() }
         repoFilter.setOnAction { applyFilter() }
         growWide(filterField)
-        val filterRow = hbox(10.0, filterField, repoFilter, language, view)
-        // Cards share the row evenly: as many ~300px columns as fit.
-        grid.widthProperty().addListener { _, _, _ -> sizeCards() }
+        val filters = vbox(12.0, hbox(10.0, filterField, repoFilter, language), hbox(20.0, view, types))
 
-        val extensions = VBox(18.0, header, repoCard, filterRow, types, grid)
+        val lists = vbox(10.0, installedTitle, installedGrid, availableTitle, availableGrid, note)
+        VBox.setMargin(availableTitle, javafx.geometry.Insets(16.0, 0.0, 0.0, 0.0))
+        val extensions = VBox(20.0, header, repoCard, filters, lists)
         val addons = StremioPane()
-        val body = StackPane(extensions)
+        val body = StackPane(extensions).apply { alignment = Pos.TOP_LEFT }
         // Two kinds of sources: CloudStream extensions (repositories) and Stremio add-ons (manifest URLs).
         val kind = ChipGroup { i -> body.children.setAll(if (i == 0) extensions else addons.also { it.render() }) }.apply {
             setItems(listOf("CloudStream extensions", "Stremio add-ons"), 0)
             id = "ext-kind"
         }
         val page = VBox(18.0, kind, body).pad(22.0, 36.0, 32.0, 36.0)
-        children += pageScroll(page)
+        val scroll = pageScroll(page)
+        children += scroll
+        // More rows come in while scrolling: a big repository lists hundreds.
+        scroll.vvalueProperty().addListener { _, _, v ->
+            val left = (1 - v.toDouble()) * (page.height - scroll.viewportBounds.height)
+            if (rows.size > shown && left < 900) { shown += PAGE; renderGrid() }
+        }
         ui.launch { PluginManager.version.collect { applyFilter() } }
     }
 
-    private fun cardWidth(): Double {
-        val gap = grid.hgap
-        val width = grid.width.takeIf { it > 0 } ?: 900.0
-        val columns = ((width + gap) / (300.0 + gap)).toInt().coerceAtLeast(1)
-        return Math.floor((width - gap * (columns - 1)) / columns) - 0.5
-    }
-
-    private fun sizeCards() {
-        val w = cardWidth()
-        grid.children.forEach { (it as? VBox)?.prefWidth = w }
+    /** As many columns of about 360 px as fit, all as wide as each other. */
+    private fun grid() = object : javafx.scene.layout.TilePane(12.0, 10.0) {
+        init { alignment = Pos.TOP_LEFT; prefColumns = 1; tileAlignment = Pos.CENTER_LEFT }
+        private fun tile(width: Double): Double {
+            val columns = ((width + hgap) / (360.0 + hgap)).toInt().coerceAtLeast(1)
+            return Math.floor((width - hgap * (columns - 1)) / columns)
+        }
+        override fun computePrefHeight(width: Double): Double {
+            if (width > 0) prefTileWidth = tile(width)
+            return super.computePrefHeight(width)
+        }
+        override fun layoutChildren() {
+            if (width > 0) tile(width).let { if (prefTileWidth != it) prefTileWidth = it }
+            super.layoutChildren()
+        }
     }
 
     private fun growWide(node: Node) = javafx.scene.layout.HBox.setHgrow(node, Priority.ALWAYS)
 
-    override fun onShow() = refresh()
+    override fun onShow() {
+        val repos = RepositoryManager.getRepositories()
+        if (repos.map { it.url } == readRepos && System.currentTimeMillis() - readAt < 10 * 60_000L) applyFilter() else refresh()
+    }
 
     fun refresh() {
         val repos = RepositoryManager.getRepositories()
-        renderRepos(repos, emptyMap())
+        // What's known stays on screen while the repositories are read again.
+        renderRepos(repos, perRepo.filterKeys { it in repos })
         if (loadingRepos) return
         loadingRepos = true
         stats.text = "Reading ${repos.size} repositories…"
         ui.launch {
-            val perRepo = withContext(Engine.dispatcher) {
-                repos.associateWith { RepositoryManager.getRepoPlugins(it) }
+            val read = withContext(Engine.dispatcher) {
+                coroutineScope { repos.map { r -> async { r to RepositoryManager.getRepoPlugins(r) } }.awaitAll() }.toMap()
             }
-            available = perRepo.values.filterNotNull().flatten()
+            perRepo = read
+            available = read.values.filterNotNull().flatten()
             loadingRepos = false
-            renderRepos(repos, perRepo)
+            readRepos = repos.map { it.url }.takeIf { read.values.all { v -> v != null } }.orEmpty()
+            readAt = System.currentTimeMillis()
+            renderRepos(repos, read)
+            filling = true
             val selectedRepo = repoFilter.value
             repoFilter.items.setAll(listOf("All repositories") + repos.map { it.name }.distinct())
             repoFilter.value = selectedRepo?.takeIf { it in repoFilter.items } ?: "All repositories"
@@ -142,6 +178,7 @@ class ExtensionsPage : StackPane(), Refreshable {
             val selected = language.value
             language.items.setAll(listOf("All languages") + langs.map { "${languageName(it)} ($it)" })
             language.value = selected?.takeIf { it in language.items } ?: "All languages"
+            filling = false
             applyFilter()
         }
     }
@@ -151,38 +188,51 @@ class ExtensionsPage : StackPane(), Refreshable {
             repoList.children.setAll(label("No repositories yet. Paste a repository link above — any CloudStream repository works.", "muted").apply { isWrapText = true })
             return
         }
-        repoList.children.setAll(repos.map { repo ->
+        val few = if (allRepos || repos.size <= FEW_REPOS + 1) repos else repos.take(FEW_REPOS)
+        repoList.children.setAll(few.map { repo ->
             val list = plugins[repo]
             val count = when {
                 repo !in plugins -> "loading…"
                 list == null -> "unreachable"
                 else -> "${list.size} extensions"
             }
+            val text = vbox(2.0, label(repo.name, "bold"), label(repo.url, "faint", "small")).apply { minWidth = 0.0; growWide(this) }
             hbox(12.0,
-                vbox(2.0, label(repo.name, "bold"), label(repo.url, "faint", "small")),
-                spacer(),
-                label(count, if (list == null && repo in plugins) "error-text" else "muted", "small"),
-                button("Install all", Icons.DOWNLOAD, "btn-ghost", "btn-small") { installAll(list.orEmpty()) }.apply { isDisable = list.isNullOrEmpty() },
+                text,
+                label(count, if (list == null && repo in plugins) "error-text" else "muted", "small").apply { minWidth = javafx.scene.layout.Region.USE_PREF_SIZE },
+                button("Install all", Icons.DOWNLOAD, "btn-ghost", "btn-small") { installAll(list.orEmpty()) }.apply {
+                    isDisable = list.isNullOrEmpty(); minWidth = javafx.scene.layout.Region.USE_PREF_SIZE
+                },
                 button(null, Icons.DELETE, "btn-danger", "btn-small") { removeRepository(repo) }.tooltip("Remove repository and its extensions"),
             ).apply { styleClass += "card-row" }
         })
+        // A long list folds up, so the extensions stay in view.
+        if (repos.size > FEW_REPOS + 1) repoList.children += button(if (allRepos) "Show fewer" else "Show all ${repos.size} repositories", null, "btn-ghost", "btn-small") {
+            allRepos = !allRepos
+            renderRepos(RepositoryManager.getRepositories(), perRepo)
+        }.also { VBox.setMargin(it, javafx.geometry.Insets(10.0, 0.0, 0.0, 0.0)) }
     }
 
     private fun applyFilter() {
+        if (filling) return
         val installed = PluginManager.installed()
         val byName = installed.associateBy { it.internalName }
+        val offered = available.mapTo(HashSet()) { it.plugin.internalName }
         val rows = available.map { ExtRow(it, byName[it.plugin.internalName]) } +
-            installed.filter { local -> available.none { it.plugin.internalName == local.internalName } }.map { ExtRow(null, it) }
-        val query = filterField.text.trim().lowercase()
+            installed.filter { it.internalName !in offered }.map { ExtRow(null, it) }
+        val words = filterField.text.trim().lowercase().split(' ').filter { it.isNotEmpty() }
         val lang = language.value?.substringAfterLast('(')?.removeSuffix(")")?.takeIf { language.selectionModel.selectedIndex > 0 }
         val repo = repoFilter.value?.takeIf { repoFilter.selectionModel.selectedIndex > 0 }
         val typeSet = TYPE_FILTERS.getOrNull(types.selected)?.second
         // Adult (NSFW) extensions stay out of the list unless turned on in Settings → Profiles; installed ones stay manageable.
         val nsfw = com.lagradost.cloudstream3.linux.ContentFilter.nsfwAllowed
         val hiddenAdult = rows.count { it.installed == null && "NSFW" in it.wrapper?.plugin?.tvTypes.orEmpty() && !nsfw }
+        fun text(row: ExtRow): String = row.wrapper?.plugin.let { p ->
+            listOfNotNull(row.name, row.internalName, p?.description, p?.language?.let { languageName(it) }, p?.tvTypes?.joinToString(" ") { typeName(it) }).joinToString(" ").lowercase()
+        }
         this.rows = rows.filter { row ->
             (nsfw || row.installed != null || "NSFW" !in row.wrapper?.plugin?.tvTypes.orEmpty()) &&
-            (query.isEmpty() || row.name.lowercase().contains(query) || row.wrapper?.plugin?.description.orEmpty().lowercase().contains(query)) &&
+                (words.isEmpty() || text(row).let { t -> words.all { it in t } }) &&
                 (lang == null || row.wrapper?.plugin?.language == lang) &&
                 (repo == null || row.wrapper?.repository?.name == repo) &&
                 (typeSet == null || row.wrapper?.plugin?.tvTypes.orEmpty().any { it in typeSet }) &&
@@ -191,7 +241,7 @@ class ExtensionsPage : StackPane(), Refreshable {
                     2 -> row.hasUpdate
                     else -> true
                 }
-        }.sortedWith(compareBy({ it.installed == null }, { it.name.lowercase() }))
+        }.sortedWith(compareBy({ it.installed == null }, { !it.hasUpdate }, { it.name.lowercase() }))
         shown = PAGE
         renderGrid()
         val loaded = Engine.allProviders().size
@@ -200,16 +250,34 @@ class ExtensionsPage : StackPane(), Refreshable {
             (if (hiddenAdult > 0) " · $hiddenAdult adult (NSFW) hidden, see Settings → Profiles" else "")
     }
 
-    /** Renders cards a page at a time: big repositories list hundreds of extensions. */
+    /** Rows already drawn, by extension: scrolling on, or installing one, draws only what's new. */
+    private val drawn = HashMap<String, Pair<List<Any?>, Node>>()
+
+    private fun rowNode(row: ExtRow): Node {
+        val state = listOf(row, row.internalName in busy, PluginManager.failures[row.internalName]?.message)
+        val key = row.internalName + "|" + row.wrapper?.repositoryData?.url
+        drawn[key]?.let { (was, node) -> if (was == state) return node }
+        return extRow(row).also { drawn[key] = state to it }
+    }
+
     private fun renderGrid() {
-        val w = cardWidth()
-        val nodes = rows.take(shown).map { card(it).apply { prefWidth = w } }.toMutableList<Node>()
-        if (rows.isEmpty()) nodes += label(if (available.isEmpty() && loadingRepos) "Loading extensions…" else "No extensions match these filters", "muted")
-        if (rows.size > shown) nodes += button("Show ${minOf(PAGE, rows.size - shown)} more (${rows.size - shown} left)", null, "btn-ghost") {
-            shown += PAGE
-            renderGrid()
+        val (mine, others) = rows.partition { it.installed != null }
+        val visible = others.take((shown - mine.size).coerceAtLeast(0))
+        if (rows.isEmpty()) drawn.clear()
+        installedTitle.text = "Installed · ${mine.size}"
+        availableTitle.text = "Available · ${others.size}"
+        listOf(installedTitle, installedGrid).forEach { it.isVisible = mine.isNotEmpty(); it.isManaged = it.isVisible }
+        listOf(availableTitle, availableGrid).forEach { it.isVisible = others.isNotEmpty(); it.isManaged = it.isVisible }
+        fun fill(pane: javafx.scene.layout.Pane, nodes: List<Node>) {
+            val old = pane.children
+            // Only more at the end (scrolling on): add those, and leave the rest alone.
+            if (old.size < nodes.size && old.indices.all { old[it] === nodes[it] }) old.addAll(nodes.subList(old.size, nodes.size))
+            else if (old.size != nodes.size || old.indices.any { old[it] !== nodes[it] }) old.setAll(nodes)
         }
-        grid.children.setAll(nodes)
+        fill(installedGrid, mine.map { rowNode(it) })
+        fill(availableGrid, visible.map { rowNode(it) })
+        note.text = if (available.isEmpty() && loadingRepos) "Loading extensions…" else "No extensions match these filters"
+        note.isVisible = rows.isEmpty(); note.isManaged = note.isVisible
     }
 
     private fun languageName(code: String) =
@@ -298,66 +366,61 @@ class ExtensionsPage : StackPane(), Refreshable {
         }
     }
 
-    private fun card(row: ExtRow): VBox {
+    /** One extension: picture, name, a line about it, and what can be done with it. */
+    private fun extRow(row: ExtRow): Node {
         val p = row.wrapper?.plugin
         val iconView = ImageView()
-        Images.load(iconView, p?.iconUrl?.replace("%size%", "96"), 46.0, 46.0)
-        val initials = label(row.name.filter { it.isLetterOrDigit() }.take(2).uppercase(), "bold", "muted")
-        val iconBox = StackPane(initials, iconView).apply {
-            styleClass += "poster-frame"
-            setMinSize(46.0, 46.0); setMaxSize(46.0, 46.0)
-            roundedClip(this, 12.0)
+        Images.load(iconView, p?.iconUrl?.replace("%size%", "96"), 40.0, 40.0)
+        val iconBox = StackPane(label(row.name.filter { it.isLetterOrDigit() }.take(2).uppercase(), "bold", "muted"), iconView).apply {
+            styleClass += "ext-icon"
+            setMinSize(40.0, 40.0); setMaxSize(40.0, 40.0)
+            roundedClip(this, 11.0)
         }
-        val version = (p?.version ?: row.installed?.version)?.let { "v$it" }
-        val meta = listOfNotNull(p?.language?.let { languageName(it) }, version, row.wrapper?.repository?.name)
-        val title = vbox(2.0,
-            label(row.name, "bold").apply { isWrapText = false },
-            label(meta.joinToString(" · "), "faint", "small"),
-        ).apply { javafx.scene.layout.HBox.setHgrow(this, Priority.ALWAYS); minWidth = 0.0 }
-        val head = hbox(12.0, iconBox, title)
-
-        val card = VBox(10.0, head).apply { styleClass += "ext-card" }
-        p?.description?.takeIf { it.isNotBlank() }?.let {
-            card.children += label(it, "muted", "small").apply { isWrapText = true; maxHeight = 34.0 }
-        }
-        val tags = FlowPane(6.0, 6.0)
-        p?.tvTypes?.take(4)?.forEach { tags.children += label(typeName(it), "tag") }
-        if (p != null && p.status != 1) tags.children += label(statusName(p.status), "tag", "accent")
-        if (tags.children.isNotEmpty()) card.children += tags
-
         val failure = PluginManager.failures[row.internalName]
-        failure?.let { card.children += label("Failed to load: ${it.message ?: it}", "error-text", "small").apply { isWrapText = true } }
-
-        val actions = hbox(8.0).apply { alignment = Pos.CENTER_RIGHT }
+        val version = (p?.version ?: row.installed?.version)?.let { "v$it" }
+        val about = listOfNotNull(
+            p?.status?.takeIf { it != 1 }?.let { statusName(it) },
+            p?.language?.let { languageName(it) },
+            p?.tvTypes?.take(3)?.joinToString(", ") { typeName(it) }?.takeIf { it.isNotBlank() },
+            version,
+            if (repoFilter.items.size > 2) row.wrapper?.repository?.name else null,
+        ).joinToString(" · ")
+        val text = vbox(3.0, label(row.name, "bold"),
+            if (failure != null) label("Failed to load: ${failure.message ?: failure}", "error-text", "small") else label(about, "faint", "small")).apply {
+            growWide(this); minWidth = 0.0
+        }
+        val actions = hbox(6.0).apply { alignment = Pos.CENTER_RIGHT; minWidth = javafx.scene.layout.Region.USE_PREF_SIZE }
         when {
-            row.internalName in busy -> actions.children += hbox(8.0, ProgressIndicator().apply { setPrefSize(18.0, 18.0) }, label("Installing…", "muted"))
-            row.installed == null -> actions.children += button("Install", Icons.DOWNLOAD, "btn-accent", "btn-small") { install(row.wrapper!!) }
-                .apply { isDisable = p?.status == 0 }
+            row.internalName in busy -> actions.children += ProgressIndicator().apply { setPrefSize(20.0, 20.0) }
+            row.installed == null -> actions.children += button("Install", Icons.DOWNLOAD, "btn-ghost", "btn-small") { install(row.wrapper!!) }.apply { isDisable = p?.status == 0 }
             else -> {
-                actions.children += label(if (failure == null) "Installed" else "Error", if (failure == null) "good-text" else "error-text", "small")
-                actions.children += spacer()
                 if (row.hasUpdate) actions.children += button("Update", Icons.REFRESH, "btn-accent", "btn-small") { install(row.wrapper!!) }
                 // A failed one (e.g. its file is missing after restoring a backup): download it again in one click.
-                if (failure != null && !row.hasUpdate) actions.children += button("Reinstall", Icons.REFRESH, "btn-accent", "btn-small") {
-                    if (busy.add(row.internalName)) renderGrid()
-                    ui.launch {
-                        val r = withContext(Engine.dispatcher) { PluginManager.reinstall(row.internalName) }
-                        busy -= row.internalName
-                        r.onSuccess { Toasts.show("${row.wrapper?.plugin?.name ?: row.internalName} works again") }
-                            .onFailure { Toasts.show("Couldn't reinstall: ${it.message ?: it}", seconds = 8.0) }
-                        applyFilter()
-                    }
-                }
-                actions.children += button(null, Icons.DELETE, "btn-danger", "btn-small") { uninstall(row) }.tooltip("Uninstall")
+                else if (failure != null) actions.children += button("Reinstall", Icons.REFRESH, "btn-accent", "btn-small") { reinstall(row) }
+                actions.children += button(null, Icons.DELETE, "btn-ghost", "btn-small") { uninstall(row) }.tooltip("Uninstall")
             }
         }
-        card.children += spacer()
-        card.children += actions
-        return card
+        return hbox(12.0, iconBox, text, actions).apply {
+            styleClass += "ext-row"
+            maxWidth = Double.MAX_VALUE; minHeight = 62.0
+            (failure?.let { it.message ?: it.toString() } ?: p?.description)?.takeIf { it.isNotBlank() }?.let { tooltip(it) }
+        }
+    }
+
+    private fun reinstall(row: ExtRow) {
+        if (busy.add(row.internalName)) renderGrid()
+        ui.launch {
+            val r = withContext(Engine.dispatcher) { PluginManager.reinstall(row.internalName) }
+            busy -= row.internalName
+            r.onSuccess { Toasts.show("${row.name} works again") }
+                .onFailure { Toasts.show("Couldn't reinstall: ${it.message ?: it}", seconds = 8.0) }
+            applyFilter()
+        }
     }
 
     private companion object {
         const val PAGE = 60
+        const val FEW_REPOS = 3
     }
 }
 

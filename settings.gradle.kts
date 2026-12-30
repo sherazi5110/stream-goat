@@ -22,5 +22,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "cloudstream-linux"
-include(":cs-library", ":android-shim", ":app")
+include(":cs-library", ":android-shim", ":yt-engine", ":app")
 include(":examples:InternetArchiveProvider", ":tests:DemoProvider")

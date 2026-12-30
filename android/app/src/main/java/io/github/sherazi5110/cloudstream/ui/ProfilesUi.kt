@@ -208,7 +208,7 @@ private fun WhoIsWatching() {
                             else if (p.pin != null) Icon(Icons.Filled.Lock, null, tint = Color.White, modifier = Modifier.align(Alignment.BottomEnd).padding(4.dp).size(18.dp))
                         }
                         Text(p.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 8.dp), maxLines = 1)
-                        if (p.kids) Text("Kids", style = MaterialTheme.typography.labelSmall, color = Palette.accent)
+                        if (p.kids) Text("Kids", style = MaterialTheme.typography.labelSmall, color = Palette.accentText)
                     }
                 }
                 Column(Modifier.width(120.dp).card(RoundedCornerShape(16.dp)) { ProfileUi.creating = true }.padding(8.dp),

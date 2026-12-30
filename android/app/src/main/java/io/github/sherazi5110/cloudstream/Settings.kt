@@ -158,6 +158,10 @@ object Settings {
     var musicFade: Int
         get() = string("music_fade", "0").toIntOrNull() ?: 0
         set(v) = put("music_fade", v)
+    /** Music: how the lyrics' lines come to life as they're sung. */
+    var lyricsMotion: LyricsMotion
+        get() = LyricsMotion.of(string("music_lyrics_motion", ""))
+        set(v) = put("music_lyrics_motion", v.name)
     /** Music: playback speed (1 = normal). */
     var musicSpeed: Float
         get() = string("music_speed", "1").toFloatOrNull() ?: 1f
@@ -339,6 +343,24 @@ object Settings {
     var playerOrientation: String
         get() = string("player_orientation", "VIDEO")
         set(v) = put("player_orientation", v)
+
+    /** The Telegram invite (14.0.6): "Don't show again" ticked or joined; else when it last showed (ms). */
+    var telegramPromptDone: Boolean
+        get() = string("telegram_prompt_done", "false") == "true"
+        set(v) = put("telegram_prompt_done", v)
+    var telegramPromptAt: Long
+        get() = string("telegram_prompt_at", "0").toLongOrNull() ?: 0L
+        set(v) = put("telegram_prompt_at", v)
+
+    /** Downloads go to another app (a download manager) instead of Stream Goat's own downloader. */
+    var externalDownloader: Boolean
+        get() = string("external_downloader", "false") == "true"
+        set(v) = put("external_downloader", v)
+
+    /** When the weekly donation reminder last showed (ms); 0 = never (it waits a week from the first start). */
+    var donatePromptAt: Long
+        get() = string("donate_prompt_at", "0").toLongOrNull() ?: 0L
+        set(v) = put("donate_prompt_at", v)
 
     /** Memory use: "" = Automatic (by the device's RAM), or SAVER / BALANCED / PERFORMANCE. Applies fully after a restart. */
     var memoryMode: String

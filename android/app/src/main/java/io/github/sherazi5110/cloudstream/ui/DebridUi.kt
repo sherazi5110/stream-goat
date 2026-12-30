@@ -200,7 +200,7 @@ private fun CodeBox(kind: Debrid.Kind, c: Debrid.Code) {
     val page = c.url.removePrefix("https://").removePrefix("www.")
     if (!isTv) Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
         Text("Your code", style = MaterialTheme.typography.bodyMedium)
-        Text(c.code, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp, color = Palette.accent)
+        Text(c.code, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp, color = Palette.accentText)
         PillButton("Copy the code and open ${kind.label}", Icons.Filled.OpenInBrowser, compact = true) {
             runCatching {
                 (App.context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager)
@@ -217,7 +217,7 @@ private fun CodeBox(kind: Debrid.Kind, c: Debrid.Code) {
             Text("Scan the code with your phone, or open", style = MaterialTheme.typography.bodyMedium)
             Text(page, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             Text("and enter this code:", style = MaterialTheme.typography.bodyMedium)
-            Text(c.code, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp, color = Palette.accent)
+            Text(c.code, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp, color = Palette.accentText)
             Hint("Then allow Stream Goat. This screen moves on by itself.")
         }
     }

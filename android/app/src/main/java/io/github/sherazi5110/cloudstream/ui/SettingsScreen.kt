@@ -119,7 +119,7 @@ enum class Section(val title: String, val text: String, val icon: ImageVector) {
     METADATA("Metadata & integrations", "TMDB, IMDb ratings, AniList, debrid, torrents", Icons.Filled.Star),
     NETWORK("Network", "DNS over HTTPS, cookies", Icons.Filled.Public),
     LOGS("App logs", "What the app recorded, to copy or share", Icons.Filled.BugReport),
-    ABOUT("About", "Version, source code", Icons.Filled.Info),
+    ABOUT("About", "Version, donate, Telegram", Icons.Filled.Info),
 }
 
 /** What Settings search finds: each setting's name (and words people may type for it) → its section. */
@@ -129,7 +129,7 @@ internal val settingsIndex: List<Pair<String, Section>> = listOf(
     Section.APPEARANCE to "Theme|Themes|Background|Wallpaper|Accent colour|Second colour|Effects|Poster size|App language|Language|Logo|Layout|Text size|Home|Hero slider|Tabs|Memory use|Pictures|Dark mode|Tablet layout",
     Section.PLAYER to "When you press Play|Autoplay|Play next episode|Player engine|VLC|ExoPlayer|ExoPlayer add-ons|Buffering|Playback|Skip intro|Skip buttons|Preferred quality|HDR|Wait for sources|Audio language|Subtitles|Subtitle language|Online subtitles|OpenSubtitles|Subtitle style|Subtitle size|Subtitle height|Subtitle colour|Sound|Volume boost|Equalizer|Picture|Rotation|Picture size|Zoom|Fit Fill Stretch",
     Section.LIVETV to "Live TV layout|Add a source|M3U playlist|Xtream Codes|TV guide|EPG|Free channels by country|Live TV options",
-    Section.MUSIC to "Charts|Music country|Music languages|Background play|Keep music playing|Music quality|Audio quality|Autoplay|Track transition|Fade|Playback speed|Music equalizer|Music volume boost|Sleep timer|Music setup",
+    Section.MUSIC to "Charts|Music country|Music languages|Background play|Keep music playing|Music quality|Audio quality|Autoplay|Track transition|Fade|Lyrics animation|Lyrics transition|Playback speed|Music equalizer|Music volume boost|Sleep timer|Music setup",
     Section.YOUTUBE to "YouTube look|Phone or TV look|Quality on Wi-Fi|Quality on mobile data|YouTube playing|YouTube speed|YouTube sign in",
     Section.WETRAKR to "WeTrakr sync|WeTrakr",
     Section.TRACKING to "Tracking|AniList|MyAnimeList|MAL|Simkl|Trakt",
@@ -284,7 +284,7 @@ private fun SectionContent(s: Section) {
 }
 
 @Composable
-internal fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleSmall, color = Palette.accent,
+internal fun Heading(text: String) = Text(text, style = MaterialTheme.typography.titleSmall, color = Palette.accentText,
     modifier = Modifier.padding(top = 20.dp, bottom = 8.dp))
 
 @Composable
@@ -608,6 +608,12 @@ internal fun MusicSettings() {
     StepRow("Track transition", "A fade softens the join between songs.", listOf(0, 2, 4, 6, 8), fade, { if (it == 0) "Off" else "Fade $it s" }) {
         fade = it; Settings.musicFade = it; Music.applySound()
     }
+    MusicHeading("LYRICS")
+    var motion by remember { mutableStateOf(Settings.lyricsMotion) }
+    StepRow("Lyrics animation", motion.about + " Urdu, Arabic and Persian go from right to left.", io.github.sherazi5110.cloudstream.LyricsMotion.entries, motion, { it.title }) {
+        motion = it; Settings.lyricsMotion = it
+    }
+    LyricsPreview(motion)
     MusicHeading("SOUND")
     var speed by remember { mutableStateOf(Settings.musicSpeed) }
     StepRow("Playback speed", "Lyrics and progress follow the speed.", listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f), speed,
@@ -638,7 +644,7 @@ internal fun MusicSettings() {
 }
 
 @Composable
-private fun MusicHeading(text: String) = Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Palette.accent,
+private fun MusicHeading(text: String) = Text(text, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Palette.accentText,
     letterSpacing = 1.5.sp, modifier = Modifier.padding(top = 18.dp, bottom = 6.dp))
 
 /** A setting with a few values: its name and what it does, then ‹ value ›. ← / → (or the arrows) change it; OK goes to the next. */
@@ -667,7 +673,7 @@ internal fun <T> StepRow(title: String, text: String?, values: List<T>, value: T
         Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Previous", tint = Palette.muted,
             // Mouse and touch only: the row itself takes the remote (a focusable arrow showed no selection).
             modifier = Modifier.size(40.dp).clip(CircleShape).focusProperties { canFocus = false }.clickable { step(-1) }.padding(8.dp))
-        Text(label(value), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = Palette.accent, maxLines = 1,
+        Text(label(value), style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = Palette.accentText, maxLines = 1,
             modifier = Modifier.widthIn(min = 56.dp).background(Palette.accent.copy(alpha = 0.14f), RoundedCornerShape(50))
                 .border(1.dp, Palette.accent.copy(alpha = 0.3f), RoundedCornerShape(50)).padding(horizontal = 12.dp, vertical = 6.dp),
             textAlign = androidx.compose.ui.text.style.TextAlign.Center)
@@ -1022,7 +1028,7 @@ private fun AboutSection() {
         Column(Modifier.padding(start = 12.dp)) {
             Text("Stream Goat", style = MaterialTheme.typography.headlineSmall)
             Text("Version ${versionName ?: "?"}", style = MaterialTheme.typography.bodySmall)
-            Text("Created by Syed Ali Hamza", style = MaterialTheme.typography.bodyMedium, color = Palette.accent)
+            Text("Created by Syed Ali Hamza", style = MaterialTheme.typography.bodyMedium, color = Palette.accentText)
         }
     }
     PillButton("Source code on GitHub", null, primary = false, compact = true) {
@@ -1030,6 +1036,12 @@ private fun AboutSection() {
     }
     PillButton("Join us on Reddit (r/StreamGoatplayer)", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
         com.lagradost.cloudstream3.CloudStreamApp.openBrowser("https://www.reddit.com/r/StreamGoatplayer/", context.findActivity())
+    }
+    // Scan with a phone (on a TV there's no PayPal or Telegram app); tap or OK opens the link on this device.
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        QrCard("Donate with PayPal", "Support Stream Goat", PAYPAL_URL, "Donate")
+        QrCard("Join us on Telegram", "News, test builds and help", TELEGRAM_URL, "Join")
     }
     // A problem without a crash: GitHub's new-issue page with the device and version filled in (a QR code on TVs).
     PillButton("Report a glitch or problem", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
@@ -1047,6 +1059,29 @@ private fun AboutSection() {
     }
     Hint("GPL-3.0. Extensions and their content come from third parties; this app hosts nothing.")
     Hint("Profile avatars from DiceBear (dicebear.com): Adventurer and Lorelei by Lisa Wischofsky, Big Smile by Ashley Seo, Micah by Micah Lanier, Personas by Draftbit (CC BY 4.0; Lorelei CC0), Notionists by Zoish (CC0), Avataaars by Pablo Stanley (free for any use).")
+}
+
+internal const val PAYPAL_URL = "https://www.paypal.com/qrcodes/p2pqrc/NA5XLSRVHXYHS"
+internal const val TELEGRAM_URL = "https://t.me/+dZfZN0ta25lkZjU1"
+
+/** A link as a QR code to scan with a phone, with its name under it; selecting it opens the link here. */
+@Composable
+private fun QrCard(title: String, text: String, url: String, action: String) {
+    val context = LocalContext.current
+    val qr = remember(url) { qrBitmap(url, 360).asImageBitmap() }
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.width(if (isWide) 210.dp else 156.dp).card(shape, focusScale = 1.03f) {
+            com.lagradost.cloudstream3.CloudStreamApp.openBrowser(url, context.findActivity())
+        }.background(Palette.pane(0.6f), shape).border(1.dp, Color.White.copy(alpha = 0.08f), shape).padding(14.dp),
+        horizontalAlignment = Alignment.CenterHorizontally) {
+        androidx.compose.foundation.Image(qr, title, Modifier.size(if (isWide) 170.dp else 124.dp).clip(RoundedCornerShape(10.dp)))
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
+        Text(text, style = MaterialTheme.typography.bodySmall, color = Palette.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        // Phones and tablets: a button to open the link here (scanning a code on your own screen isn't possible).
+        if (!isTv) PillButton(action, null, compact = true, modifier = Modifier.padding(top = 10.dp)) {
+            com.lagradost.cloudstream3.CloudStreamApp.openBrowser(url, context.findActivity())
+        }
+    }
 }
 
 /** Settings → Metadata & integrations → Torrents: off until the person has read what it means. */
@@ -1147,7 +1182,7 @@ private fun TrackingSection() {
                 }
             }
             if (s == io.github.sherazi5110.cloudstream.Trackers.Service.SIMKL) pin?.let { p ->
-                Text("Go to ${p.url} and enter ${p.code}", style = MaterialTheme.typography.titleLarge, color = Palette.accent, modifier = Modifier.padding(top = 8.dp))
+                Text("Go to ${p.url} and enter ${p.code}", style = MaterialTheme.typography.titleLarge, color = Palette.accentText, modifier = Modifier.padding(top = 8.dp))
             }
         }
     }
@@ -1171,7 +1206,7 @@ private fun WeTrakrSection() {
         !io.github.sherazi5110.cloudstream.WeTrakr.available -> Hint("Not available in this build yet.")
         connected -> {
             Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("✓ Connected to WeTrakr", style = MaterialTheme.typography.titleSmall, color = Palette.accent, modifier = Modifier.weight(1f))
+                Text("✓ Connected to WeTrakr", style = MaterialTheme.typography.titleSmall, color = Palette.accentText, modifier = Modifier.weight(1f))
                 PillButton("Disconnect", null, primary = false, compact = true) {
                     io.github.sherazi5110.cloudstream.WeTrakr.disconnect(); connected = false; status = null
                 }
@@ -1203,7 +1238,7 @@ private fun WeTrakrSection() {
         code != null -> {
             val c = code!!
             Text("Go to ${c.url.removePrefix("https://")} on your phone or computer and enter:", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 8.dp))
-            Text(c.userCode, style = MaterialTheme.typography.displaySmall, color = Palette.accent, modifier = Modifier.padding(vertical = 6.dp))
+            Text(c.userCode, style = MaterialTheme.typography.displaySmall, color = Palette.accentText, modifier = Modifier.padding(vertical = 6.dp))
             if (App.isTv) {
                 val qr = remember(c.url) { qrBitmap(c.url + "?code=" + c.userCode, 480).asImageBitmap() }
                 androidx.compose.foundation.Image(qr, "QR code for WeTrakr", Modifier.size(180.dp).background(Color.White, RoundedCornerShape(8.dp)).padding(8.dp))

@@ -39,7 +39,7 @@ class CloudSignInSheet(private val onDone: () -> Unit) : StackPane(), Disposable
                 hbox(10.0, label(s.url.removePrefix("https://").removePrefix("www."), "h3"),
                     button("Open the page", Icons.OPEN, "btn-accent", "btn-small") { Os.open(s.url) }),
                 label("and enter this code:", "muted"),
-                hbox(10.0, label(s.userCode, "h1").apply { style = "-fx-font-family: monospace; -fx-text-fill: -cs-accent;" },
+                hbox(10.0, label(s.userCode, "h1").apply { style = "-fx-font-family: monospace; -fx-text-fill: -cs-accent-text;" },
                     button("Copy", Icons.COPY, "btn-ghost", "btn-small") {
                         Clipboard.getSystemClipboard().setContent(ClipboardContent().apply { putString(s.userCode) })
                         Toasts.show("Code copied")

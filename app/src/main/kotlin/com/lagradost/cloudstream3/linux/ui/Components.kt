@@ -105,12 +105,23 @@ class PosterCard(
             children += Region().apply { styleClass += "poster-ring"; setMinSize(width, height) }
         }
         if (stamp != null) {
-            var looked = false
-            frame.sceneProperty().addListener { _, _, scene ->
-                if (scene == null || looked) return@addListener
-                looked = true
-                ui.launch { runCatching { stamp() }.getOrNull()?.let { frame.children += if (it.big) stampMark(it.label, width) else stampBadge(it) } }
+            var looked = -1
+            var mark: Node? = null
+            // Again whenever something was marked (un)watched since, here or on another page: Back shows it at once.
+            val look = {
+                if (looked != Stamps.version) {
+                    looked = Stamps.version
+                    ui.launch {
+                        val now = looked
+                        val found = runCatching { stamp() }.getOrNull()
+                        if (now == looked) {
+                            mark?.let { frame.children -= it }
+                            mark = found?.let { if (it.big) stampMark(it.label, width) else stampBadge(it) }?.also { frame.children += it }
+                        }
+                    }
+                }
             }
+            frame.sceneProperty().addListener { _, _, scene -> if (scene == null) Stamps.live -= look else { Stamps.live += look; look() } }
         }
         roundedClip(frame, 10.0)
         val name = label(title, "poster-title").apply {
@@ -128,13 +139,31 @@ class PosterCard(
             item.name, item.posterUrl, item.posterHeaders,
             topLeft = item.score?.toDouble(10)?.takeIf { it > 0 }?.let { "★ %.1f".format(it) },
             topRight = qualityText(item.quality),
-            rating = if (com.lagradost.cloudstream3.linux.Metadata.posterRatings &&
+            rating = if (com.lagradost.cloudstream3.linux.Metadata.posterRatings && item !is com.lagradost.cloudstream3.linux.Discover.Title &&
                 (com.lagradost.cloudstream3.linux.Metadata.hasTmdb || com.lagradost.cloudstream3.linux.Metadata.anilist)) {
                 { com.lagradost.cloudstream3.linux.Metadata.posterRating(item) }
             } else null,
             stamp = { com.lagradost.cloudstream3.linux.WeTrakrSync.stamp(item) },
             onOpen = onOpen,
         )
+    }
+}
+
+/** Which posters are on screen, and whether what's watched has changed since they looked it up. */
+internal object Stamps {
+    val live = LinkedHashSet<() -> Any>()
+    var version = 0
+        private set
+    private var known = com.lagradost.cloudstream3.linux.WeTrakrSync.marksKey()
+
+    init {
+        com.lagradost.cloudstream3.linux.Library.onChange {
+            javafx.application.Platform.runLater {
+                // Every few seconds of playback is a change too: only a different set of watched titles counts.
+                val now = com.lagradost.cloudstream3.linux.WeTrakrSync.marksKey()
+                if (now != known) { known = now; version++; live.toList().forEach { it() } }
+            }
+        }
     }
 }
 
@@ -251,7 +280,7 @@ class WideCard(
  * A titled horizontal row. Mouse-wheel scrolling passes through to the page, while
  * trackpad horizontal swipes, shift+wheel and the arrow buttons move the row.
  */
-class Shelf(title: String, private val onViewAll: (() -> Unit)? = null, trailing: Node? = null) : VBox(12.0) {
+class Shelf(val title: String, private val onViewAll: (() -> Unit)? = null, trailing: Node? = null) : VBox(12.0) {
     val row = HBox(14.0).apply { alignment = Pos.TOP_LEFT }
     // The viewport is as tall as its row (measured, not bound: a binding lags one layout pass,
     // which left rows squashed when their cards arrived after the first layout).
@@ -261,6 +290,7 @@ class Shelf(title: String, private val onViewAll: (() -> Unit)? = null, trailing
     }
     private var target = 0.0
     private var animation: Timeline? = null
+    private val glide = Glide({ -row.translateX }, { row.translateX = -it }, { target = row.translateX })
 
     init {
         val header = HBox(10.0, label(title, "shelf-title"), spacer()).apply { styleClass += "shelf-header" }
@@ -284,12 +314,27 @@ class Shelf(title: String, private val onViewAll: (() -> Unit)? = null, trailing
         row.translateXProperty().addListener { _, _, _ -> if (stack.isHover) updateArrows(left, right, true) }
 
         viewport.addEventFilter(ScrollEvent.SCROLL) { e ->
-            val dx = if (e.isShiftDown) e.deltaY else e.deltaX
-            if (dx == 0.0) return@addEventFilter
-            move(target + dx * 2.5)
+            // Shift+wheel: a Mac sends it as sideways already, the others as vertical.
+            val dx = if (e.deltaX != 0.0) e.deltaX else if (e.isShiftDown) e.deltaY else 0.0
+            if (dx == 0.0 || !Wheel.sideways(e)) return@addEventFilter
+            animation?.stop()
+            val precise = Wheel.precise(e)
+            glide.by(-dx * Wheel.gain(precise), 0.0..maxOffset(), Wheel.smoothing(precise))
             e.consume()
         }
         children.addAll(header, stack)
+    }
+
+    /** How far the row has been moved, in pixels. */
+    val moved: Double get() = -(if (animation?.status == javafx.animation.Animation.Status.RUNNING) target else row.translateX)
+
+    /** Straight to [offset]; false while the row isn't long enough yet. */
+    fun jump(offset: Double): Boolean {
+        val max = maxOffset()
+        glide.stop(); animation?.stop()
+        target = -offset.coerceIn(0.0, max)
+        if (row.translateX != target) row.translateX = target
+        return max >= offset - 1
     }
 
     private fun updateArrows(left: Node, right: Node, show: Boolean) {
@@ -307,9 +352,10 @@ class Shelf(title: String, private val onViewAll: (() -> Unit)? = null, trailing
         isFocusTraversable = false
     }
 
-    private fun scrollBy(direction: Int) = move(target - direction * viewport.width * 0.8)
+    private fun scrollBy(direction: Int) = move((if (glide.running) row.translateX else target) - direction * viewport.width * 0.8)
 
     private fun move(to: Double) {
+        glide.stop()
         target = to.coerceIn(-maxOffset(), 0.0)
         animation?.stop()
         animation = Timeline(KeyFrame(Duration.millis(260.0), KeyValue(row.translateXProperty(), target, Interpolator.EASE_OUT))).apply { play() }
@@ -437,6 +483,10 @@ fun offlineState(onRetry: () -> Unit): Node {
 /** Bottom-center notifications. */
 object Toasts {
     lateinit var host: VBox
+
+    /** A card that stays until it's answered ([remove]). */
+    fun keep(node: javafx.scene.Node) { if (::host.isInitialized) host.children.add(0, node) }
+    fun remove(node: javafx.scene.Node?) { if (::host.isInitialized) host.children.remove(node) }
 
     fun show(message: String, action: Pair<String, () -> Unit>? = null, seconds: Double = 4.0) {
         com.lagradost.cloudstream3.linux.Glitch.step("Message: $message")

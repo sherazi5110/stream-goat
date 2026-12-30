@@ -82,7 +82,7 @@ fun LocalFilesTab() {
                 style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = edge))
         }
         // Continue watching: local titles with an unfinished play, newest first.
-        val going = history.filter { it.progress >= 0.02 && it.progress < 0.9 }.mapNotNull { h -> LocalLibrary.find(h.url.removePrefix("local:")) }.distinctBy { it.key }
+        val going = history.filter { Library.begun(it.position, it.duration) && it.progress < 0.9 }.mapNotNull { h -> LocalLibrary.find(h.url.removePrefix("local:")) }.distinctBy { it.key }
         if (going.isNotEmpty()) item(key = "continue") { LocalRow("Continue watching", going, poster, edge) }
         if (shows.isNotEmpty()) item(key = "shows") { LocalRow("Shows", shows, poster, edge) }
         if (movies.isNotEmpty()) item(key = "movies") { LocalRow("Films", movies, poster, edge) }

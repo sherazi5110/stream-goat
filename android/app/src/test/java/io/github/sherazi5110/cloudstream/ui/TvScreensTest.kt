@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -34,12 +37,16 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.pressKey
 import io.github.sherazi5110.cloudstream.App
+import io.github.sherazi5110.cloudstream.LyricsMotion
+import io.github.sherazi5110.cloudstream.Music
+import io.github.sherazi5110.cloudstream.PhoneLink
 import com.lagradost.cloudstream3.newEpisode
 import com.lagradost.cloudstream3.newMovieLoadResponse
 import com.lagradost.cloudstream3.newMovieSearchResponse
 import com.lagradost.cloudstream3.newTvSeriesLoadResponse
 import io.github.sherazi5110.cloudstream.PodcastPlayer
 import io.github.sherazi5110.cloudstream.Podcasts
+import kotlinx.coroutines.launch
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -96,7 +103,9 @@ class TvScreensTest {
 
     /** Selects the node [id], or (rebuilt after a scroll) the one with the same [label]. False when it's gone. */
     private fun focusNode(id: Int, label: String?): Boolean {
-        val all = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes()
+        // Buttons, and what can be selected without being one (a player's timeline).
+        val all = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes() +
+            rule.onAllNodes(SemanticsMatcher.keyIsDefined(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)).fetchSemanticsNodes()
         val n = all.firstOrNull { it.id == id } ?: all.firstOrNull { name(it) == label } ?: return false
         return runCatching {
             rule.onAllNodes(SemanticsMatcher("node ${n.id}") { it.id == n.id }).onFirst()
@@ -163,19 +172,22 @@ class TvScreensTest {
         (f.get(owner) as androidx.compose.runtime.MutableState<Any?>).value = value
     }
 
-    @Test fun `podcasts - the remote reaches the filters, the player's tabs and every control`() {
+    @Test fun `podcasts - the remote reaches the filters and the pill, and in the open player its tabs and every control`() {
         setState(PodcastPlayer, "show", Podcasts.Show(1, "Casefile True Crime", "Casefile Presents", null, null, "True Crime"))
         setState(PodcastPlayer, "episode", Podcasts.Episode("g", "Case 360", "Notes", 0, 4843, "https://example.invalid/a.mp3", null, null))
         try {
             show { PodcastsScreen() }
-            assertReached(reach(), listOf("Discover", "Following", "History", "Search podcasts", "All", "Subtitles", "Show notes", "Queue",
-                "Stop", "−15s", "Play", "+30s", "Speed", "Trim silence", "Sleep", "CC", "Turn on"))
-        } finally { setState(PodcastPlayer, "episode", null) }
+            assertReached(reach(), listOf("Discover", "Following", "History", "Search podcasts", "All", "Case 360", "Forward 30 seconds", "Play", "Close"))
+            podcastForTests(open = true); settle()
+            focusNode(-1, "Close player")   // the selection moves from the page into the player
+            assertReached(reach(startAt = "Close player"), listOf("Close player", "Full-screen subtitles", "Subtitles", "Show notes", "Queue",
+                "−15s", "Play", "+30s", "Speed", "Trim silence", "Sleep", "CC", "Turn on"))
+        } finally { podcastForTests(open = false); setState(PodcastPlayer, "episode", null) }
     }
 
-    @Test fun `podcasts with nothing playing - the queue tab and the filters`() {
+    @Test fun `podcasts with nothing playing - the filters and the topics`() {
         show { PodcastsScreen() }
-        assertReached(reach(), listOf("Discover", "Following", "History", "Subtitles", "Show notes", "Queue"))
+        assertReached(reach(), listOf("Discover", "Following", "History", "Search podcasts", "All", "Video podcasts"))
     }
 
     @Test fun `youtube - a stopped video's Retry and Report`() {
@@ -188,7 +200,14 @@ class TvScreensTest {
 
     @Test fun `settings - youtube section, inside the real settings screen`() {
         show { SettingsScreen() }
-        rule.onAllNodes(androidx.compose.ui.test.hasText("YouTube").and(hasClickAction())).onFirst().performClick(); settle()
+        // With the remote: the list of sections is longer than the screen.
+        waitFor { focused() != null }   // the screen selects its open section itself, a moment after it opens
+        repeat(20) { if (focused() != "General") { focusNode(-1, "General"); Thread.sleep(50) } }
+        assertTrue("the list of sections is selected: ${focused()}", focused() == "General")
+        val way = mutableListOf(focused())
+        while (focused() != "YouTube" && way.size < 30) { press(Key.DirectionDown); way += focused() }
+        assertTrue("▼ reaches the YouTube section: $way", focused() == "YouTube")
+        press(Key.DirectionCenter)
         assertReached(reach(startAt = "Auto"), listOf("Auto", "480p", "Captions", "Autoplay", "1.25x"))
     }
 
@@ -230,11 +249,259 @@ class TvScreensTest {
             assertReached(reach(), listOf("Quality", "Audio mode", "Full screen"))
             // YouTube can't be reached from here: after its retries the video says so, with Retry and Report.
             val until = System.currentTimeMillis() + 25_000
-            while (System.currentTimeMillis() < until && rule.onAllNodes(androidx.compose.ui.test.hasText("Retry")).fetchSemanticsNodes().isEmpty()) { Thread.sleep(500); settle() }
-            if (rule.onAllNodes(androidx.compose.ui.test.hasText("Retry")).fetchSemanticsNodes().isNotEmpty())
+            // (Up next has a Retry too, and shows it sooner.)
+            fun failed() = rule.onAllNodes(androidx.compose.ui.test.hasText("Report")).fetchSemanticsNodes().isNotEmpty()
+            while (System.currentTimeMillis() < until && !failed()) { Thread.sleep(500); settle() }
+            if (failed())
                 assertReached(reach(), listOf("Retry", "Report", "Quality"))
         } finally { YtSession.close() }
     }
+
+    @Test fun `youtube watch page - comments open - their buttons, each comment and the Up next row, then closed again`() {
+        var open by mutableStateOf(false)
+        val side = io.github.sherazi5110.cloudstream.testYtSide
+        val comments = io.github.sherazi5110.cloudstream.testYtComments()
+        show {
+            YtWatchLayout(true, Modifier, { m -> Box(m.fillMaxWidth().heightIn(max = 200.dp)) { androidx.compose.material3.Text("video") } }, { Chip("Like", false) {} }, side, comments, open, { open = it }, {})
+        }
+        assertReached(reach(), listOf("Like", "Comments", "All", "New to you", "Second video"))
+        rule.onAllNodes(androidx.compose.ui.test.hasText("26K", substring = true).and(hasClickAction())).onFirst().performClick(); settle()
+        assertTrue("the comments are open", open)
+        assertReached(reach(), listOf("Like", "Top", "Newest", "Close comments", "@longwriter", "Hide replies", "1 reply", "New to you", "Second video"))
+        rule.onAllNodes(androidx.compose.ui.test.hasContentDescription("Close comments")).onFirst().performClick(); settle()
+        assertTrue("closed", !open)
+        assertTrue("the selection isn't lost with them", selected() != null)
+    }
+
+    @Test fun `youtube comments with the remote alone - replies, a long one read to its end, and on through all of them`() {
+        var open by mutableStateOf(false)
+        val comments = io.github.sherazi5110.cloudstream.manyYtComments()
+        kotlinx.coroutines.MainScope().launch { comments.load("part0") }; waitFor { comments.list.size == 20 }
+        show { Box(Modifier.heightIn(max = 460.dp)) {
+            YtWatchLayout(true, Modifier, { m -> Box(m.fillMaxWidth().heightIn(max = 200.dp)) { androidx.compose.material3.Text("video") } }, { Chip("Like", false) {} },
+                io.github.sherazi5110.cloudstream.testYtSide, comments, open, { open = it }, {})
+        } }
+        assertTrue("the card under the video can be selected", focusNode(-1, focusable("26K")))
+        press(Key.DirectionCenter)
+        waitFor { focused()?.contains("@user0 ") == true }
+        assertTrue("the first comment is selected: ${focused()}", focused()?.contains("@user0 ") == true)
+        // OK opens its replies; they come right under it, and the rest of them on asking.
+        press(Key.DirectionCenter); waitFor { nodes("Answer number 3") }
+        val way = mutableListOf(focused())
+        fun down(times: Int = 1) = repeat(times) { press(Key.DirectionDown); rule.mainClock.advanceTimeBy(400); settle(); way += focused() }
+        for (i in 0 until 12) { if (focused()?.contains("More replies") == true) break; down() }
+        for (w in listOf("Hide replies", "Answer number 0", "Answer number 3", "More replies")) assertTrue("▼ reaches $w: $way", way.any { it?.contains(w) == true })
+        press(Key.DirectionCenter); waitFor { comments.replies.values.single().size == 7 }
+        assertTrue("all of the thread", comments.replies.values.single().size == 7)
+        assertTrue("the selection isn't lost with the button: ${focused()}", selected() != null)
+        // A thread whose size YouTube doesn't say opens too.
+        way.clear(); for (i in 0 until 20) { if (focused()?.contains("@user3 ") == true) break; down() }
+        assertTrue("▼ reaches the fourth comment: $way", focused()?.contains("@user3 ") == true)
+        press(Key.DirectionCenter); waitFor { comments.replies.size == 2 && comments.replies.values.none { it.isEmpty() } }
+        assertTrue("its replies: ${comments.replies.keys}", comments.replies.size == 2)
+        // One that's taller than the panel: ▼ scrolls through it before it moves on.
+        way.clear(); for (i in 0 until 10) { if (focused()?.contains("@user4 ") == true) break; down() }
+        var steps = 0
+        while (focused()?.contains("@user4 ") == true && steps < 40) { down(); steps++ }
+        assertTrue("▼ went through the tall comment in $steps steps", steps in 3..12)
+        assertTrue("and on to the next: ${focused()}", focused()?.contains("@user5 ") == true)
+        steps = 0
+        while (focused()?.contains("@user5 ") == true || focused()?.contains("@user4 ") == true) { press(Key.DirectionUp); rule.mainClock.advanceTimeBy(400); settle(); if (++steps > 40) break }
+        assertTrue("▲ goes back over it: $steps", steps in 2..14)
+        // All the way down: the next parts load by themselves.
+        way.clear(); for (i in 0 until 120) { if (focused()?.contains("@user59 ") == true) break; down() }
+        assertTrue("▼ reaches the last of the 60: ${way.takeLast(4)}", focused()?.contains("@user59 ") == true)
+        assertTrue("each comment once: ${comments.list.size}", comments.list.size == 60)
+    }
+    @Test fun `youtube comments opened before they've arrived - the selection waits on the close button, then goes to the first one`() {
+        var open by mutableStateOf(false)
+        val comments = io.github.sherazi5110.cloudstream.manyYtComments()
+        show {
+            YtWatchLayout(true, Modifier, { m -> Box(m.fillMaxWidth().heightIn(max = 200.dp)) { androidx.compose.material3.Text("video") } }, { Chip("Like", false) {} },
+                io.github.sherazi5110.cloudstream.testYtSide, comments, open, { open = it }, {})
+        }
+        assertTrue("the card under the video can be selected", focusNode(-1, focusable("26K")))
+        press(Key.DirectionCenter); settle()
+        assertTrue("on the close button while they load: ${focused()}", focused()?.contains("Close comments") == true)
+        kotlinx.coroutines.MainScope().launch { comments.load("part0") }; waitFor { comments.list.size == 20 }
+        waitFor { focused()?.contains("@user0 ") == true }
+        assertTrue("then the first comment: ${focused()}", focused()?.contains("@user0 ") == true)
+        // The order changes: the selection stays on the button that did it.
+        assertTrue(focusNode(-1, focusable("Newest"))); press(Key.DirectionCenter); settle()
+        kotlinx.coroutines.MainScope().launch { comments.load("part0") }; waitFor { comments.list.size == 20 }; settle()
+        assertTrue("still on Newest: ${focused()}", focused()?.contains("Newest") == true)
+        // OK on the close button puts Up next back.
+        assertTrue(focusNode(-1, focusable("Close comments"))); press(Key.DirectionCenter); settle()
+        assertTrue("closed", !open && selected() != null)
+    }
+    @Test fun `the slow internet message goes away by itself, but not from under the remote`() {
+        var shown by androidx.compose.runtime.mutableStateOf(true); var opened = ""
+        rule.mainClock.autoAdvance = false
+        fun later(ms: Long) { rule.mainClock.advanceTimeBy(ms); shadowOf(Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeByFrame() }
+        fun on(button: String) = rule.onNode(SemanticsMatcher(button) { name(it) == button } and hasClickAction())
+        fun select(button: String) { on(button).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus) }
+        try {
+            rule.setContent { CloudStreamTheme { androidx.compose.foundation.layout.Column {
+                PillButton("Play", null) { }
+                SlowNotice(shown, androidx.compose.ui.Modifier, onHide = { shown = false }, onQuality = { opened = "quality" }, onSources = { opened = "sources" })
+            } } }
+            later(7_000); assertTrue("it shows long enough to read", shown && nodes("too slow for this video"))
+            later(2_000); assertTrue("gone by itself", !shown && !nodes("too slow for this video"))
+            // The remote on one of its buttons: it stays, and the button works.
+            shown = true; later(1_000)
+            select("Sources"); later(20_000)
+            assertTrue("it stays while the remote is on it: ${focused()}", shown && focused() == "Sources")
+            select("Play"); later(7_000); assertTrue("not at once after leaving it", shown)
+            later(2_000); assertTrue("gone after leaving it", !shown && !nodes("too slow for this video"))
+            // Hidden by its own button, it goes away by itself the next time too.
+            shown = true; later(1_000)
+            select("Sources"); on("Sources").performKeyInput { pressKey(Key.DirectionCenter) }; later(1_000)
+            assertTrue("Sources opens: $opened", opened == "sources" && !shown)
+            shown = true; later(1_000); assertTrue("it shows again", nodes("too slow for this video")); later(9_000); assertTrue("gone by itself again", !shown)
+        } finally { rule.mainClock.autoAdvance = true }
+    }
+
+    @Test fun `the record player's arm - onto the record on play, along with the song, off it on pause`() {
+        val song = Music.Track("song", "A song", "Someone", null, 200)
+        fun music(at: Long, on: Boolean) { Music.showForTests(song, emptyList(), at, emptyList(), emptyList(), on = on); androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications() }
+        // The record turns as long as it plays: the clock is moved by hand.
+        rule.mainClock.autoAdvance = false
+        fun later(ms: Long) { rule.mainClock.advanceTimeBy(ms); shadowOf(Looper.getMainLooper()).idle(); rule.mainClock.advanceTimeByFrame() }
+        try {
+            music(0, false)
+            val arm = Tonearm(false, 0f)
+            rule.setContent { CloudStreamTheme { Turntable(null, androidx.compose.ui.Modifier, arm) } }
+            later(500); assertTrue("on its rest: ${arm.angle.value}", arm.angle.value == 0f)
+            music(0, true); later(400)
+            assertTrue("lifted and on its way: ${arm.angle.value}, ${arm.lift.value}", arm.lift.value > 0.9f && arm.angle.value < Deck.FIRST)
+            later(1500); assertTrue("down at the record's edge: ${arm.angle.value}, ${arm.lift.value}", kotlin.math.abs(arm.angle.value - Deck.FIRST) < 0.1f && arm.lift.value == 0f)
+            music(3_000, true); later(300); assertTrue("it creeps on: ${arm.angle.value}, ${arm.lift.value}", arm.angle.value > Deck.FIRST + 0.2f && arm.lift.value == 0f)
+            music(150_000, true); later(1500); assertTrue("a jump in the song: ${arm.angle.value}", kotlin.math.abs(arm.angle.value - Deck.angle(0.75f)) < 0.1f)
+            music(150_000, false); later(1800); assertTrue("back on its rest: ${arm.angle.value}, ${arm.lift.value}", arm.angle.value == 0f && arm.lift.value == 0f)
+            // Pressed again before it's back: it turns round.
+            music(150_000, true); later(600); music(150_000, false); later(500); music(150_000, true); later(2000)
+            assertTrue("on the record after quick presses: ${arm.angle.value}, ${arm.lift.value}", kotlin.math.abs(arm.angle.value - Deck.angle(0.75f)) < 0.1f && arm.lift.value == 0f)
+        } finally { rule.mainClock.autoAdvance = true; Music.showForTests(null, emptyList(), 0, emptyList(), emptyList()) }
+    }
+
+    @Test fun `a song without lyrics - added with the remote and a phone, shown, changed and removed`() {
+        val song = Music.Track("https://www.youtube.com/watch?v=lyricssong1", "A song", "Someone", null, 1776)
+        val lyrics = "1\n00:00:20,000 --> 00:00:35,000\nحیدریَم قلندر مست\n\n2\n00:00:49,000 --> 00:01:30,000\nجے پیدا نہ ہوندے علی کعبے اندر\nتے اللہ دے گھر وچ عبادت نہ ہوندی"
+        io.github.sherazi5110.cloudstream.Lyrics.clearForTests()
+        io.github.sherazi5110.cloudstream.Lyrics.putForTests(song.url, emptyList())
+        PhoneLink.testAddress = java.net.InetAddress.getByName("127.0.0.1"); PhoneLink.fixedCode = "4821"
+        io.github.sherazi5110.cloudstream.Settings.musicSetupDone = true
+        // Sharing is tested on its own (LyricsTest): here nothing is sent.
+        io.github.sherazi5110.cloudstream.Lyrics.sharing = false
+        fun send(text: String): Pair<Int, String> {
+            var out: Pair<Int, String>? = null
+            val base = PhoneLink.address!!
+            Thread {
+                val c = java.net.URL("$base/send").openConnection() as java.net.HttpURLConnection
+                c.requestMethod = "POST"; c.doOutput = true
+                c.outputStream.use { it.write(org.json.JSONObject().put("code", "4821").put("text", text).toString().toByteArray()) }
+                out = c.responseCode to (if (c.responseCode < 400) c.inputStream else c.errorStream).use { it.readBytes().decodeToString() }
+            }.start()
+            val end = System.currentTimeMillis() + 5_000
+            while (out == null && System.currentTimeMillis() < end) { Thread.sleep(30); settle() }
+            settle(); return out ?: error("the TV didn't answer")
+        }
+        fun until(what: String, test: () -> Boolean) { val end = System.currentTimeMillis() + 5_000; while (!test()) { if (System.currentTimeMillis() > end) error("never: $what (on ${focused()})"); Thread.sleep(50); rule.mainClock.advanceTimeBy(300); settle() } }
+        /** In the pop-up: presses [keys] until [name] is selected. */
+        fun go(name: String, key: Key) { repeat(12) { if (selected()?.let(::name)?.contains(name) == true) return; press(key, selected()?.id) }; error("the remote can't get to $name (on ${selected()?.let(::name)})") }
+        try {
+            Music.showForTests(song, listOf(song), 60_000, emptyList(), emptyList(), on = false)
+            MusicUi.playerOpen = true; MusicUi.playerTab = "lyrics"
+            show { MusicScreen() }
+            assertTrue(nodes("No synced lyrics found for this song"))
+            // Along the tabs to the pencil, and down to the button. (Not up to the timeline: seeking needs a real player.)
+            focusNode(-1, focusable("LYRICS"))
+            for (w in listOf("UP NEXT", "INFO", "Add or change lyrics")) { press(Key.DirectionRight); assertTrue("▶ to $w: ${focused()}", focused() == w) }
+            press(Key.DirectionDown); assertTrue("▼ to the button: ${focused()}", focused() == "Add lyrics")
+            press(Key.DirectionCenter)
+            assertTrue("the window with the QR code", nodes("Scan the code with your phone") && nodes("4821") && PhoneLink.running)
+            // Not lyrics: the phone is told so.
+            assertTrue(send("12345").let { it.first == 400 && "No lyrics" in it.second })
+            assertTrue(send(lyrics).let { it.first == 200 && "2 lines with times" in it.second })
+            until("the lyrics that came") { nodes("2 lines with times, 0:20 to 1:30") }
+            go("Share with other listeners", Key.DirectionDown); press(Key.DirectionDown, selected()?.id); go("Save", Key.DirectionRight)
+            press(Key.DirectionCenter, selected()?.id)
+            until("the song's lyrics") { nodes("حیدریَم قلندر مست") && nodes("تے اللہ دے گھر") && !nodes("No synced lyrics") }
+            assertTrue("it stopped listening", !PhoneLink.running)
+            assertTrue(io.github.sherazi5110.cloudstream.Lyrics.own(song.url) == lyrics)
+            focusNode(-1, focusable("LYRICS")); press(Key.DirectionDown); assertTrue("▼ to the lines: ${focused()}", focused()?.contains("حیدریَم") == true)
+            repeat(2) { press(Key.DirectionDown) }; assertTrue("▼ along the lines: ${focused()}", focused()?.contains("تے اللہ") == true)
+            repeat(3) { press(Key.DirectionUp) }; assertTrue("▲ back to the tabs: ${focused()}", focused() in listOf("LYRICS", "UP NEXT", "INFO", "Add or change lyrics"))
+            // Removed again.
+            focusNode(-1, focusable("Add or change lyrics")); press(Key.DirectionCenter)
+            assertTrue(nodes("Your lyrics"))
+            go("Cancel", Key.DirectionDown); go("Remove", Key.DirectionLeft); press(Key.DirectionCenter, selected()?.id)
+            until("none again") { nodes("No synced lyrics found for this song") }
+        } finally {
+            MusicUi.lyricsFor = null; MusicUi.playerOpen = false; Music.showForTests(null, emptyList(), 0, emptyList(), emptyList())
+            PhoneLink.stop(); PhoneLink.testAddress = null; PhoneLink.fixedCode = null; io.github.sherazi5110.cloudstream.Lyrics.clearForTests()
+        }
+    }
+
+    @Test fun `the lyrics animation is chosen with the remote in the music settings`() {
+        val settings = io.github.sherazi5110.cloudstream.Settings
+        settings.lyricsMotion = LyricsMotion.FILL
+        Music.presetsForTests = listOf("Flat", "Rock")
+        try {
+            show { SettingsPageScreen(Screen.SettingsPage("MUSIC")) }
+            // Only up and down on the rows beside it: changing those needs a real player.
+            focusNode(-1, focusable("Track transition"))
+            for ((k, w) in listOf(Key.DirectionDown to "Lyrics animation", Key.DirectionDown to "Playback speed", Key.DirectionUp to "Lyrics animation")) {
+                press(k); assertTrue("$w (on ${focused()})", focused()?.contains(w) == true)
+            }
+            assertTrue(nodes("گیت کے بول") && nodes("This is how the words light up"))
+            for (m in LyricsMotion.entries.drop(1)) {
+                press(Key.DirectionRight)
+                assertTrue("▶ to ${m.title} (is ${settings.lyricsMotion})", settings.lyricsMotion == m && nodes(m.about))
+            }
+            repeat(2) { press(Key.DirectionLeft) }
+            assertTrue(settings.lyricsMotion == LyricsMotion.SLIDE && focused()?.contains("Lyrics animation") == true)
+        } finally { settings.lyricsMotion = LyricsMotion.FILL; Music.presetsForTests = null }
+    }
+
+    @Test fun `a youtube channel's page with the remote alone - its tabs, videos, Shorts, posts, search and Back`() {
+        ytOfflineForTests = true
+        try {
+            val page = io.github.sherazi5110.cloudstream.testYtChannel()
+            ytChannelForTests(page)
+            show { YouTubeScreen() }
+            assertTrue("not \"Nothing here\"", nodes("666K subscribers") && !nodes("Nothing here"))
+            val all = reach(startAt = "Subscribe")
+            for (w in listOf("Search this channel", "Posts", "Sort", "Subscribe", "Shorts", "Podcast season 2", "Politics")) assertTrue("the remote can't reach $w: $all", all.any { it.contains(w) })
+            // Down from Subscribe: the tabs, then the videos, to the last of them.
+            fun top() { for (i in 0 until 40) { if (nodes("666K subscribers")) break; press(Key.DirectionUp); rule.mainClock.advanceTimeBy(400); settle() }; assertTrue("▲ comes back up: ${focused()}", nodes("666K subscribers")) }
+            top()
+            focusNode(-1, focusable("Subscribe"))
+            press(Key.DirectionDown); assertTrue("▼ goes to the tabs: ${focused()}", focused() in listOf("Videos", "Shorts", "Podcast season 2", "Politics"))
+            press(Key.DirectionDown); assertTrue("▼ goes to the videos: ${focused()}", focused()?.contains("Video number") == true || focused()?.contains(":") == true)
+            val seen = HashSet<String?>()
+            repeat(14) { press(Key.DirectionDown); rule.mainClock.advanceTimeBy(400); settle(); assertTrue("the selection is lost", selected() != null); seen += focused() }
+            assertTrue("▼ scrolls through the videos: $seen", nodes("Video number 29 "))
+            top()
+            // Its Shorts, by OK on their tab; the selection stays on the tab.
+            focusNode(-1, focusable("Shorts")); press(Key.DirectionCenter); settle()
+            assertTrue("the Shorts show", nodes("Short number 0") && !nodes("Video number 0 "))
+            assertTrue("the selection stays: ${focused()}", focused()?.contains("Shorts") == true)
+            press(Key.DirectionDown); assertTrue("▼ goes to a Short: ${focused()}", selected() != null && focused()?.contains("Shorts") != true)
+            top()
+            focusNode(-1, focusable("Posts")); press(Key.DirectionCenter); settle()
+            assertTrue("the posts show", nodes("Post number 1"))
+            for (i in 0 until 8) { if (focused()?.contains("3 days ago") == true) break; press(Key.DirectionDown); rule.mainClock.advanceTimeBy(400); settle() }
+            assertTrue("▼ reaches the last post: ${focused()}", focused()?.contains("3 days ago") == true)
+            // Search opens a box of its own; Back closes it, and the next Back the page.
+            focusNode(-1, focusable("Search this channel")); press(Key.DirectionCenter); settle()
+            assertTrue("the search box", nodes("Search TDP Fyp"))
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle()
+        } finally { ytOfflineForTests = false }
+    }
+
+    private fun nodes(text: String) = rule.onAllNodes(androidx.compose.ui.test.hasText(text, substring = true)).fetchSemanticsNodes().isNotEmpty()
+    private fun focusable(part: String) = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().map(::name).first { it.contains(part) }
 
     @Test fun `live tv - the tab`() {
         show { LiveTvScreen() }
@@ -273,10 +540,11 @@ class TvScreensTest {
         PodcastPlayer.enqueue(show, e2)
         val ui = Class.forName("io.github.sherazi5110.cloudstream.ui.PodcastUi").getDeclaredField("INSTANCE").apply { isAccessible = true }.get(null)!!
         setState(ui, "dockTab", "queue")
+        podcastForTests(open = true)
         try {
             show { PodcastsScreen() }
             assertReached(reach(startAt = "Queue"), listOf("Queue", "Case 361", "Remove Case 361"))
-        } finally { PodcastPlayer.dequeue(e2); setState(ui, "dockTab", "subtitles"); setState(PodcastPlayer, "episode", null) }
+        } finally { podcastForTests(open = false); PodcastPlayer.dequeue(e2); setState(ui, "dockTab", "subtitles"); setState(PodcastPlayer, "episode", null) }
     }
 
     @Test fun `extensions - the buttons at the top`() {

@@ -5,9 +5,8 @@ import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.TvSeriesLoadResponse
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -24,14 +23,35 @@ import kotlinx.coroutines.withContext
 object UpNext {
     data class Item(val entry: WatchEntry, val api: MainAPI, val response: LoadResponse, val next: Playable)
 
-    suspend fun items(limit: Int = 12): List<Item> = withContext(Dispatchers.IO) {
+    /**
+     * Tells [found] the list as it grows: a slow extension only holds up its own card (the row used to wait for every
+     * show, so the episode after the one you had just finished came late). [last] is the list shown until now: a
+     * show's card stays while it's looked up again, and goes at once when it no longer fits.
+     */
+    suspend fun items(last: List<Item> = emptyList(), limit: Int = 12, found: (List<Item>) -> Unit) = withContext(Dispatchers.IO) {
         val since = System.currentTimeMillis() - 90L * 24 * 3600_000
         val latest = Library.history().filter { it.updatedAt >= since }
             .groupBy { showKey(it.name) }.values.map { it.first() }   // history is newest first
         val shows = latest.filter { it.finished && it.episodeLabel != null }.take(limit * 2)
         // One card per show, also when two extensions name it differently ("Dark Matter" and "Dark Matter 2024").
-        coroutineScope { shows.map { e -> async { runCatching { find(e) }.getOrNull() } }.awaitAll() }.filterNotNull()
-            .distinctBy { showKey(it.response.name) }.take(limit)
+        val slots = shows.map { e -> kept(e, last) }.toMutableList()
+        fun list() = slots.filterNotNull().distinctBy { showKey(it.response.name) }.take(limit)
+        var told = list()
+        withContext(Dispatchers.Main) { found(told) }
+        coroutineScope {
+            shows.forEachIndexed { i, e -> launch {
+                val item = runCatching { find(e) }.getOrNull()
+                withContext(Dispatchers.Main) {
+                    slots[i] = item
+                    list().let { if (it != told) { told = it; found(it) } }
+                }
+            } }
+        }
+    }
+
+    /** The card [last] had for this show, when it's still for the same episode. */
+    private fun kept(e: WatchEntry, last: List<Item>) = last.firstOrNull {
+        it.entry.apiName == e.apiName && it.entry.url == e.url && it.entry.episodeData == e.episodeData && !Library.isWatched(it.api.name, it.next.data)
     }
 
     /** The same show in any extension: the name without case, punctuation or a year in brackets. */

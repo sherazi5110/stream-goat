@@ -17,9 +17,10 @@ object Backup {
 
     /**
      * Settings stores that hold nothing worth moving (caches, this device's paths), or that belong to this device
-     * only: its Google Drive sign-in (cloud_backup) and its last crash report (crash).
+     * only: its Google Drive sign-in (cloud_backup), its last crash report (crash), the AI key (ai_translate) and
+     * the debrid sign-in (debrid).
      */
-    private val skip = Regex("^(WebView|androidx|com\\.google)|cache|^(cloud_backup|crash)$", RegexOption.IGNORE_CASE)
+    private val skip = Regex("^(WebView|androidx|com\\.google)|cache|^(cloud_backup|crash|ai_translate|debrid)$", RegexOption.IGNORE_CASE)
 
     private fun names(): List<String> = File(AppDirs.data, "prefs").listFiles { f -> f.name.endsWith(".json") }
         ?.map { it.name.removeSuffix(".json") }.orEmpty().filterNot { skip.containsMatchIn(it) }.sorted()

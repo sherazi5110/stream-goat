@@ -128,7 +128,7 @@ private fun LinkBox(link: StremioAccount.LinkCode?, error: String?) {
         }
         !isTv -> Column(verticalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 10.dp)) {
             Text("Your code", style = MaterialTheme.typography.bodyMedium)
-            Text(link.code, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp, color = Palette.accent)
+            Text(link.code, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp, color = Palette.accentText)
             PillButton("Open Stremio's page", Icons.Filled.OpenInBrowser, compact = true) {
                 runCatching { App.context.startActivity(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(link.link)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                     .onFailure { App.toast("Open ${link.link} in a browser") }
@@ -141,7 +141,7 @@ private fun LinkBox(link: StremioAccount.LinkCode?, error: String?) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text("Scan the code with your phone, sign in to Stremio and allow this device.", style = MaterialTheme.typography.bodyMedium)
                 Text("Code", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-                Text(link.code, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp, color = Palette.accent)
+                Text(link.code, fontSize = 30.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, letterSpacing = 3.sp, color = Palette.accentText)
                 Hint("This screen moves on by itself.")
             }
         }

@@ -16,7 +16,7 @@ android {
         targetSdk = 36
         // CI passes the release tag (-PappVersion=7.0.0); local builds use the numbers below.
         // Test builds use this version: it must be above the latest release, or Android won't install it over it.
-        val version = (findProperty("appVersion") as String?)?.removePrefix("v")?.removePrefix("V") ?: "14.0.5"
+        val version = (findProperty("appVersion") as String?)?.removePrefix("v")?.removePrefix("V") ?: "14.0.6"
         versionName = version
         versionCode = version.let { v ->
             val (major, minor, patch) = (v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 } + listOf(0, 0, 0)).take(3)
@@ -210,7 +210,7 @@ tasks.withType<Test>().configureEach { reports.html.required.set(false) }
 // that process with Paparazzi's renderer: it gets a process of its own, right after the other unit tests.
 afterEvaluate {
     val unit = tasks.named<Test>("testDebugUnitTest")
-    unit.configure { filter { excludeTestsMatching("*TorrentStreamingTest"); excludeTestsMatching("*ui.FocusTest"); excludeTestsMatching("*ui.TvScrollMeasureTest"); excludeTestsMatching("*ui.TvScreensTest"); isFailOnNoMatchingTests = false } }
+    unit.configure { filter { excludeTestsMatching("*TorrentStreamingTest"); excludeTestsMatching("*ui.FocusTest"); excludeTestsMatching("*ui.TvScrollMeasureTest"); excludeTestsMatching("*ui.TvScreensTest"); excludeTestsMatching("*ui.NewestFirstTest"); isFailOnNoMatchingTests = false } }
     // The remote-control tests run in Robolectric's simulated Android, which leaves Paparazzi's renderer unable to
     // start in the same process: they get one of their own too.
     val focus = tasks.register<Test>("focusUnitTest") {
@@ -219,7 +219,7 @@ afterEvaluate {
         classpath = base.classpath
         jvmArgs(base.allJvmArgs.filter { it.startsWith("--add-opens") || it.startsWith("-D") })
         systemProperties(base.systemProperties)
-        filter { includeTestsMatching("*ui.FocusTest"); includeTestsMatching("*ui.TvScrollMeasureTest"); includeTestsMatching("*ui.TvScreensTest"); isFailOnNoMatchingTests = false }
+        filter { includeTestsMatching("*ui.FocusTest"); includeTestsMatching("*ui.TvScrollMeasureTest"); includeTestsMatching("*ui.TvScreensTest"); includeTestsMatching("*ui.NewestFirstTest"); isFailOnNoMatchingTests = false }
         dependsOn(base.dependsOn)
     }
     unit.configure { finalizedBy(focus) }

@@ -35,10 +35,16 @@ object HlsVariants {
         return Master(variants, separateAudio, lines, baseUrl)
     }
 
+    /** The quality to play: [height] or the best one below it (0: the best there is). */
+    fun pick(m: Master, height: Int): Variant =
+        if (height <= 0) m.variants.first() else m.variants.firstOrNull { (it.height ?: 0) in 1..height } ?: m.variants.last()
+
     /** The master with only [v] in it; every address absolute and passed through [map] (e.g. the header proxy). */
     fun single(m: Master, v: Variant, map: (String) -> String = { it }): String {
         val out = StringBuilder()
         var skipNextUri = false
+        // Its own sound only: the other qualities' audio groups would each be opened too.
+        val audio = attr.findAll(v.info.substringAfter(':')).firstOrNull { it.groupValues[1] == "AUDIO" }?.groupValues?.get(2)?.trim('"')
         for (line in m.lines) {
             when {
                 line.isEmpty() -> Unit
@@ -49,6 +55,7 @@ object HlsVariants {
                     if (keep) out.append(line).append('\n').append(map(v.url)).append('\n')
                 }
                 line.startsWith("#EXT-X-I-FRAME-STREAM-INF:") -> Unit
+                audio != null && line.startsWith("#EXT-X-MEDIA:") && "TYPE=AUDIO" in line && "GROUP-ID=\"$audio\"" !in line -> Unit
                 line.startsWith("#") -> out.append(Regex("URI=\"([^\"]+)\"").replace(line) { r -> "URI=\"${map(resolve(m.base, r.groupValues[1]))}\"" }).append('\n')
                 skipNextUri -> skipNextUri = false
                 else -> Unit

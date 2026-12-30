@@ -25,6 +25,8 @@ import java.util.concurrent.Executors
  * Safety: it only listens while the screen is open (and at most [LIFETIME_MS]), only answers devices on the home
  * network (private addresses), and needs the 4-digit code shown on the TV; after [MAX_WRONG] wrong codes the code
  * changes, and after [MAX_WRONG_TOTAL] in all it stops until it's started again on the TV.
+ *
+ * The same page takes a song's lyrics while they're being added on the TV ([start] with the song, then [lyrics]).
  */
 object PhoneLink {
     enum class Kind(val label: String) {
@@ -58,6 +60,13 @@ object PhoneLink {
     var stoppedForWrongCodes by mutableStateOf(false)
         private set
 
+    /** The lyrics a phone sent for the song [start] was called with. */
+    var lyrics by mutableStateOf<String?>(null)
+        private set
+    @Volatile private var song: Music.Track? = null
+    private const val MAX_LINKS = 64 * 1024
+    private const val MAX_LYRICS = 900 * 1024
+
     private val main = Handler(Looper.getMainLooper())
     private val random = SecureRandom()
     private var server: ServerSocket? = null
@@ -83,9 +92,11 @@ object PhoneLink {
         }
     }
 
-    /** Starts listening (a new code); false when the TV has no home-network address. */
-    fun start(): Boolean {
+    /** Starts listening (a new code), for links or for the lyrics of [forSong]; false when the TV has no home-network address. */
+    fun start(forSong: Music.Track? = null): Boolean {
         stop()
+        song = forSong
+        lyrics = null
         val ip = lanAddress() ?: return false
         val socket = PORTS.firstNotNullOfOrNull { p -> runCatching { ServerSocket(p, 16) }.getOrNull() } ?: return false
         server = socket
@@ -181,13 +192,16 @@ object PhoneLink {
             if (line.isEmpty()) break
             if (line.startsWith("content-length:", true)) length = line.substringAfter(':').trim().toIntOrNull() ?: 0
         }
-        if (length > 64 * 1024) return respond(out, 413, "text/plain", "Too long")
+        if (length > if (song != null) MAX_LYRICS else MAX_LINKS) return respond(out, 413, "text/plain", "Too long")
         val body = ByteArray(length).also { var r = 0; while (r < length) { val n = input.read(it, r, length - r); if (n < 0) break; r += n } }.decodeToString()
         val path = target.substringBefore('?')
         val query = target.substringAfter('?', "").split('&').associate { URLDecoder.decode(it.substringBefore('='), "UTF-8") to URLDecoder.decode(it.substringAfter('=', ""), "UTF-8") }
         when {
-            method == "GET" && (path == "/" || path == "/index.html") ->
-                respond(out, 200, "text/html; charset=utf-8", App.context.assets.open("phone/index.html").use { it.readBytes() }.decodeToString())
+            method == "GET" && (path == "/" || path == "/index.html") -> {
+                val t = song
+                val page = App.context.assets.open(if (t != null) "phone/lyrics.html" else "phone/index.html").use { it.readBytes() }.decodeToString()
+                respond(out, 200, "text/html; charset=utf-8", if (t != null) page.replace("{{song}}", android.text.TextUtils.htmlEncode(t.title)) else page)
+            }
             method == "POST" && path == "/send" -> send(out, body)
             method == "GET" && path == "/status" -> status(out, query["code"].orEmpty(), query["ids"].orEmpty())
             else -> respond(out, 404, "text/plain", "Not found")
@@ -201,6 +215,7 @@ object PhoneLink {
             wrong == 0 -> "Too many wrong codes: use the new code on the TV"
             else -> "Wrong code: use the 4 digits shown on the TV"
         }))
+        if (song != null) return takeLyrics(out, o.optString("text"))
         val links = o.optString("text").split(Regex("[\\s]+")).map { it.trim().trim(',', ';', '"', '\'') }.filter { it.isNotBlank() }.distinct().take(20)
         if (links.isEmpty()) return json(out, 400, JSONObject().put("error", "Paste a link first"))
         val sent = links.map { text -> Received(nextId++, text, classify(text)) }
@@ -208,6 +223,12 @@ object PhoneLink {
         main.post { received.addAll(0, sent); done.countDown() }
         done.await(2, java.util.concurrent.TimeUnit.SECONDS)
         json(out, 200, JSONObject().put("items", JSONArray(sent.map { JSONObject().put("id", it.id).put("text", it.text).put("kind", it.kind.label) })))
+    }
+
+    private fun takeLyrics(out: OutputStream, text: String) {
+        val about = Lyrics.about(text) ?: return json(out, 400, JSONObject().put("error", "No lyrics in that. Paste the text with its times, or choose a .srt, .vtt, .lrc or .txt file."))
+        main.post { lyrics = text.trim() }
+        json(out, 200, JSONObject().put("about", about))
     }
 
     private fun status(out: OutputStream, code: String, ids: String) {

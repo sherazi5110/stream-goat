@@ -91,6 +91,10 @@ fun carouselTitles(featured: List<SearchResponse>): List<SearchResponse> =
     featured.take(if (io.github.sherazi5110.cloudstream.Memory.saver) 5 else 10)
 
 private val turnEasing = CubicBezierEasing(0.45f, 0.05f, 0.25f, 1f)
+/** The banner turning by itself: slower, easing in and out evenly, so no part of the turn rushes. */
+private val driftEasing = CubicBezierEasing(0.42f, 0f, 0.3f, 1f)
+private const val DRIFT_MS = 2_000
+private const val REST_MS = 9_000L
 
 /** Ring position of card [i] when the ring is turned [turn]: −n/2…n/2 cards from the front. */
 internal fun ringOffset(i: Int, turn: Float, n: Int): Float {
@@ -127,12 +131,13 @@ fun CarouselBanner(
         if (state.turn.value != state.turn.value.roundToInt().toFloat() && !state.turn.isRunning)
             launch { state.turn.animateTo(state.turn.value.roundToInt().toFloat(), tween(400, easing = turnEasing)) }.join()
         while (autoTurn && n > 1 && !state.holding) {
-            delay(5_000)
+            delay(REST_MS)
             // In its own job: a tap or swipe meanwhile cancels this turn, not the loop.
-            launch { state.turn.animateTo(state.turn.value.roundToInt() + 1f, tween(1100, easing = turnEasing)) }.join()
+            launch { state.turn.animateTo(state.turn.value.roundToInt() + 1f, tween(DRIFT_MS, easing = driftEasing)) }.join()
         }
     }
     var focused by remember { mutableStateOf(false) }
+    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current // a light tick when a swipe changes the title
     BoxWithConstraints(modifier.fillMaxWidth()) {
         // Landscape: the front card takes about 60% of the width, as tall as the room above the rows allows.
         val roomW = if (maxHeight != Dp.Unspecified) (maxHeight - 41.dp) * (16f / 9f) else 900.dp
@@ -169,7 +174,7 @@ fun CarouselBanner(
                     .card(androidx.compose.ui.graphics.RectangleShape, focusScale = 1f, focusBorder = false) { openTitle(list[state.front(list.size)]) }
                     .pointerInput(n, wPx) {
                         // A short, easy swipe: a third of a card's width moves the ring one card, a flick carries it
-                        // on by its speed, and a small push in one direction is enough to go there (no spring back).
+                        // on to the next, one title at a time (#161), and a small push in one direction is enough (no spring back).
                         val perCard = wPx * 0.35f
                         val tracker = VelocityTracker()
                         var startTurn = 0f
@@ -178,12 +183,13 @@ fun CarouselBanner(
                             val now = state.turn.value
                             val moved = now - startTurn
                             val target = when {
-                                abs(v) > 1.2f -> (if (v > 0) floor(now) + 1f else ceil(now) - 1f) + (v / 6f).coerceIn(-2f, 2f).roundToInt()
+                                abs(v) > 1.2f -> if (v > 0) floor(now) + 1f else ceil(now) - 1f
                                 moved > 0.15f -> ceil(now)
                                 moved < -0.15f -> floor(now)
                                 else -> now.roundToInt().toFloat()
                             }
-                            scope.launch { state.turn.animateTo(target, tween(420, easing = FastOutSlowInEasing), initialVelocity = v) }
+                            if (target.roundToInt() != startTurn.roundToInt()) haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.TextHandleMove)
+                            scope.launch { state.turn.animateTo(target, tween(620, easing = FastOutSlowInEasing), initialVelocity = v.coerceIn(-3f, 3f)) }
                             state.holding = focused
                         }
                         // Takes the finger as soon as it moves more sideways than up or down, before the page's own

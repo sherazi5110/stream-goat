@@ -12,9 +12,9 @@ and runs CloudStream extensions unchanged. Stream Goat is its own app, not made 
 The Android app's live YouTube playback ports MeeTube's `LiveDashManifestParser` (https://github.com/yashoncode/meetube,
 GPL-3.0), itself from SmartTube's (https://github.com/yuliskov/SmartTube), in `android/.../yt/LiveDashParser.kt`.
 
-## YouTube engine (Android app: YouTube and Music tabs)
+## YouTube engine (YouTube and Music sections)
 
-Stream Goat's Android app compiles MeeTube's forks of **MediaServiceCore** and **SharedModules**
+Stream Goat compiles MeeTube's forks of **MediaServiceCore** and **SharedModules**
 (https://github.com/yashoncode/MediaServiceCore, https://github.com/yashoncode/SharedModules), fetched at a pinned commit
 by `scripts/fetch-ytengine.sh`. They started as SmartTube's modules by yuliskov (https://github.com/yuliskov/SmartTube).
 
@@ -34,9 +34,16 @@ by `scripts/fetch-ytengine.sh`. They started as SmartTube's modules by yuliskov 
     OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 The bundled J2V8 library (V8 for Android, used to read YouTube's player code) is under the Eclipse Public License 1.0
-(see `upstream/SharedModules/j2v8/LICENSE.txt`).
+(see `upstream/SharedModules/j2v8/LICENSE.txt`). On Mac, Windows and Linux the same scripts run in QuickJS
+(https://github.com/quickjs-ng/quickjs, MIT) through quickjs-kt (https://github.com/dokar3/quickjs-kt, Apache-2.0).
 
 Synced lyrics come from LRCLIB (https://lrclib.net).
+
+## Fonts (desktop app)
+
+[Inter](https://github.com/rsms/inter) and, for lyrics in Urdu, Arabic and Persian,
+[Vazirmatn](https://github.com/rastikerdar/vazirmatn), both under the SIL Open Font License 1.1
+(`app/src/main/resources/ui/fonts/OFL.txt`).
 
 ## Other libraries
 

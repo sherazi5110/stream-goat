@@ -78,7 +78,20 @@ object Library {
      */
     const val WATCHED_AT = 0.8
 
-    fun continueWatching(): List<WatchEntry> = history().filter { it.progress >= 0.02 && it.progress < WATCHED_AT }
+    /**
+     * From here a title is in Continue Watching and resumes: 30 seconds in, or 2% of something short. (It was 2% of
+     * everything: two and a half minutes into a film, so what you had just started wasn't there yet.)
+     */
+    fun begun(position: Double, duration: Double) = duration > 0 && (position >= 30 || position / duration >= 0.02)
+
+    // The same film or show played from several extensions is there once: the newest.
+    fun continueWatching(): List<WatchEntry> = history().filter { begun(it.position, it.duration) && !it.finished }
+        .distinctBy { sameTitle(it.name).ifEmpty { "${it.apiName}|${it.url}" } }
+
+    private val yearOrMarks = Regex("\\(\\d{4}\\)|\\[[^\\]]*]")
+    private val notLetters = Regex("[^\\p{L}\\p{N}]+")
+    /** "Avengers: Infinity War (2018)" and "Avengers Infinity War" → "avengersinfinitywar". */
+    internal fun sameTitle(name: String) = name.lowercase().replace(yearOrMarks, " ").replace(notLetters, "")
 
     fun lastWatched(apiName: String, url: String): WatchEntry? = history().find { it.apiName == apiName && it.url == url }
 
@@ -147,6 +160,7 @@ object Library {
             .also { stampIndex = it }
         return index["$apiName|$url"]
     }
+    fun finishedKeys(): Set<String> { titleFinished("", ""); return stampIndex.orEmpty().keys }
     @Volatile private var stampIndex: Map<String, Boolean>? = null
     init { listeners += { stampIndex = null } }
 

@@ -123,15 +123,15 @@ internal fun YtFullscreen(
         // Stopped with an error: the message and Retry (before, full screen just stayed black).
         if (!playing) YtSession.error?.let { YtErrorBox(it, Modifier.align(Alignment.Center)) }
         AnimatedVisibility(hud, enter = fadeIn(), exit = fadeOut()) {
-            Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xC7040305), 0.26f to Color(0x1F040305),
-                0.64f to Color(0x2E040305), 1f to Color(0xEB040305))).padding(horizontal = if (isTv) 34.dp else 20.dp, vertical = if (isTv) 24.dp else 16.dp)) {
+            Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xC7040404), 0.26f to Color(0x1F040404),
+                0.64f to Color(0x2E040404), 1f to Color(0xEB040404))).padding(horizontal = if (isTv) 34.dp else 20.dp, vertical = if (isTv) 24.dp else 16.dp)) {
                 // Top: title, status, Audio and Exit
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(title, style = if (isTv) MaterialTheme.typography.titleLarge else MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
                         Text("CC: ${if (captions) ccName ?: "On" else "Off"} • Audio: ${if (muted) "Muted" else audioName ?: "On"} • Quality: $qualityText • $speedText",
-                            style = MaterialTheme.typography.labelSmall, color = Color(0xFFB0A6B3), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            style = MaterialTheme.typography.labelSmall, color = Color(0xFFB0B0B0), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     HudButton(if (muted) "Audio: Muted" else "Audio: On", on = muted) { muted = !muted; player.volume = if (muted) 0f else 1f }
                     Spacer(Modifier.width(8.dp))
@@ -148,9 +148,9 @@ internal fun YtFullscreen(
                 Spacer(Modifier.weight(1f))
                 // Bottom: timeline and the controls
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(clockOf(position), style = MaterialTheme.typography.labelMedium, color = Color(0xFFDDD5E0))
+                    Text(clockOf(position), style = MaterialTheme.typography.labelMedium, color = Color(0xFFDDDDDD))
                     YtSeekBar(position, duration, Modifier.weight(1f), height = if (isTv) 8 else 6) { player.seekTo(it) }
-                    Text(clockOf(duration), style = MaterialTheme.typography.labelMedium, color = Color(0xFFDDD5E0))
+                    Text(clockOf(duration), style = MaterialTheme.typography.labelMedium, color = Color(0xFFDDDDDD))
                 }
                 LazyRow(Modifier.padding(top = 10.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (subtitleNames.isNotEmpty()) {
@@ -172,7 +172,7 @@ internal fun YtFullscreen(
                 .padding(end = if (wide) 24.dp else 12.dp, start = if (wide) 0.dp else 12.dp, bottom = if (isTv) 104.dp else 78.dp)
                 .then(if (wide) Modifier.width(if (isTv) 380.dp else 320.dp) else Modifier.fillMaxWidth())
                 .heightIn(max = 440.dp)
-                .background(Color(0xF5110C14), RoundedCornerShape(16.dp)).border(1.dp, Color.White.copy(alpha = 0.34f), RoundedCornerShape(16.dp))
+                .background(Palette.ink(0.16f).copy(alpha = 0.96f), RoundedCornerShape(16.dp)).border(1.dp, Color.White.copy(alpha = 0.34f), RoundedCornerShape(16.dp))
                 .pointerInput(Unit) { detectTapGestures { } }
                 .verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -224,7 +224,7 @@ private fun clockOf(ms: Long): String {
 @Composable
 private fun Section(name: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-        Text(name, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFF736976))
+        Text(name, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color(0xFF8A8A8A))
         content()
     }
 }
@@ -235,7 +235,7 @@ private fun Option(text: String, selected: Boolean, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().card(shape, focusScale = 1.02f) { onClick() }
         .background(if (selected) Palette.accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.04f), shape)
         .border(1.dp, if (selected) Palette.accent.copy(alpha = 0.45f) else Color.Transparent, shape).padding(horizontal = 10.dp, vertical = 8.dp)) {
-        Text(text, style = MaterialTheme.typography.labelLarge, color = if (selected) Color.White else Color(0xFFB0A6B3), modifier = Modifier.weight(1f),
+        Text(text, style = MaterialTheme.typography.labelLarge, color = if (selected) Color.White else Color(0xFFB0B0B0), modifier = Modifier.weight(1f),
             maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (selected) Text("Active", style = MaterialTheme.typography.labelSmall, color = Color.White)
     }
@@ -245,9 +245,9 @@ private fun Option(text: String, selected: Boolean, onClick: () -> Unit) {
 private fun HudButton(text: String, on: Boolean = false, exit: Boolean = false, onClick: () -> Unit) {
     val shape = RoundedCornerShape(if (isTv) 11.dp else 9.dp)
     Text(text, style = if (isTv) MaterialTheme.typography.labelLarge else MaterialTheme.typography.labelMedium, fontWeight = if (exit) FontWeight.Bold else FontWeight.SemiBold,
-        color = if (on) Color(0xFFFF9D9D) else Color(0xFFF8F5F9), maxLines = 1,
+        color = if (on) androidx.compose.ui.graphics.lerp(Palette.accent, Color.White, 0.45f) else Color(0xFFF8F8F8), maxLines = 1,
         modifier = Modifier.card(shape, focusScale = 1.04f) { onClick() }
-            .background(when { on -> Palette.accent.copy(alpha = 0.22f); exit -> Color.White.copy(alpha = 0.12f); else -> Color(0xD6120D15) }, shape)
+            .background(when { on -> Palette.accent.copy(alpha = 0.22f); exit -> Color.White.copy(alpha = 0.12f); else -> Palette.ink(0.16f).copy(alpha = 0.84f) }, shape)
             .border(1.dp, if (on) Palette.accent.copy(alpha = 0.55f) else Color.White.copy(alpha = if (exit) 0.34f else 0.13f), shape)
             .padding(horizontal = if (isTv) 16.dp else 12.dp, vertical = if (isTv) 10.dp else 7.dp))
 }
@@ -258,7 +258,7 @@ private fun RoundHud(text: String, main: Boolean = false, modifier: Modifier = M
     Text(text, style = if (main) MaterialTheme.typography.titleSmall else MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White,
         textAlign = TextAlign.Center,
         modifier = modifier.card(shape, focusScale = 1.06f) { onClick() }
-            .background(if (main) Palette.accent else Color(0xD6120D15), shape).border(1.dp, if (main) Palette.accent else Color.White.copy(alpha = 0.13f), shape)
+            .background(if (main) Palette.accent else Palette.ink(0.16f).copy(alpha = 0.84f), shape).border(1.dp, if (main) Palette.accent else Color.White.copy(alpha = 0.13f), shape)
             .padding(horizontal = if (main) (if (isTv) 28.dp else 22.dp) else (if (isTv) 22.dp else 16.dp), vertical = if (main) (if (isTv) 16.dp else 13.dp) else (if (isTv) 14.dp else 10.dp)))
 }
 

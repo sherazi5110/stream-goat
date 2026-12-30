@@ -103,10 +103,12 @@ private object PodcastUi {
 private val docked: Boolean
     @Composable get() = isTv || (isWide && androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp >= 600)
 
-private val Red = Color(0xFFF23535)
-private val RedDim = Color(0x2EF23535)
+/** What's chosen or playing, in the theme's colour (it was always red). */
+private val Chosen: Color get() = Palette.accent
+private val ChosenDim: Color get() = Palette.accent.copy(alpha = 0.18f)
+private val ChosenText: Color get() = androidx.compose.ui.graphics.lerp(Palette.accent, Color.White, 0.45f)
 private val Line = Color.White.copy(alpha = 0.10f)
-private val Surface2 = Color(0xE6241B28)
+private val Surface2: Color get() = if (Palette.isGlass) Palette.ink(0.36f).copy(alpha = 0.90f) else Palette.surfaceHigh
 
 /**
  * Podcasts, from the design: a filter bar (Discover · Following · History, and search), topic chips, Continue
@@ -166,7 +168,7 @@ private fun FilterBar(wide: Boolean) {
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("discover" to "Discover", "following" to "Following", "history" to "History").forEach { (k, l) ->
                 val on = PodcastUi.page == k && PodcastUi.searched.isBlank()
-                Text(l, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Color(0xFF110B13) else Palette.muted, maxLines = 1, softWrap = false,
+                Text(l, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Color(0xFF14181A) else Palette.muted, maxLines = 1, softWrap = false,
                     modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Color.White else Color.Transparent)
                         .card(RoundedCornerShape(50), focusScale = 1.04f) { PodcastUi.page = k; PodcastUi.searched = ""; PodcastUi.query = ""; PodcastUi.open = null }
                         .padding(horizontal = 14.dp, vertical = 6.dp))
@@ -179,7 +181,7 @@ private fun FilterBar(wide: Boolean) {
             Icon(Icons.Filled.Search, null, tint = Palette.muted, modifier = Modifier.size(16.dp))
             androidx.compose.foundation.text.BasicTextField(PodcastUi.query, { PodcastUi.query = it; if (it.isBlank()) PodcastUi.searched = "" }, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = Palette.text),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(Red),
+                cursorBrush = androidx.compose.ui.graphics.SolidColor(Chosen),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { PodcastUi.searched = PodcastUi.query.trim(); PodcastUi.open = null }),
                 // tvKeyboard: OK on a TV remote opens the keyboard (it didn't open here).
@@ -205,9 +207,9 @@ private fun TopicChips() {
     LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         items(topics, key = { it.first ?: "all" }) { (id, name) ->
             val on = PodcastUi.topic == id
-            Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (on) Color(0xFFFF9A9A) else Palette.muted,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) RedDim else Palette.surface)
-                    .border(1.dp, if (on) Red.copy(alpha = 0.45f) else Line, RoundedCornerShape(50))
+            Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (on) ChosenText else Palette.muted,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) ChosenDim else Palette.surface)
+                    .border(1.dp, if (on) Chosen.copy(alpha = 0.45f) else Line, RoundedCornerShape(50))
                     .card(RoundedCornerShape(50), focusScale = 1.04f) { PodcastUi.topic = id; PodcastUi.searched = ""; PodcastUi.page = "discover"; PodcastUi.open = null }
                     .padding(horizontal = 13.dp, vertical = 6.dp))
         }
@@ -364,23 +366,23 @@ private fun VideoCard(v: io.github.sherazi5110.cloudstream.yt.Yt.Item) {
 
 @Composable
 private fun Badge(text: String, modifier: Modifier = Modifier) = Text(text, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp,
-    color = Color.White, modifier = modifier.background(Color(0xC70A070C), RoundedCornerShape(5.dp)).border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
+    color = Color.White, modifier = modifier.background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(5.dp)).border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
         .padding(horizontal = 6.dp, vertical = 2.dp))
 
 @Composable
 private fun ResumeCard(l: Podcasts.Listen) {
     val active = PodcastPlayer.episode?.guid == l.episode.guid
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (active) Surface2 else Palette.surface)
-        .border(1.dp, if (active) Red.copy(alpha = 0.5f) else Line, RoundedCornerShape(14.dp))
+        .border(1.dp, if (active) Chosen.copy(alpha = 0.5f) else Line, RoundedCornerShape(14.dp))
         .card(RoundedCornerShape(14.dp), focusScale = 1.02f) { play(l.show, l.episode) }.padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
         NetImage(l.episode.image ?: l.show.artwork, Modifier.size(54.dp).clip(RoundedCornerShape(11.dp)))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(l.show.title.uppercase(), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF8E8E), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(l.show.title.uppercase(), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = ChosenText, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(l.episode.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.weight(1f).height(3.5.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f))) {
-                    if (l.duration > 0) Box(Modifier.fillMaxWidth((l.position.toFloat() / l.duration).coerceIn(0f, 1f)).fillMaxHeight().background(Red))
+                    if (l.duration > 0) Box(Modifier.fillMaxWidth((l.position.toFloat() / l.duration).coerceIn(0f, 1f)).fillMaxHeight().background(Chosen))
                 }
                 if (l.duration > 0) Text("${time(l.duration - l.position)} left", fontSize = 11.sp, color = Palette.muted)
             }
@@ -399,7 +401,7 @@ private fun EpisodeRow(s: Podcasts.Show, e: Podcasts.Episode, showName: Boolean)
     // The episode and its buttons side by side (ActionRow): the remote's ▶ reaches Save and Play (inside the row's own
     // selection it couldn't).
     ActionRow(onClick = { play(s, e) }, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
-        .border(1.dp, if (current) Red.copy(alpha = 0.5f) else Line, RoundedCornerShape(13.dp)),
+        .border(1.dp, if (current) Chosen.copy(alpha = 0.5f) else Line, RoundedCornerShape(13.dp)),
         shape = RoundedCornerShape(13.dp), background = if (current) Surface2 else Palette.surface, focusScale = 1.01f,
         padding = PaddingValues(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
         actions = {
@@ -421,8 +423,8 @@ private fun EpisodeRow(s: Podcasts.Show, e: Podcasts.Episode, showName: Boolean)
 
 @Composable
 private fun SmallPill(text: String, primary: Boolean, onClick: () -> Unit) = Text(text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-    color = Color.White, modifier = Modifier.clip(RoundedCornerShape(50)).background(if (primary) Red else Surface2)
-        .border(1.dp, if (primary) Red else Line, RoundedCornerShape(50)).card(RoundedCornerShape(50), focusScale = 1.06f) { onClick() }
+    color = if (primary) Palette.onAccent else Palette.text, modifier = Modifier.clip(RoundedCornerShape(50)).background(if (primary) Chosen else Surface2)
+        .border(1.dp, if (primary) Chosen else Line, RoundedCornerShape(50)).card(RoundedCornerShape(50), focusScale = 1.06f) { onClick() }
         .padding(horizontal = 10.dp, vertical = 5.dp))
 
 @Composable
@@ -438,11 +440,11 @@ private fun ShowPage(s: Podcasts.Show, edge: androidx.compose.ui.unit.Dp) {
                 if (docked && PodcastPlayer.episode != null) { Spacer(Modifier.weight(1f)); PodcastPill() }
             }
             Row(Modifier.padding(top = 6.dp).clip(RoundedCornerShape(18.dp))
-                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(Color(0xB83E121C), Color(0xEB140E18))))
+                .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.pane(0.9f), Palette.accent, 0.22f), Palette.pane(0.92f))))
                 .border(1.dp, Line, RoundedCornerShape(18.dp)).padding(16.dp)) {
                 NetImage(s.artwork, Modifier.size(if (isWide) 170.dp else 110.dp).clip(RoundedCornerShape(14.dp)))
                 Column(Modifier.padding(start = 16.dp).weight(1f)) {
-                    Text((s.genre ?: "Podcast").uppercase(), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF9696))
+                    Text((s.genre ?: "Podcast").uppercase(), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = ChosenText)
                     Text(s.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.ExtraBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(s.author, color = Palette.muted, modifier = Modifier.padding(top = 2.dp))
                     Spacer(Modifier.height(12.dp))
@@ -477,7 +479,7 @@ private fun time(ms: Long): String {
 
 @Composable
 private fun DockTabs() {
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color(0xA60A070C)).border(1.dp, Line, RoundedCornerShape(10.dp)).padding(3.dp),
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.35f)).border(1.dp, Line, RoundedCornerShape(10.dp)).padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(3.dp)) {
         listOf("subtitles" to "Subtitles", "notes" to if (isWide) "Show notes" else "Notes", "queue" to "Queue" + PodcastPlayer.queue.size.takeIf { it > 0 }?.let { " ($it)" }.orEmpty()).forEach { (k, l) ->
             val on = PodcastUi.dockTab == k
@@ -529,7 +531,7 @@ private fun Controls(compact: Boolean = false) {
         if (compact) SubtitleChooser()
     }
     if (!compact) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) { SubtitleChooser() }
-    PodcastPlayer.error?.let { Text(it, color = Red, style = MaterialTheme.typography.bodySmall) }
+    PodcastPlayer.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
 }
 
 @Composable
@@ -539,9 +541,9 @@ private fun CtrlPill(text: String, onClick: () -> Unit) = Text(text, fontSize = 
 
 @Composable
 private fun UtilBtn(text: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) = Text(text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-    color = if (on) Color(0xFFFF9C9C) else Palette.muted, textAlign = TextAlign.Center, maxLines = 1,
-    modifier = modifier.clip(RoundedCornerShape(8.dp)).background(if (on) RedDim else Color.White.copy(alpha = 0.04f))
-        .border(1.dp, if (on) Red.copy(alpha = 0.45f) else Line, RoundedCornerShape(8.dp)).card(RoundedCornerShape(8.dp), focusScale = 1.03f) { onClick() }
+    color = if (on) ChosenText else Palette.muted, textAlign = TextAlign.Center, maxLines = 1,
+    modifier = modifier.clip(RoundedCornerShape(8.dp)).background(if (on) ChosenDim else Color.White.copy(alpha = 0.04f))
+        .border(1.dp, if (on) Chosen.copy(alpha = 0.45f) else Line, RoundedCornerShape(8.dp)).card(RoundedCornerShape(8.dp), focusScale = 1.03f) { onClick() }
         .padding(horizontal = 8.dp, vertical = 6.dp))
 
 @Composable
@@ -566,7 +568,7 @@ private fun QueuePane(modifier: Modifier) {
                 background = Color.White.copy(alpha = 0.03f), padding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 actions = { IconAction(Icons.Filled.Close, "Remove ${e.title}") { PodcastPlayer.dequeue(e) } }) {
                 Text(e.title, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (e.durationSec > 0) Text(time(e.durationSec * 1000), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFF9898), modifier = Modifier.padding(start = 8.dp))
+                if (e.durationSec > 0) Text(time(e.durationSec * 1000), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = ChosenText, modifier = Modifier.padding(start = 8.dp))
             }
         }
     }
@@ -665,11 +667,9 @@ private fun FullPodcastPlayer(modifier: Modifier = Modifier) {
     // The player takes the remote's selection when it opens, on Play/Pause (only then: not when subtitles go full screen).
     LaunchedEffect(Unit) { if (isTv) { kotlinx.coroutines.delay(120); runCatching { playFocus.requestFocus() } } }
     androidx.compose.runtime.CompositionLocalProvider(LocalPlayFocus provides playFocus) {
-    Box(modifier.fillMaxSize().background(Palette.background)
+    Box(modifier.fillMaxSize().coverBackground()
         // Taps on empty parts don't reach the page under it.
-        .pointerInput(Unit) { detectTapGestures { } }
-        .then(if (Palette.isAmoled) Modifier else Modifier.background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(
-            androidx.compose.ui.graphics.lerp(Palette.background, Palette.accent, 0.30f), Palette.background, Palette.background)))).statusBarsPadding()) {
+        .pointerInput(Unit) { detectTapGestures { } }.statusBarsPadding()) {
         Column(Modifier.fillMaxSize().padding(horizontal = if (wide) 40.dp else 16.dp).padding(top = 12.dp, bottom = 12.dp + LocalBottomInset.current)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 RoundButton(Icons.Filled.KeyboardArrowDown, "Close player", size = 44.dp) { PodcastUi.sheet = false; PodcastUi.subsFull = false }
@@ -723,7 +723,7 @@ private fun EpisodeHeading(centered: Boolean) {
     val align = if (centered) TextAlign.Center else TextAlign.Start
     Column(Modifier.fillMaxWidth()) {
         Text((s?.title ?: "Podcast").uppercase(), style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp,
-            color = Palette.accent, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align, modifier = Modifier.fillMaxWidth())
+            color = Palette.accentText, maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = align, modifier = Modifier.fillMaxWidth())
         Text(e.title, style = if (docked) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,
             color = Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = align, modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
         Text(listOfNotNull(s?.author?.takeIf { it.isNotBlank() }, e.durationSec.takeIf { it > 0 }?.let { time(it * 1000) }).joinToString(" • "),

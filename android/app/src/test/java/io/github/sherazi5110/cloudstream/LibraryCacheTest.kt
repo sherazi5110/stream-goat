@@ -33,6 +33,16 @@ class LibraryCacheTest {
         assertEquals(null, Library.progress("Ext", "ep1"))
     }
 
+    /** Half a minute into a film is enough (2% of two hours was 2½ minutes); a glance isn't; from 80% it's watched and gone. */
+    @Test fun continueWatchingFromHalfAMinute() {
+        fun film(pos: Double) = WatchEntry("Ext", "film", "A film", null, "film", null, pos, 7200.0, System.currentTimeMillis())
+        fun there(pos: Double): Boolean { Library.record(film(pos)); return Library.continueWatching().any { it.url == "film" } }
+        assertEquals(listOf(false, true, true, false), listOf(12.0, 31.0, 3000.0, 5800.0).map(::there))
+        // Something short still counts from 2%.
+        assertTrue(Library.begun(8.0, 300.0))
+        Library.removeHistory("Ext", "film")
+    }
+
     @Test fun readsSeeChangesMadeElsewhere() {
         Library.record(entry(10.0))
         Library.progress("Ext", "ep1")   // now parsed and kept

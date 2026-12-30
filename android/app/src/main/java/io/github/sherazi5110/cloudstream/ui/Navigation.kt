@@ -104,7 +104,7 @@ fun TopNav(modifier: Modifier = Modifier) {
                 ) {
                     // Just the app's logo: as a button it only went Home (the tab next to it does), so on Home it seemed to
                     // do nothing and the remote stopped on it on the way to the tabs.
-                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Logo(44.dp) }
+                    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) { Logo(44.dp, round = true) }
                     if (roomy) Wordmark(Modifier.padding(start = 12.dp, end = 14.dp)) else Spacer(Modifier.width(8.dp))
                     Row(Modifier.background(Color.Black.copy(alpha = 0.25f), RoundedCornerShape(50)).padding(3.dp),
                         horizontalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -134,7 +134,7 @@ fun TopNav(modifier: Modifier = Modifier) {
 private fun Wordmark(modifier: Modifier = Modifier) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically) {
         Text("Stream", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.text, fontFamily = Inter)
-        Text("Goat", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.accent, fontFamily = Inter, modifier = Modifier.padding(start = 4.dp))
+        Text("Goat", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = Palette.accentText, fontFamily = Inter, modifier = Modifier.padding(start = 4.dp))
     }
 }
 

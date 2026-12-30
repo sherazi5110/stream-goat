@@ -86,7 +86,7 @@ fun AddFromPhoneScreen() {
                         Text("No camera? On the phone open", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
                         Text(PhoneLink.address.orEmpty(), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                         Text("and enter the code", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
-                        Text(PhoneLink.code, fontSize = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp, color = Palette.accent)
+                        Text(PhoneLink.code, fontSize = 40.sp, fontWeight = FontWeight.Bold, letterSpacing = 8.sp, color = Palette.accentText)
                     }
                 }
             }
@@ -109,7 +109,7 @@ fun AddFromPhoneScreen() {
             uniqueItems(PhoneLink.received, key = { it.id }) { item ->
                 Row(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
-                        Text(item.kind.label, style = MaterialTheme.typography.labelMedium, color = Palette.accent)
+                        Text(item.kind.label, style = MaterialTheme.typography.labelMedium, color = Palette.accentText)
                         Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
                         val note = when (item.state) {
                             PhoneLink.ADDING -> "Adding…"

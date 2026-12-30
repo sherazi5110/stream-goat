@@ -74,11 +74,11 @@ fun GoatMark(modifier: Modifier, tint: Color = Palette.accent, rainbow: Boolean 
     })
 }
 
-/** The logo: the goat on a black rounded tile. Follows the theme's colour. */
+/** The logo: the goat on a black rounded tile, or a [round] one (the bar's corner). Follows the theme's colour. */
 @Composable
-fun Logo(size: Dp = 36.dp) {
-    Box(Modifier.size(size).background(Color.Black, RoundedCornerShape(size * 0.24f)), contentAlignment = Alignment.Center) {
-        GoatMark(Modifier.size(size * 0.72f))
+fun Logo(size: Dp = 36.dp, round: Boolean = false) {
+    Box(Modifier.size(size).background(Color.Black, RoundedCornerShape(if (round) size / 2 else size * 0.24f)), contentAlignment = Alignment.Center) {
+        GoatMark(Modifier.size(size * if (round) 0.66f else 0.72f))
     }
 }
 

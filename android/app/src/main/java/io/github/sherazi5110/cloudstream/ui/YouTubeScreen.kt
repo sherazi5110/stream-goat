@@ -101,6 +101,9 @@ private object YtTab {
         "History" to Icons.Filled.History, "Playlists" to Icons.Filled.PlaylistPlay)
     val stack = mutableStateListOf<YtPage>(YtPage.Section("Home"))
     val feeds = HashMap<YtPage, YtFeed>()
+    /** The channels' pages, by channel. */
+    val channels = HashMap<String, YtChannelPage>()
+    fun channel(p: YtPage.Channel) = channels.getOrPut(p.item.channelId ?: p.item.title) { YtChannelPage(p.item) }
     var query by mutableStateOf("")
     /** The account version the pages were loaded for. */
     var loadedFor = -1
@@ -108,7 +111,7 @@ private object YtTab {
     var refreshes by mutableStateOf(0)
     fun refresh() {
         Yt.forgetPages()
-        feeds.clear(); homeChips.clear()
+        feeds.clear(); channels.clear(); homeChips.clear()
         refreshes++
     }
 
@@ -207,7 +210,7 @@ private object YtTab {
         if (stack.size == 1 && stack[0] == YtPage.Section(name)) { refresh(); return }
         stack.clear(); stack += YtPage.Section(name)
     }
-    fun reloadAll() { feeds.clear() }
+    fun reloadAll() { feeds.clear(); channels.clear() }
 }
 
 /** The YouTube tab, the same on phones, tablets and TVs: YouTube's videos as the app's own cards, played in the app's player. */
@@ -236,6 +239,8 @@ fun YouTubeScreen() {
             Spacer(Modifier.width(18.dp))
         }
         Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            // A channel has a page of its own, with its own bar.
+            if (page is YtPage.Channel) { ChannelPage(page, scope, wide) { signingIn = true }; return@Column }
             TopRow(onHome && wide, onSignIn = { signingIn = true })
             if (!wide) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 YtTab.sections.forEach { (name, icon) ->
@@ -244,7 +249,7 @@ fun YouTubeScreen() {
             }
             val title = when (page) {
                 is YtPage.Search -> "Results for \"${page.query}\""
-                is YtPage.Channel -> page.item.title
+                is YtPage.Channel -> null
                 is YtPage.Playlist -> page.item.title
                 is YtPage.Topic -> page.name
                 // The rail shows only icons: the section's name heads the page (Home has its chips instead).
@@ -353,6 +358,16 @@ private fun PillTab(label: String, on: Boolean, onClick: () -> Unit) {
         modifier = Modifier.card(shape, focusScale = 1.04f, onClick = onClick)
             .then(if (on) Modifier.background(Palette.accentBrush, shape) else Modifier)
             .padding(horizontal = 16.dp, vertical = 9.dp))
+}
+
+@Composable
+private fun ChannelPage(page: YtPage.Channel, scope: CoroutineScope, wide: Boolean, onSignIn: () -> Unit) {
+    val account = Yt.accountVersion
+    if (YtTab.loadedFor != account) { YtTab.loadedFor = account; YtTab.reloadAll() }
+    val channel = remember(page, account, YtTab.refreshes) { YtTab.channel(page) }
+    LaunchedEffect(channel) { if (!ytOfflineForTests) channel.load(App.scope) }
+    YtChannelBar(channel, wide) { if (YtTab.stack.size > 1) YtTab.stack.removeAt(YtTab.stack.lastIndex) else YtTab.section("Home") }
+    YtChannelView(channel, wide, { open(scope, it) }, onSignIn)
 }
 
 @Composable
@@ -475,9 +490,9 @@ private fun time(ms: Long): String {
  * channel under it, the channel's initial beside them; no box around it, the remote's ring shows the selection.
  */
 @Composable
-private fun VideoCard(item: Yt.Item, tall: Boolean, modifier: Modifier = Modifier.fillMaxWidth(), onClick: () -> Unit) {
+internal fun VideoCard(item: Yt.Item, tall: Boolean, modifier: Modifier = Modifier.fillMaxWidth(), /** On the channel's own page: its name isn't repeated. */ ofChannel: String? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
-    Column(modifier.card(shape, focusScale = 1.04f, onLongClick = item.channelId?.let { id ->
+    Column(modifier.card(shape, focusScale = 1.04f, onLongClick = item.channelId?.takeIf { ofChannel == null }?.let { id ->
         { YtTab.go(YtPage.Channel(item.copy(videoId = null, playlistId = null, type = com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_CHANNEL, channelId = id, title = item.subtitle.substringBefore('•').trim()))) }
     }, onClick = onClick)) {
         Box(Modifier.fillMaxWidth().aspectRatio(if (tall) 9f / 16f else 16f / 9f).clip(shape).background(Palette.pane(0.6f))) {
@@ -499,7 +514,7 @@ private fun VideoCard(item: Yt.Item, tall: Boolean, modifier: Modifier = Modifie
             if (item.watched in 1..100) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth(item.watched / 100f).height(3.dp).background(Palette.accent))
         }
         Row(Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (!tall) {
+            if (!tall && ofChannel == null) {
                 val initial = item.subtitle.trim().firstOrNull()?.uppercase() ?: "▶"
                 Box(Modifier.size(32.dp).background(Palette.accentBrush, CircleShape), contentAlignment = Alignment.Center) {
                     Text(initial, style = MaterialTheme.typography.labelLarge, color = Palette.onAccent, fontWeight = FontWeight.Bold)
@@ -507,7 +522,8 @@ private fun VideoCard(item: Yt.Item, tall: Boolean, modifier: Modifier = Modifie
             }
             Column(Modifier.weight(1f)) {
                 Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                if (item.subtitle.isNotBlank()) Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                val under = if (ofChannel == null) item.subtitle else item.subtitle.split(" • ").filter { !it.trim().equals(ofChannel, ignoreCase = true) }.joinToString(" • ")
+                if (under.isNotBlank()) Text(under, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -537,14 +553,25 @@ internal fun YouTubeSignIn(onClose: () -> Unit) {
                 when {
                     error != null -> Text("Couldn't start sign-in: $error", color = Palette.error)
                     code == null -> Spinner()
-                    else -> Text(code!!, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Palette.accent)
+                    else -> Text(code!!, style = MaterialTheme.typography.displaySmall, fontWeight = FontWeight.Bold, color = Palette.accentText)
                 }
             }
         })
 }
 
 /** Opens a channel in the YouTube tab (from the watch page). */
-internal fun YtOpenChannel(item: Yt.Item) { YtTab.go(YtPage.Channel(item)) }
+internal fun YtOpenChannel(item: Yt.Item) {
+    // The video can have been opened from Music: its page is in the YouTube tab.
+    if (Nav.tab != Tab.YOUTUBE) Nav.select(Tab.YOUTUBE)
+    YtTab.go(YtPage.Channel(item))
+}
+
+/** Tests: the YouTube tab with this channel's page, without the internet. */
+internal fun ytChannelForTests(page: YtChannelPage) {
+    YtTab.stack.clear(); YtTab.stack += YtPage.Section("Home"); YtTab.stack += YtPage.Channel(page.item)
+    YtTab.loadedFor = Yt.accountVersion
+    YtTab.channels.clear(); YtTab.channels[page.item.channelId ?: page.item.title] = page
+}
 
 /** Screenshot tests: YouTube's Home with these rows, without the internet. */
 internal fun ytHomeForTests(rows: List<Yt.Row>) {

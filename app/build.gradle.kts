@@ -1,3 +1,5 @@
+import java.time.Duration
+
 plugins {
     kotlin("jvm")
     application
@@ -13,6 +15,8 @@ kotlin {
 
 dependencies {
     implementation(project(":android-shim"))
+    // YouTube, with the engine the Android app has.
+    implementation(project(":yt-engine"))
     // Translates Dalvik bytecode (classes.dex inside .cs3) to JVM bytecode.
     implementation("de.femtopedia.dex2jar:dex-translator:2.4.38")
     implementation("org.ow2.asm:asm:9.10.1")
@@ -20,6 +24,7 @@ dependencies {
     implementation("com.github.weisj:jsvg:1.6.1")
     implementation("org.ow2.asm:asm-tree:9.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-javafx:1.11.0")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-rx3:1.11.0")
     // NewPipe Extractor, which the official app ships: extensions such as YoutubeProvider (official repository) use it.
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
     // org.xmlpull.v1 is part of Android; extensions' settings screens reference it (42 of 587 scanned).
@@ -61,6 +66,8 @@ application {
 
 tasks.test {
     useJUnitPlatform()
+    // The whole suite takes a few minutes: one that waits for ever fails here, not after GitHub's six hours.
+    timeout.set(Duration.ofMinutes(25))
     // The tests load the example extension both as a real Dalvik .cs3 and as a cross-platform .jar.
     val repo = project(":examples:InternetArchiveProvider").layout.buildDirectory.dir("repo")
     val demo = project(":tests:DemoProvider").layout.buildDirectory.dir("repo")
@@ -111,7 +118,7 @@ val packageDeb by tasks.registering(Exec::class) {
         addAll(listOf("--add-modules", listOf(
             "java.base", "java.desktop", "java.logging", "java.management", "java.naming", "java.net.http",
             "java.prefs", "java.scripting", "java.sql", "java.xml", "jdk.charsets", "jdk.crypto.ec",
-            "jdk.localedata", "jdk.unsupported", "jdk.zipfs", "jdk.httpserver",
+            "jdk.dynalink", "jdk.localedata", "jdk.unsupported", "jdk.zipfs", "jdk.httpserver",
         ).joinToString(",")))
         if (type == "deb") {
             addAll(listOf("--linux-shortcut", "--linux-menu-group", "AudioVideo;Video", "--linux-app-category", "video"))
@@ -157,7 +164,7 @@ val packageWindows by tasks.registering(Exec::class) {
             addAll(listOf("--add-modules", listOf(
                 "java.base", "java.desktop", "java.logging", "java.management", "java.naming", "java.net.http",
                 "java.prefs", "java.scripting", "java.sql", "java.xml", "jdk.charsets", "jdk.crypto.ec",
-                "jdk.localedata", "jdk.unsupported", "jdk.zipfs", "jdk.httpserver",
+                "jdk.dynalink", "jdk.localedata", "jdk.unsupported", "jdk.zipfs", "jdk.httpserver",
             ).joinToString(",")))
             application.applicationDefaultJvmArgs.forEach { addAll(listOf("--java-options", it)) }
         } else {
@@ -206,7 +213,7 @@ val packageMac by tasks.registering(Exec::class) {
             addAll(listOf("--add-modules", listOf(
                 "java.base", "java.desktop", "java.logging", "java.management", "java.naming", "java.net.http",
                 "java.prefs", "java.scripting", "java.sql", "java.xml", "jdk.charsets", "jdk.crypto.ec",
-                "jdk.localedata", "jdk.unsupported", "jdk.zipfs", "jdk.httpserver",
+                "jdk.dynalink", "jdk.localedata", "jdk.unsupported", "jdk.zipfs", "jdk.httpserver",
             ).joinToString(",")))
             application.applicationDefaultJvmArgs.forEach { addAll(listOf("--java-options", it)) }
         } else {

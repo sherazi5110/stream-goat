@@ -90,7 +90,7 @@ fun RemoteHelpDialog() {
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
                 RemoteHelp.parts.forEach { part ->
-                    Text(part.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Palette.accent,
+                    Text(part.title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Palette.accentText,
                         modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
                     part.lines.forEach { l ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {

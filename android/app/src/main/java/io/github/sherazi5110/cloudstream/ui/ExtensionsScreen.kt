@@ -150,6 +150,10 @@ fun ExtensionsScreen() {
                 }
             }
             item {
+                // Measured when the page opens (then kept 5 minutes); Ping measures again.
+                LaunchedEffect(PluginManager.loaded.size, installed.size) {
+                    io.github.sherazi5110.cloudstream.Ping.start(PluginManager.loaded.values.flatMap { p -> p.providers.map { it.mainUrl to emptyMap<String, String>() } }, limit = 300)
+                }
                 Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     SectionTitle("Installed · ${installed.size}", Modifier.weight(1f))
                     // How fast each extension's site answers (#156).
@@ -173,7 +177,17 @@ fun ExtensionsScreen() {
                 val settings = (loaded?.instance as? com.lagradost.cloudstream3.plugins.Plugin)?.openSettings
                 val ctx = LocalContext.current
                 ListRow(data.name ?: data.internalName, detail, null, warning = failure != null) {
-                    loaded?.providers?.firstOrNull()?.mainUrl?.let { PingBadge(io.github.sherazi5110.cloudstream.Ping.results[it], Modifier.padding(end = 6.dp)) }
+                    // One per site the extension uses (most have one; packs like a multi-site extension have several).
+                    val sites = loaded?.providers?.map { it.mainUrl }?.distinct().orEmpty()
+                    if (sites.size == 1) PingBadge(io.github.sherazi5110.cloudstream.Ping.results[sites[0]], Modifier.padding(end = 6.dp))
+                    else if (sites.size > 1) {
+                        // Several: the fastest of them, with how many answered.
+                        val rs = sites.map { io.github.sherazi5110.cloudstream.Ping.results[it] }
+                        val best = rs.filterIsInstance<io.github.sherazi5110.cloudstream.Ping.Answered>().minByOrNull { it.ms }
+                        PingBadge(best ?: rs.firstOrNull { it != null }, Modifier.padding(end = 4.dp))
+                        if (best != null) Text("${rs.count { it is io.github.sherazi5110.cloudstream.Ping.Answered }}/${sites.size}",
+                            style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.padding(end = 6.dp))
+                    }
                     if (settings != null) IconAction(Icons.Filled.Settings, "Settings") {
                         val activity = ctx.findActivity() ?: ctx
                         runCatching { settings.invoke(activity) }

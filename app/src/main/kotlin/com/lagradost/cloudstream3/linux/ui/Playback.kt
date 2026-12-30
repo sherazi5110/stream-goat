@@ -71,7 +71,7 @@ class LoadingScreen(
     private var armed = Settings.autoPlay && !chooseManually
     private var handedOver = false
     private val status = label("Looking for sources…", "loading-status")
-    private val count = label("0 SOURCES", "loading-count")
+    private val count = label("0 SOURCES", "loading-count").apply { minWidth = Region.USE_PREF_SIZE }
     private val playNow = button("Play now", Icons.PLAY, "btn-primary") { sources.ranked().firstOrNull()?.let { play(it) } }
     private val bar = Region().apply { styleClass += "loading-bar-fill" }
     private val sweep = TranslateTransition(Duration.millis(1400.0), bar).apply {
@@ -105,6 +105,8 @@ class LoadingScreen(
             label(response.name, "loading-title").apply { isWrapText = true; maxWidth = 900.0; alignment = Pos.CENTER },
             label(if (total > 1) playable.label else api.name, "loading-subtitle"),
         ).apply { alignment = Pos.CENTER }
+        // A long message ("Only torrent sources were found…") wraps under the title instead of ending in "…".
+        status.isWrapText = true
         val statusRow = hbox(14.0, status, spacer(), count).apply { maxWidth = 520.0 }
         playNow.isDisable = true
         actions.children.setAll(
@@ -133,6 +135,7 @@ class LoadingScreen(
         status.text = when {
             !sources.finished && n == 0 -> com.lagradost.cloudstream3.linux.LastSource.name(api.name, response.url)
                 ?.let { "Looking for $it (your last source)…" } ?: "Looking for sources…"
+            sources.checkingDebrid -> "Asking ${com.lagradost.cloudstream3.linux.Debrid.kind?.label} which torrents are ready…"
             !sources.finished -> "Found ${sources.lastSource ?: "a source"} · still searching"
             n == 0 -> errorText()
             else -> "Ready"
@@ -144,10 +147,11 @@ class LoadingScreen(
         }
         if (sources.finished && n == 0) {
             armed = false
-            actions.children.setAll(
+            actions.children.setAll(listOfNotNull(
+                if (sources.onlyTorrents) button("Debrid service", Icons.CLOUD_DOWNLOAD, "btn-accent") { Nav.window.closeOverlay(); Nav.window.openSettings(DebridPage.ID) } else null,
                 button("Retry", Icons.REFRESH, "btn-primary") { sweep.play(); bar.setMinSize(220.0, 4.0); sources.start() },
                 button("Close", Icons.CLOSE, "btn-ghost") { Nav.window.closeOverlay() },
-            )
+            ))
             return
         }
         if (!armed) return
@@ -164,6 +168,8 @@ class LoadingScreen(
     }
 
     private fun errorText(): String {
+        if (sources.onlyTorrents) return "Only torrent sources were found (${sources.skippedTorrents}). Sign in to a debrid service (Real-Debrid, TorBox, " +
+            "AllDebrid or Premiumize) in Settings → Metadata & integrations → Debrid service to play them."
         val t = sources.error ?: return "No sources found. The site may be down or blocked — try Settings → Network."
         return if (t is NotImplementedError || t.toString().contains("WebView")) {
             "This extension needs an Android WebView (e.g. Cloudflare), which ${com.lagradost.cloudstream3.linux.Os.name} doesn't support yet."
@@ -251,7 +257,9 @@ class SourcesSheet(
             label(
                 when {
                     !sources.finished && links.isEmpty() -> "Looking for sources…"
+                    sources.checkingDebrid -> "${links.size} source(s) · asking ${com.lagradost.cloudstream3.linux.Debrid.kind?.label} which are ready…"
                     !sources.finished -> "${links.size} source(s) so far, still searching…"
+                    sources.onlyTorrents -> "Only torrents were found (${sources.skippedTorrents}): they need a debrid service (Settings → Metadata & integrations)"
                     links.isEmpty() -> "No sources found"
                     else -> "${links.size} source(s)"
                 } + if (sources.subtitles.isNotEmpty()) "  ·  ${sources.subtitles.size} subtitle(s)" else "",
@@ -274,10 +282,12 @@ class SourcesSheet(
     private fun row(link: ExtractorLink, best: Boolean): Node {
         val quality = Qualities.getStringByInt(link.quality).ifEmpty { "AUTO" }
         val host = runCatching { URI(link.url).host }.getOrNull()?.removePrefix("www.") ?: ""
+        val torrent = com.lagradost.cloudstream3.linux.Torrents.tag(link)
         val pill = label(quality, "quality-pill").apply { if (link.quality in 1..479) styleClass += "low" }
         val text = vbox(3.0,
-            hbox(8.0, label(link.name, "bold"), if (best) label("BEST", "badge", "accent") else Region()),
-            label(listOf(link.type.name, host, link.source).filter { it.isNotBlank() }.distinct().joinToString("  ·  "), "faint", "small"),
+            hbox(8.0, label(link.name, "bold"), if (best) label("BEST", "badge", "accent") else Region(),
+                torrent?.let { label(it, "badge").apply { if (it.startsWith("⚡")) styleClass += "accent" } } ?: Region()),
+            label(listOf(com.lagradost.cloudstream3.linux.DiscoverApi.origin[link.url].orEmpty(), if (torrent != null) "TORRENT" else link.type.name, host, link.source).filter { it.isNotBlank() }.distinct().joinToString("  ·  "), "faint", "small"),
         )
         val copy = button(null, Icons.COPY, "btn-ghost", "btn-small") {
             Clipboard.getSystemClipboard().setContent(ClipboardContent().apply { putString(link.url) })

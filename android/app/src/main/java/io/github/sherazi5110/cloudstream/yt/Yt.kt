@@ -175,7 +175,30 @@ object Yt {
 
     fun home() = rows(content.homeObserve)
     fun search(q: String) = rows(content.getSearchObserve(q))
-    fun channel(item: Item) = rows(content.getChannelObserve(item.raw))
+    /**
+     * A channel's page, a row for each of its tabs and playlists. Asked for by the channel's id: a video's own record
+     * (how the page is usually opened) has none, or the video's settings with it, and YouTube then sent nothing.
+     */
+    fun channel(item: Item): Flow<List<Row>> = kotlinx.coroutines.flow.flow {
+        val id = item.channelId?.takeIf { it.isNotBlank() } ?: item.raw.channelId?.takeIf { it.isNotBlank() }
+        val own = item.raw.videoId == null && item.raw.channelId == id
+        var any = false
+        var wrong: Throwable? = null
+        suspend fun from(o: Observable<List<MediaGroup>>) {
+            if (any) return
+            try { rows(o).collect { if (it.isNotEmpty()) { any = true; emit(it) } } }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (e: Exception) { if (!any) wrong = e else android.util.Log.w("yt", "channel: $e") }
+        }
+        // Its own record first when it says more than the id (YouTube Music's special channels).
+        if (own && item.raw.params != null) from(content.getChannelObserve(item.raw))
+        if (id != null) from(content.getChannelObserve(id))
+        // Your subscriptions can name a channel only by the address of its page.
+        item.raw.reloadPageKey?.takeIf { !any && own && it.isNotBlank() }?.let { key -> from(content.getGroupObserve(key).map { g -> listOf(g) }) }
+        // Last: the public feed of its newest videos.
+        if (id != null && id.startsWith("UC")) from(content.getRssFeedObserve(id).map { g -> listOf(g) })
+        if (!any) wrong?.let { throw it }
+    }
     fun music() = rows(content.musicObserve)
     fun trending() = rows(content.trendingObserve)
     fun live() = rows(content.liveObserve)

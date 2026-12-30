@@ -20,7 +20,7 @@ object WeTrakrWindow {
     fun connect(owner: Stage, done: () -> Unit) {
         val stage = Stage().apply { initOwner(owner); initModality(Modality.WINDOW_MODAL); title = "Connect WeTrakr"; icons.setAll(owner.icons) }
         val status = label("Getting a code…", "muted").apply { isWrapText = true }
-        val code = label("", "h1").apply { style = "-fx-font-size: 40px; -fx-text-fill: -cs-accent;" }
+        val code = label("", "h1").apply { style = "-fx-font-size: 40px; -fx-text-fill: -cs-accent-text;" }
         val open = button("Open wetrakr.com/activate", Icons.OPEN, "btn-accent") {}.apply { isDisable = true }
         val copy = button("Copy code", null, "btn-ghost") { Clipboard.getSystemClipboard().setContent(ClipboardContent().apply { putString(code.text) }) }.apply { isDisable = true }
         val root = VBox(14.0,

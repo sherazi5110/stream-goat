@@ -6,7 +6,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-[ -d upstream/cloudstream ] || ./scripts/fetch-upstream.sh
+{ [ -d upstream/cloudstream ] && [ -d upstream/MediaServiceCore ]; } || ./scripts/fetch-upstream.sh
 ./gradlew --quiet :app:packageDeb -PjpackageType=app-image
 
 VERSION=$(grep -o 'VERSION = "[^"]*"' app/src/main/kotlin/com/lagradost/cloudstream3/linux/ui/AppWindow.kt | cut -d'"' -f2)

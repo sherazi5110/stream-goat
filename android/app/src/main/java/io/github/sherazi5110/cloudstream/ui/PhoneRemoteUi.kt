@@ -85,7 +85,7 @@ internal fun PhoneRemoteSection() {
         Text(address.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("and enter ", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
-            Text(PhoneRemote.code, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp, color = Palette.accent)
+            Text(PhoneRemote.code, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = 6.sp, color = Palette.accentText)
             PillButton("New code", Icons.Filled.Refresh, Modifier.padding(start = 16.dp), primary = false, compact = true) { PhoneRemote.newCode() }
         }
     }

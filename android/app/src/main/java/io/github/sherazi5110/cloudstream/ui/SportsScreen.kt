@@ -487,7 +487,7 @@ private fun NewsRow(n: Sports.News, modifier: Modifier) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(40.dp).background(Palette.surfaceHigh, RoundedCornerShape(10.dp)), contentAlignment = Alignment.Center) {
-            Text(n.source?.take(1)?.uppercase() ?: "N", fontWeight = FontWeight.Black, color = Palette.accent)
+            Text(n.source?.take(1)?.uppercase() ?: "N", fontWeight = FontWeight.Black, color = Palette.accentText)
         }
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Text(n.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -764,7 +764,7 @@ private fun LeaguesDialog(matches: List<Sports.Match>, onClose: () -> Unit) {
         Sports.groups.forEach { g ->
             val list = all.filter { it.group == g }.sortedBy { it.name }
             if (list.isEmpty()) return@forEach
-            Text(g, style = MaterialTheme.typography.titleSmall, color = Palette.accent, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
+            Text(g, style = MaterialTheme.typography.titleSmall, color = Palette.accentText, modifier = Modifier.padding(top = 10.dp, bottom = 4.dp))
             list.forEach { l ->
                 ResultRow(l.name, matches.count { it.leagueKey == l.id }.let { if (it > 0) "$it matches today" else "No matches today" },
                     SportsFavourites.isLeague(l.id), Modifier, onStar = { SportsFavourites.toggleLeague(l.id, l.name) }) {

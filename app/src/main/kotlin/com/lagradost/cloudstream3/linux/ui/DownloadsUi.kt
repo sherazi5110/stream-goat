@@ -251,7 +251,8 @@ class DownloadChooser(
     }
 
     private fun usable() = sources.ranked().filter {
-        it.source != OfflineApi.SOURCE && (it.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.VIDEO || it.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.M3U8)
+        it.source != OfflineApi.SOURCE && (it.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.VIDEO || it.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.M3U8 ||
+            com.lagradost.cloudstream3.linux.Torrents.viaDebrid(it))
     }
 
     private fun renderSources() {
@@ -272,7 +273,7 @@ class DownloadChooser(
             val q = com.lagradost.cloudstream3.utils.Qualities.getStringByInt(link.quality).ifEmpty { "AUTO" }
             val host = runCatching { java.net.URI(link.url).host }.getOrNull()?.removePrefix("www.") ?: ""
             val stream = link.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.M3U8 || link.url.substringBefore('?').endsWith(".m3u8")
-            rows += row(link.name, listOf(if (stream) "Stream (choose its quality next)" else "File", host).filter { it.isNotBlank() }.joinToString("  ·  "), q, best = false) {
+            rows += row(link.name, listOf(if (stream) "Stream (choose its quality next)" else com.lagradost.cloudstream3.linux.Torrents.tag(link)?.let { "Torrent · $it" } ?: "File", host).filter { it.isNotBlank() }.joinToString("  ·  "), q, best = false) {
                 if (stream) qualities(link) else pick(Downloads.Choice(link.name, link.source))
             }
         }

@@ -41,6 +41,12 @@ object CrashReport {
                 Log.e(TAG, "A network request failed in ${thread.name}; the app keeps running", error)
                 return@setDefaultUncaughtExceptionHandler
             }
+            // Android's own clean-up watchdog: on a TV short of memory (or just woken) tidying one object took over 10 s.
+            // Nothing in the app failed, and what's playing carries on.
+            if (thread.name == "FinalizerWatchdogDaemon" && error is java.util.concurrent.TimeoutException) {
+                Log.e(TAG, "Android's clean-up was slow; the app keeps running", error)
+                return@setDefaultUncaughtExceptionHandler
+            }
             if (extension != null) {
                 Log.e(TAG, "$extension failed in a background thread (${thread.name}); the app keeps running", error)
                 runCatching { App.toast("$extension had an error and stopped: ${error.message ?: error.javaClass.simpleName}") }
@@ -157,6 +163,9 @@ object CrashReport {
      * The engine that crashed the app (inside its native code) on this source last time, if it did: the player
      * then opens that source with another engine instead of crashing again.
      */
+    /** VLC closed the app on an HLS stream in the last 7 days. */
+    fun vlcHlsCrashed(): Boolean = System.currentTimeMillis() - prefs.getLong("vlcHlsCrashAt", 0L) < 7 * 24 * 3600_000L
+
     fun crashedEngine(url: String): String? = prefs.getString("nativeCrashUrl", null)?.takeIf { it == url }?.let { prefs.getString("nativeCrashEngine", null) }
 
     fun dismiss() {
@@ -169,8 +178,15 @@ object CrashReport {
         val native = if (java == null) nativeExit() else null
         val playing = prefs.getString("playing", null)
         // A native crash while playing: remember the source and its engine, so it isn't played with that engine again.
-        if (native != null && playing != null && native.contains("native code"))
+        if (native != null && playing != null && native.contains("native code")) {
             prefs.edit().putString("nativeCrashUrl", prefs.getString("playingUrl", null)).putString("nativeCrashEngine", prefs.getString("playingEngine", null)).apply()
+            // VLC's HLS reader stops the whole app on some streams' timestamps (an internal check, "FakeESOut …
+            // ts >= VLC_TICK_INVALID"). Extension links change every time, so the link alone isn't recognised again:
+            // HLS from extensions plays with ExoPlayer for a week ([vlcHlsCrashed]).
+            if (prefs.getString("playingEngine", null) == "VLC" && ("[M3U8]" in playing || ".m3u8" in prefs.getString("playingUrl", null).orEmpty() ||
+                    "adaptive::" in native))
+                prefs.edit().putLong("vlcHlsCrashAt", System.currentTimeMillis()).apply()
+        }
         prefs.edit().remove("playing").remove("playingUrl").remove("playingEngine").apply()
         return java ?: native?.let { it + (playing?.let { p -> "\nWas playing: $p\n" } ?: "") }
     }
@@ -208,13 +224,20 @@ object CrashReport {
         }.getOrNull()
     }
 
-    /** The "main" thread of an ANR trace (Android 11+), the first 40 lines. */
+    /**
+     * The "main" thread of an ANR trace (Android 11+): its first line, then its Java frames ("at …", "- waiting…")
+     * before the native ones. Reports cut short for a TV's QR code kept only the thread's details and native frames
+     * (#162), which don't say what the app was doing.
+     */
     private fun mainThreadStack(info: ApplicationExitInfo): String? = runCatching {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val text = info.traceInputStream?.use { it.readBytes().decodeToString() } ?: return null
         val start = text.indexOf("\n\"main\"").takeIf { it >= 0 } ?: return null
         val end = text.indexOf("\n\n", start + 1).takeIf { it > 0 } ?: text.length
-        text.substring(start + 1, end).lines().take(40).joinToString("\n")
+        val lines = text.substring(start + 1, end).lines()
+        val java = lines.filter { it.trimStart().let { l -> l.startsWith("at ") || l.startsWith("- ") } }
+        val native = lines.filter { it.trimStart().startsWith("native:") }
+        (listOf(lines.first()) + java.take(40) + native.take(8)).joinToString("\n")
     }.getOrNull()
 
     /**

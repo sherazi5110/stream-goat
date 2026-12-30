@@ -103,9 +103,9 @@ object SourceFilters {
  * "1080", a server's name) and chips for the languages and qualities found in the names.
  */
 @Composable
-fun SourcesPanel(c: PlayerController, onClose: () -> Unit) =
+fun SourcesPanel(c: PlayerController, onClose: () -> Unit, onExternal: (() -> Unit)? = null) =
     SourcesPanel(c.ranked().filter { l -> c.onlyFrom == null || c.extensionOf(l) == c.onlyFrom }, c.current?.url, c.searching,
-        onPick = { c.play(it) }, onClose = onClose) { OtherExtensions(c) }
+        onPick = { c.play(it) }, onClose = onClose, onExternal = onExternal.takeIf { c.current != null }) { OtherExtensions(c) }
 
 /** Top of the source list: look for this title in every other extension, or one of them (fewer, so quicker). */
 @Composable
@@ -121,7 +121,7 @@ private fun OtherExtensions(c: PlayerController) {
                 }
             }
         }
-        c.otherSearch?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.accent, maxLines = 1, modifier = Modifier.weight(1f, fill = false)) }
+        c.otherSearch?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.accentText, maxLines = 1, modifier = Modifier.weight(1f, fill = false)) }
     }
     // Once other extensions added sources: one chip per extension, to see only its sources.
     val names = (listOf(c.api.name) + c.links.map { c.extensionOf(it) }).distinct().filter { n -> c.links.any { c.extensionOf(it) == n } }
@@ -150,6 +150,8 @@ private fun debridTag(l: ExtractorLink): String? {
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boolean, onPick: (ExtractorLink) -> Unit, onClose: () -> Unit,
+                 /** "Another app": hands the source playing now to another player. */
+                 onExternal: (() -> Unit)? = null,
                  header: @Composable () -> Unit = {}) {
     var query by remember { mutableStateOf("") }
     var picked by remember { mutableStateOf(emptySet<String>()) }
@@ -166,9 +168,12 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
     LaunchedEffect(rows.size) {
         io.github.sherazi5110.cloudstream.Ping.start(rows.map { r ->
             r.link.url to (r.link.headers + listOfNotNull(r.link.referer.takeIf { it.isNotBlank() }?.let { "Referer" to it }))
-        })
+        }, limit = 200, stream = true)
     }
+    // "Fastest first": by ping, as the stream apps do; off, the usual ranking (quality, your languages…).
+    var fastest by remember { mutableStateOf(false) }
     val shown = rows.filter { r -> picked.all { it in r.tags } && SourceFilters.matches(r.text, query) }
+        .let { l -> if (fastest) l.sortedBy { io.github.sherazi5110.cloudstream.Ping.order(it.link.url) } else l }
     val first = remember { FocusRequester() }   // where the remote starts: the source playing now, else the top one
     val top = remember { FocusRequester() }     // the top source (↓ from the search box and the chips)
     val close = remember { FocusRequester() }
@@ -198,7 +203,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Sources", style = MaterialTheme.typography.headlineSmall)
                 Text(if (shown.size == rows.size) "  ${rows.size}" else "  ${shown.size} of ${rows.size}", style = MaterialTheme.typography.titleMedium, color = Palette.muted)
-                if (searching) Text("   still looking…", style = MaterialTheme.typography.bodySmall, color = Palette.accent)
+                if (searching) Text("   still looking…", style = MaterialTheme.typography.bodySmall, color = Palette.accentText)
                 Spacer(Modifier.weight(1f))
                 Box(Modifier.focusRequester(close)) { IconAction(Icons.Filled.Close, "Close") { onClose() } }
             }
@@ -210,9 +215,18 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
                 colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surfaceHigh, focusedContainerColor = Palette.surfaceHigh,
                     unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),
                 modifier = Modifier.tvKeyboard().fillMaxWidth().padding(top = 8.dp).focusRequester(searchFocus)
-                    .focusProperties { down = if (chips.isNotEmpty()) chipsFocus else top })
-            if (chips.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 10.dp),
+                    .focusProperties { down = chipsFocus })
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(vertical = 10.dp),
                 modifier = Modifier.focusRequester(chipsFocus).focusProperties { up = searchFocus; down = top }.focusGroup()) {
+                item(key = "\u0000fastest") { Chip("⚡ Fastest first", fastest) { fastest = !fastest } }
+                item(key = "\u0000ping") {
+                    Chip("↻ Ping again", false) {
+                        io.github.sherazi5110.cloudstream.Ping.start(rows.map { r ->
+                            r.link.url to (r.link.headers + listOfNotNull(r.link.referer.takeIf { it.isNotBlank() }?.let { "Referer" to it }))
+                        }, force = true, limit = 200, stream = true)
+                    }
+                }
+                if (onExternal != null) item(key = "\u0000external") { Chip("↗ Play in another app", false) { onClose(); onExternal() } }
                 // Keyed by name: chips arriving with new sources don't change the one you're on.
                 items(chips, key = { it }) { tag ->
                     val on = tag in picked
@@ -233,7 +247,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
                     val playing = r.link.url == currentUrl
                     Row(Modifier.fillMaxWidth()
                         .then(if (i == startIndex) Modifier.focusRequester(first) else Modifier)
-                        .then(if (i == 0) Modifier.focusRequester(top).focusProperties { up = if (chips.isNotEmpty()) chipsFocus else searchFocus } else Modifier)
+                        .then(if (i == 0) Modifier.focusRequester(top).focusProperties { up = chipsFocus } else Modifier)
                         .card(RoundedCornerShape(12.dp), focusScale = 1.01f) { onPick(r.link); onClose() }
                         .background(if (playing) Palette.accent.copy(alpha = 0.18f) else Palette.surfaceHigh, RoundedCornerShape(12.dp))
                         .padding(horizontal = 14.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -249,7 +263,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
                                 }
                             }
                         }
-                        PingBadge(io.github.sherazi5110.cloudstream.Ping.results[r.link.url], Modifier.padding(start = 10.dp))
+                        PingBadge(io.github.sherazi5110.cloudstream.Ping.results[r.link.url], Modifier.padding(start = 10.dp), strict = true)
                         if (playing) Icon(Icons.Filled.Check, "Playing", tint = Palette.accent, modifier = Modifier.padding(start = 10.dp))
                     }
                 }
@@ -261,9 +275,10 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
 
 /** A stream's or site's answer time: green when quick, amber when slow, red when it didn't answer. */
 @Composable
-fun PingBadge(r: io.github.sherazi5110.cloudstream.Ping.Result?, modifier: Modifier = Modifier) {
-    val label = io.github.sherazi5110.cloudstream.Ping.label(r) ?: return
+fun PingBadge(r: io.github.sherazi5110.cloudstream.Ping.Result?, modifier: Modifier = Modifier, strict: Boolean = false) {
+    val label = io.github.sherazi5110.cloudstream.Ping.label(r, strict) ?: return
     val color = when {
+        strict && io.github.sherazi5110.cloudstream.Ping.failed(r) -> Palette.error
         r is io.github.sherazi5110.cloudstream.Ping.Answered && r.ms < 400 -> Palette.watched
         r is io.github.sherazi5110.cloudstream.Ping.Answered && r.ms < 1200 -> Palette.warning
         r is io.github.sherazi5110.cloudstream.Ping.Answered -> Palette.error.copy(alpha = 0.85f)

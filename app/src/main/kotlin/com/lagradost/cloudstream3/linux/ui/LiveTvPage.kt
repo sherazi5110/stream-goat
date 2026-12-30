@@ -71,7 +71,7 @@ class LiveTvPage : StackPane(), Refreshable, TopBarActions, Disposable {
     init {
         children += scroll
         scroll.vvalueProperty().addListener { _, _, _ -> onScroll() }
-        unsubscribe = LiveTv.onChange { javafx.application.Platform.runLater { if (scene != null) { renderHero(); renderBody() } } }
+        unsubscribe = LiveTv.onChange { javafx.application.Platform.runLater { if (scene != null) Place.keep(this) { renderHero(); renderBody() } } }
         StremioAddons.onChange { javafx.application.Platform.runLater { reload() } }
         reload()
     }
@@ -126,7 +126,8 @@ class LiveTvPage : StackPane(), Refreshable, TopBarActions, Disposable {
         if (guideMode) {
             guideLayout.children.setAll(chipsNode, guideHolder)
             children.setAll(guideLayout)
-            Nav.window.setTopBarSolid(true)
+            // The guide scrolls under its own header, not under the bar.
+            Nav.window.setTopBarSolid(false)
         } else {
             content.children.add(0, chipsNode)
             children.setAll(scroll)
@@ -280,7 +281,7 @@ class LiveTvPage : StackPane(), Refreshable, TopBarActions, Disposable {
         val c = featured()
         if (c == null) {
             heroHolder.children.setAll(Region().apply { minHeight = TopBar.HEIGHT + 12 })
-            Nav.window.setTopBarSolid(true)
+            updateTopBar()
             return
         }
         val (now, next) = LiveTv.nowNext(c)
@@ -320,7 +321,7 @@ class LiveTvPage : StackPane(), Refreshable, TopBarActions, Disposable {
     private fun updateTopBar() {
         if (scene == null || guideMode) return
         val offset = scroll.vvalue * ((scroll.content as Region).height - scroll.viewportBounds.height).coerceAtLeast(0.0)
-        Nav.window.setTopBarSolid(heroHolder.height < 100 || offset > heroHolder.height - TopBar.HEIGHT - 40)
+        Nav.window.setTopBarSolid(offset > if (heroHolder.height < TopBar.HEIGHT + 40) 2.0 else heroHolder.height - TopBar.HEIGHT - 40)
     }
 
     // ---------- chips and channels ----------
@@ -414,7 +415,7 @@ class LiveTvPage : StackPane(), Refreshable, TopBarActions, Disposable {
         val pic = StackPane(logoTile(c, 64.0)).apply {
             styleClass += "channel-pic"
             setMinSize(w, 124.0); setMaxSize(w, 124.0)
-            style = "-fx-background-color: linear-gradient(to bottom right, ${colorFor(c.name)}cc, #120a22);"
+            style = "-fx-background-color: linear-gradient(to bottom right, ${colorFor(c.name)}cc, ${if (Theme.isGlass) Theme.ink(Theme.accent, 0.18) else "#101214"});"
         }
         val web = LiveTv.webPage(c)
         val live = label(web?.let { "● LIVE · ${it.uppercase()}" } ?: "● LIVE", "live-badge").also { StackPane.setAlignment(it, Pos.TOP_LEFT); StackPane.setMargin(it, javafx.geometry.Insets(8.0)) }
@@ -469,7 +470,12 @@ class LiveTvPage : StackPane(), Refreshable, TopBarActions, Disposable {
             started = true
             ui.launch {
                 for (url in ChannelLogos.candidates(c)) {
-                    val image = Images.image(url, size * 0.82, size * 0.82) ?: continue
+                    val image = Images.image(url, size * 0.82, size * 0.82) { tile.scene != null }
+                    if (image == null) {
+                        // Taken off the screen meanwhile: look again when it's back.
+                        if (tile.scene == null) { started = false; break }
+                        continue
+                    }
                     val view = ImageView(image).apply { isPreserveRatio = true; fitWidth = size * 0.82; fitHeight = size * 0.82; isSmooth = true }
                     tile.children.setAll(view)
                     tile.style = "-fx-background-color: rgba(255,255,255,0.94);"

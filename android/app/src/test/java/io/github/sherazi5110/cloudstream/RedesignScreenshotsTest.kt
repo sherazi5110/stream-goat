@@ -1,5 +1,8 @@
 package io.github.sherazi5110.cloudstream
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.padding
+import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import io.github.sherazi5110.cloudstream.ui.AppRoot
@@ -39,6 +42,8 @@ abstract class RedesignShots(device: DeviceConfig, private val tv: Boolean) {
 
     @Before
     fun setUp() {
+        // The YouTube engine looks for an account on its own thread, which these drawings don't have: not the page's fault.
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setErrorHandler { }
         App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
         ThemeState.load()
         // The look in the screenshots you sent: glass, rose accent.
@@ -71,7 +76,13 @@ abstract class RedesignShots(device: DeviceConfig, private val tv: Boolean) {
     @After
     fun tearDown() {
         io.github.sherazi5110.cloudstream.ui.tvForTests = null
-        Music.showForTests(null, emptyList(), 0, emptyList(), emptyList()); MusicUi.playerOpen = false; MusicUi.lyricsFull = false
+        Music.showForTests(null, emptyList(), 0, emptyList(), emptyList()); MusicUi.playerOpen = false; MusicUi.lyricsFull = false; MusicUi.lyricsFor = null
+        PhoneLink.testAddress = null; PhoneLink.fixedCode = null
+    }
+
+    protected fun addLyrics() {
+        PhoneLink.testAddress = java.net.InetAddress.getByName("127.0.0.1"); PhoneLink.fixedCode = "4821"
+        MusicUi.lyricsFor = Music.current
     }
 
     @OptIn(coil3.annotation.ExperimentalCoilApi::class)
@@ -177,6 +188,37 @@ abstract class RedesignShots(device: DeviceConfig, private val tv: Boolean) {
             "I can't feel my face when I'm with you", "But I love it, but I love it, oh").mapIndexed { i, l -> Lyrics.Line(i * 4000L, l) })
         Music.showForTests(now.takeIf { playing }, listOf(now) + songs.drop(10), 21_600, songs.take(8), shelves)
     }
+
+    /** A song with lyrics someone added: Urdu, two rows a line, starting at the right. */
+    protected fun setupUrdu(big: Boolean = false, lyrics: String = """
+            2
+            00:00:49,000 --> 00:01:30,000
+            جے پیدا نہ ہوندے علی کعبے اندر
+            تے اللہ دے گھر وچ عبادت نہ ہوندی
+
+            3
+            00:01:34,000 --> 00:02:16,000
+            [غیر واضح تلاوت]
+
+            7
+            00:06:30,000 --> 00:06:51,000
+            امیر بھی ہے اور دستگیر بھی ہے
+            نبی کا بازو بھی ہے، وزیر بھی ہے
+
+            8
+            00:06:52,000 --> 00:07:35,000
+            علی تو کعبے میں پیدا ہوئے، کیا کہنا
+            علی علی مولا علی
+
+            9
+            00:07:36,000 --> 00:08:07,000
+            اُس خدا کی قسم جسے علی نہیں ملتے، خدا نہیں ملتا""".trimIndent()) {
+        setupMusic()
+        val song = Music.Track("https://www.youtube.com/watch?v=song98", "MANQABAT MAULA ALI A.S (Ali Kabey Andar)", "Visaal e Yaar", "https://art.test/song4.jpg", 1776)
+        Lyrics.putForTests(song.url, Lyrics.read(lyrics))
+        Music.showForTests(song, listOf(song), 405_000, emptyList(), emptyList())
+        MusicUi.playerOpen = true; MusicUi.playerTab = "lyrics"; MusicUi.lyricsFull = big
+    }
 }
 
 private val TV = DeviceConfig.NEXUS_10.copy(screenWidth = 1920, screenHeight = 1080,
@@ -189,6 +231,8 @@ class RedesignTvTest : RedesignShots(TV, tv = true) {
     @Test fun musicPlayer() { setupMusic(); MusicUi.playerOpen = true; MusicUi.playerTab = "lyrics"; shot("tv-music-player") }
     @Test fun musicLyrics() { setupMusic(); MusicUi.playerOpen = true; MusicUi.lyricsFull = true; shot("tv-music-lyrics") }
     @Test fun musicSettings() { setupMusic(false); Nav.tab = Tab.MORE; Nav.stack.add(Screen.SettingsPage("MUSIC")); shot("tv-music-settings") }
+    @Test fun musicUrdu() { setupUrdu(big = true); shot("tv-music-urdu") }
+    @Test fun musicLyricsAdd() { setupUrdu(lyrics = ""); addLyrics(); shot("tv-music-lyrics-add") }
     @Test fun sports() { setupSports(); shot("tv-sports") }
     @Test fun podcastPill() { setupPodcast(false); shot("tv-podcast-pill") }
     @Test fun podcastPlayer() { setupPodcast(true); shot("tv-podcast-player") }
@@ -200,12 +244,25 @@ class RedesignTabletTest : RedesignShots(TABLET, tv = false) {
     @Test fun youtube() { setupYoutube(); shot("tablet-youtube") }
     @Test fun musicHome() { setupMusic(); shot("tablet-music-home") }
     @Test fun musicPlayer() { setupMusic(); MusicUi.playerOpen = true; MusicUi.playerTab = "next"; shot("tablet-music-player") }
+    @Test fun musicUrdu() { setupUrdu(); shot("tablet-music-urdu") }
+    /** Each way the lyrics can come to life, at two moments of a line. */
+    @Test fun musicMotions() = paparazzi.snapshot("tablet-music-motions") {
+        CloudStreamTheme { androidx.compose.foundation.layout.Row(androidx.compose.ui.Modifier.background(io.github.sherazi5110.cloudstream.ui.Palette.background)) {
+            listOf(500L, 1_500L).flatMap { at -> LyricsMotion.entries.chunked(5).map { at to it } }.forEach { (at, some) -> androidx.compose.foundation.layout.Column(androidx.compose.ui.Modifier.weight(1f).padding(8.dp)) {
+                some.forEach { m -> io.github.sherazi5110.cloudstream.ui.Text("${m.title} · $at ms"); io.github.sherazi5110.cloudstream.ui.LyricsSample(m) { at } }
+            } }
+        } }
+    }
+    @Test fun musicNoLyrics() { setupUrdu(lyrics = ""); shot("tablet-music-no-lyrics") }
+    @Test fun musicLyricsAdd() { setupUrdu(lyrics = ""); addLyrics(); shot("tablet-music-lyrics-add") }
 }
 
 class RedesignPhoneTest : RedesignShots(DeviceConfig.PIXEL_5, tv = false) {
     @Test fun youtube() { setupYoutube(); shot("phone-youtube") }
     @Test fun musicHome() { setupMusic(); shot("phone-music-home") }
     @Test fun musicPlayer() { setupMusic(); MusicUi.playerOpen = true; shot("phone-music-player") }
+    @Test fun musicUrdu() { setupUrdu(big = true); shot("phone-music-urdu") }
+    @Test fun musicLyricsAdd() { setupUrdu(lyrics = ""); addLyrics(); shot("phone-music-lyrics-add") }
     @Test fun musicSettings() { setupMusic(false); Nav.tab = Tab.MORE; Nav.stack.add(Screen.SettingsPage("MUSIC")); shot("phone-music-settings") }
     @Test fun sports() { setupSports(); shot("phone-sports") }
     @Test fun podcastPill() { setupPodcast(false); shot("phone-podcast-pill") }

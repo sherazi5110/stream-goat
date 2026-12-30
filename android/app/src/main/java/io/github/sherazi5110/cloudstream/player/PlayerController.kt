@@ -163,7 +163,7 @@ class PlayerController(
 
     init {
         Library.progress(api.name, playable.data)?.let { p ->
-            if (p.duration > 0 && p.position / p.duration in 0.02..0.92) startAt = (p.position * 1000).toLong()
+            if (Library.begun(p.position, p.duration) && p.position / p.duration <= 0.92) startAt = (p.position * 1000).toLong()
         }
         listen()
         scope.launch { findSources() }
@@ -183,6 +183,31 @@ class PlayerController(
                     App.toast("The video stalled: switching to software decoding")
                     current?.let { play(it, lastVariantUrl) }
                 }
+            }
+        }
+    }
+
+    /** You paused it (a pause while it loads isn't being stuck). */
+    private var heldPaused = false
+
+    init {
+        // Stopped to load mid-video and nothing came for 45 s (a connection the server dropped without saying so): the
+        // player waited for ever. The same source is opened again from here, and if that's stuck too, the next one.
+        scope.launch {
+            var last = -1L; var still = 0; var reopened = false
+            while (true) {
+                delay(3_000)
+                val torrent = current?.let { io.github.sherazi5110.cloudstream.Torrents.isTorrent(it) } == true
+                if (time != last && time > 0 && !buffering) reopened = false
+                val stuck = started && buffering && !heldPaused && !ended && error == null && !torrent && time == last
+                last = time
+                if (!stuck) { still = 0; continue }
+                if (++still < 15 || !io.github.sherazi5110.cloudstream.App.online()) continue
+                still = 0
+                val link = current ?: continue
+                android.util.Log.w("player", "${link.name}: no data for 45 s, ${if (reopened) "trying another" else "opening it again"}")
+                if (!reopened) { reopened = true; App.toast("Stuck loading: connecting again…"); play(link, lastVariantUrl) }
+                else if (!refreshSources()) failover()
             }
         }
     }
@@ -580,6 +605,9 @@ class PlayerController(
     /** Starts [link] ([variantUrl]: one of its qualities instead), keeping the position when switching mid-playback. */
     fun play(link: ExtractorLink, variantUrl: String? = null) {
         val startPaused = reopenPaused.also { reopenPaused = false }
+        heldPaused = startPaused
+        // About the stream before this one.
+        slowWarning = false
         if (variantUrl == null && openTorrent != null && openTorrent != link.url) closeTorrent()
         if (variantUrl == null) debridStatus = null
         // A torrent with a debrid service: the service gives a normal HTTPS link for the video, played like any source.
@@ -1012,8 +1040,8 @@ class PlayerController(
     // Everything that changes playback goes through the VLC thread, in order; what the screen shows comes from
     // libVLC's events (time, playing), so the screen never waits for libVLC.
     fun togglePause() = if (playing) pause() else resume()
-    fun pause() = engine.pause()
-    fun resume() = engine.play()
+    fun pause() { heldPaused = true; engine.pause() }
+    fun resume() { heldPaused = false; engine.play() }
 
     fun seekBy(ms: Long) = seekTo((time + ms).coerceIn(0, length.takeIf { it > 0 } ?: Long.MAX_VALUE))
 
@@ -1194,6 +1222,14 @@ class PlayerController(
         forcedEngine?.let { return it }
         pinnedEngine?.let { return it }
         val kind = runCatching { EngineKind.valueOf(Settings.engineFor(sourceKind(link, source).key)) }.getOrDefault(EngineKind.EXO)
+        // VLC closed the app on an HLS film or episode lately (its HLS reader aborts on some streams): HLS from
+        // extensions and add-ons plays with ExoPlayer for a week. Live TV keeps VLC (live HLS plays fine there).
+        val hls = link.type == ExtractorLinkType.M3U8 || source.substringBefore('?').endsWith(".m3u8", true)
+        if (kind == EngineKind.VLC && hls && sourceKind(link, source) in setOf(PlayerSource.EXTENSION, PlayerSource.STREMIO) &&
+            io.github.sherazi5110.cloudstream.CrashReport.vlcHlsCrashed()) {
+            if (!vlcHlsToastShown) { vlcHlsToastShown = true; App.toast("VLC closed the app on an HLS stream: these play with ExoPlayer for a week") }
+            return EngineKind.EXO
+        }
         // This source crashed the app with this engine last time: another engine this time.
         val crashed = io.github.sherazi5110.cloudstream.CrashReport.crashedEngine(link.url)
         if (crashed == kind.name) {
@@ -1203,6 +1239,8 @@ class PlayerController(
         }
         return kind
     }
+
+    private var vlcHlsToastShown = false
 
     /** What kind of source this is, for its default engine. */
     fun sourceKind(link: ExtractorLink? = current, source: String = link?.url.orEmpty()): PlayerSource = when {
@@ -1225,6 +1263,13 @@ class PlayerController(
         pinnedEngine = kind
         askingEngine = false
         waiting?.let { (l, v) -> waiting = null; play(l, v) }
+    }
+
+    /** "Play with" → Another app: the waiting source goes to another player app; returns whether one opened. */
+    fun playElsewhere(context: android.content.Context): Boolean {
+        val link = waiting?.first ?: current ?: return false
+        val headers = link.headers + listOfNotNull(link.referer.takeIf { it.isNotBlank() }?.let { "Referer" to it })
+        return io.github.sherazi5110.cloudstream.ExternalApps.play(context, link.url, headers, link.name)
     }
 
     /** The order engines are tried in for one source. */
@@ -1268,7 +1313,9 @@ class PlayerController(
         if (finished) trakr?.stopped(100.0)
         if (isLive || !started) return
         val len = length.takeIf { it > 0 } ?: return
-        val pos = if (finished) len else time
+        // Left before the player got to where it resumes: that place stays (0 was saved, and the title left Continue Watching).
+        val pos = if (finished) len else time.takeIf { it > 0 } ?: lastGoodTime.takeIf { it > 0 } ?: startAt
+        if (pos < 5_000) return
         // AniList, MyAnimeList, Simkl: once, when it counts as watched.
         if (!trackersTold && pos.toDouble() / len >= Library.WATCHED_AT) {
             trackersTold = true

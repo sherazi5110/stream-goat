@@ -134,6 +134,12 @@ private fun typeLabel(t: TvType) = when (t) {
 internal fun GeneralSection() {
     val context = LocalContext.current
     Heading("Downloads")
+    if (!isTv) {
+        var external by remember { mutableStateOf(Settings.externalDownloader) }
+        SwitchRow("Use another download app", "Choosing a file to download hands it to a download manager (ADM, 1DM…) instead.", external) {
+            external = it; Settings.externalDownloader = it
+        }
+    }
     var parallel by remember { mutableIntStateOf(Settings.parallelDownloads) }
     Hint("Downloads at the same time.")
     ChoiceChips((1..5).toList(), { it.toString() }, { it == parallel }) { parallel = it; Settings.parallelDownloads = it }
@@ -172,7 +178,7 @@ internal fun GeneralSection() {
                 Text(api.mainUrl, style = MaterialTheme.typography.bodySmall, color = if (custom != null) Palette.accent else Palette.muted,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            if (custom != null) Text("changed", style = MaterialTheme.typography.labelSmall, color = Palette.accent)
+            if (custom != null) Text("changed", style = MaterialTheme.typography.labelSmall, color = Palette.accentText)
         }
     }
     editing?.let { api ->

@@ -6,7 +6,10 @@ import com.lagradost.cloudstream3.linux.CompatChecker
 import com.lagradost.cloudstream3.linux.DnsProvider
 import com.lagradost.cloudstream3.linux.Engine
 import com.lagradost.cloudstream3.linux.LiveTv
+import com.lagradost.cloudstream3.linux.AiTranslator
+import com.lagradost.cloudstream3.linux.Debrid
 import com.lagradost.cloudstream3.linux.Metadata
+import com.lagradost.cloudstream3.linux.OpenAiCompat
 import com.lagradost.cloudstream3.linux.StremioApi
 import com.lagradost.cloudstream3.linux.Logs
 import com.lagradost.cloudstream3.linux.Network
@@ -55,6 +58,8 @@ class SettingsPage : StackPane(), Refreshable {
         Category("appearance", "Appearance", Icons.PALETTE, ::appearance),
         Category("playback", "Player", Icons.PLAY_CIRCLE, ::playback),
         Category("livetv", "Live TV", Icons.TV, ::liveTv),
+        Category("youtube", "YouTube", Icons.YOUTUBE, ::youTube),
+        Category("music", "Music", Icons.MUSIC_NOTE, ::music),
         Category("wetrakr", "WeTrakr sync", Icons.HISTORY, ::wetrakr),
         Category("metadata", "Metadata & integrations", Icons.SPARK, ::metadata),
         Category("network", "Network", Icons.NETWORK, ::network),
@@ -64,23 +69,28 @@ class SettingsPage : StackPane(), Refreshable {
     )
 
     /** Sub-pages opened from a category (not in the list on the left). */
-    private val subPages = listOf(Category("tmdb", "TMDB", Icons.SPARK, ::tmdbPage), Category("anilist", "AniList", Icons.SPARK, ::anilistPage))
-    private val parentOf = mapOf("tmdb" to "metadata", "anilist" to "metadata")
+    private val subPages = listOf(Category("tmdb", "TMDB", Icons.SPARK, ::tmdbPage), Category("anilist", "AniList", Icons.SPARK, ::anilistPage),
+        Category("ai", "AI", Icons.SPARK, ::aiPage), Category(DebridPage.ID, "Debrid service", Icons.CLOUD_DOWNLOAD) { DebridPage(this, indexing).nodes() })
+    private val parentOf = mapOf("tmdb" to "metadata", "anilist" to "metadata", "ai" to "metadata", DebridPage.ID to "metadata")
 
     /** Every setting's title and description, for search. */
     private val index = mutableListOf<Triple<String, String, String>>()
     private val nav = VBox()
     private val body = VBox(26.0)
+    private val scroll = pageScroll(body.pad(6.0, 6.0, 40.0, 6.0))
     private val search = TextField().apply { promptText = "Search settings" }
     private var current = "appearance"
 
     init {
         nav.styleClass += "settings-nav"
         search.textProperty().addListener { _, _, q -> if (q.isBlank()) open(current) else showSearch(q) }
-        val left = VBox(14.0, label("Settings", "h2"), search, nav).apply { minWidth = 290.0; maxWidth = 290.0 }
-        val right = pageScroll(body.pad(6.0, 6.0, 40.0, 6.0))
+        // The list scrolls by itself when the window is shorter than it. Without that it pushed the whole page past the
+        // bottom of the window, and the settings next to it had nothing left to scroll either.
+        val list = pageScroll(nav.pad(0.0, 8.0, 24.0, 0.0)).apply { properties -= PAGE_SCROLL; VBox.setVgrow(this, Priority.ALWAYS) }
+        val left = VBox(14.0, label("Settings", "h2"), search, list).apply { minWidth = 298.0; maxWidth = 298.0; minHeight = 0.0 }
+        val right = scroll
         HBox.setHgrow(right, Priority.ALWAYS)
-        children += HBox(26.0, left, right).pad(22.0, 32.0, 0.0, 22.0)
+        children += HBox(26.0, left, right).pad(22.0, 32.0, 0.0, 22.0).apply { minHeight = 0.0 }
         buildIndex()
         renderNav()
         open(current)
@@ -101,6 +111,10 @@ class SettingsPage : StackPane(), Refreshable {
     }
 
     fun open(id: String) {
+        // Another section starts at its top; the same one drawn again (a setting changed) stays where it is.
+        if (id != current) { Place.forget(this); scroll.vvalue = 0.0 }
+        val same = id == current
+        val place = if (same && scene != null) Place.of(this) else null
         // Drawn again: the keyboard focus stays on the same control (a nav item, a colour), see keepFocus.
         keepFocus(this) {
             current = id
@@ -112,6 +126,7 @@ class SettingsPage : StackPane(), Refreshable {
                 vbox(0.0, label(parent.title, "faint", "small"), label(c.title, "h2")))
             body.children.setAll(listOf(title) + safeBuild(c))
         }
+        place?.restore(this)
     }
 
     /** One broken section (an unusual extension, a bad setting) must never keep Settings from opening. */
@@ -154,12 +169,12 @@ class SettingsPage : StackPane(), Refreshable {
 
     // ---------- building blocks ----------
 
-    private fun section(title: String, vararg rows: Node) = vbox(6.0,
+    internal fun section(title: String, vararg rows: Node) = vbox(6.0,
         label(title, "settings-heading"),
         VBox(*rows).apply { styleClass += "settings-rows" },
     )
 
-    private fun row(title: String, description: String?, control: Node): Node {
+    internal fun row(title: String, description: String?, control: Node): Node {
         if (indexing) index += Triple(indexCategory, title, description ?: "")
         return hbox(18.0,
             vbox(3.0, label(title, "bold"), label(description, "muted", "small").apply {
@@ -170,7 +185,7 @@ class SettingsPage : StackPane(), Refreshable {
         ).apply { styleClass += "card-row" }
     }
 
-    private fun <T> combo(options: List<T>, selected: T, text: (T) -> String, onChange: (T) -> Unit) = ComboBox<String>().apply {
+    internal fun <T> combo(options: List<T>, selected: T, text: (T) -> String, onChange: (T) -> Unit) = ComboBox<String>().apply {
         items.setAll(options.map(text))
         selectionModel.select(options.indexOf(selected).coerceAtLeast(0))
         prefWidth = 240.0
@@ -274,7 +289,7 @@ class SettingsPage : StackPane(), Refreshable {
         val presets = FlowPane(10.0, 10.0).apply {
             ThemePreset.entries.forEach { p ->
                 val bg = when (p.mode) {
-                    ThemeMode.GLASS -> "linear-gradient(to bottom right, ${p.accent}, #0b0820 70%)"
+                    ThemeMode.GLASS -> "linear-gradient(to bottom right, ${Theme.mix("#0b0b0b", p.accent, 0.75, 1.0)}, ${Theme.ink(p.accent, 0.14)} 75%)"
                     ThemeMode.LIGHT -> "#f4f4f7"
                     ThemeMode.AMOLED -> "#000000"
                     ThemeMode.MIDNIGHT -> "#0a0f1c"
@@ -299,7 +314,7 @@ class SettingsPage : StackPane(), Refreshable {
                     ThemeMode.AMOLED -> "#000000" to "#131316"
                     ThemeMode.MIDNIGHT -> "#0a0f1c" to "#18223a"
                     ThemeMode.LIGHT -> "#f4f4f7" to "#ffffff"
-                    ThemeMode.GLASS -> "linear-gradient(to bottom right, #6d28d9, #0ea5e9 60%, #ec4899)" to "rgba(255,255,255,0.28)"
+                    ThemeMode.GLASS -> "linear-gradient(to bottom right, ${Theme.mix("#0b0b0b", Theme.accent, 0.75, 1.0)}, ${Theme.ink(Theme.accent, 0.14)} 85%)" to "rgba(255,255,255,0.28)"
                 }
                 val swatch = StackPane(Region().apply {
                     style = "-fx-background-color: ${preview.second}; -fx-background-radius: 6;"
@@ -377,6 +392,52 @@ class SettingsPage : StackPane(), Refreshable {
                 row("Dim", "Darkens (or lightens) the wallpaper so text stays readable.", dim),
                 row("Blur", "Soft-focus the wallpaper.", Switch(Theme.wallpaperBlur) { Theme.wallpaperBlur = it }),
             ),
+        )
+    }
+
+    private fun tabSwitch(tab: Tab, on: Boolean, set: (Boolean) -> Unit) = Switch(on) { set(it); Nav.window.tabsChanged(tab, it) }
+
+    private fun youTube(): List<Node> {
+        val speeds = listOf(0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+        return listOf(
+            section("YouTube",
+                row("YouTube tab", "Off hides the tab.", tabSwitch(Tab.YOUTUBE, Settings.showYouTube) { Settings.showYouTube = it }),
+                row("Account", if (com.lagradost.cloudstream3.linux.yt.Yt.signedIn) "Signed in${com.lagradost.cloudstream3.linux.yt.Yt.accountName?.let { " as $it" }.orEmpty()}: your home, subscriptions, history and playlists are your own." else "Sign in with a code on your phone for your own home page, subscriptions, history and playlists.",
+                    if (com.lagradost.cloudstream3.linux.yt.Yt.signedIn) button("Sign out", null, "btn-ghost", "btn-small") { ui.launch { com.lagradost.cloudstream3.linux.yt.Yt.signOut(); open("youtube") } }
+                    else button("Sign in", Icons.ACCOUNT, "btn-accent", "btn-small") { YtSignInSheet.open() })),
+            section("Playing",
+                row("Quality", "The highest quality videos start at. Auto picks what your connection handles. You can still change it in the player.",
+                    combo(listOf(0, 2160, 1440, 1080, 720, 480, 360, 240), Settings.ytQuality, { if (it == 0) "Auto" else "${it}p" }) { Settings.ytQuality = it }),
+                row("Captions", "Turn captions on when a video has them.", Switch(Settings.ytCaptions) { Settings.ytCaptions = it }),
+                row("Autoplay", "Play the next video when one ends.", Switch(Settings.ytAutoplay) { Settings.ytAutoplay = it }),
+                row("Speed", "How fast videos play.", combo(speeds, Settings.ytSpeed, { if (it == 1f) "Normal" else "${it.toString().removeSuffix(".0")}×" }) { Settings.ytSpeed = it })),
+        )
+    }
+
+    private fun music(): List<Node> {
+        val m = com.lagradost.cloudstream3.linux.Music
+        val presets = com.lagradost.cloudstream3.linux.EqPresets.names
+        val left = m.sleepAt.takeIf { it > 0 }?.let { ((it - System.currentTimeMillis()) / 60_000 + 1).coerceAtLeast(1) }
+        val timers = listOf(0, 15, 30, 45, 60, 90)
+        return listOf(
+            section("Music", row("Music tab", "Off hides the tab.", tabSwitch(Tab.MUSIC, Settings.showMusic) { Settings.showMusic = it; if (!it) m.stop() })),
+            section("Playback",
+                row("Audio quality", "High is the best there is; Normal is up to 160 kbps, with less data.", combo(listOf(true, false), Settings.musicHighQuality, { if (it) "High" else "Normal" }) { Settings.musicHighQuality = it }),
+                row("Autoplay", "Starts a radio mix when the queue ends.", Switch(Settings.musicAutoplay) { Settings.musicAutoplay = it }),
+                row("Keep music playing", "Music keeps playing while you use the rest of the app. It pauses when a video starts.", Switch(Settings.musicBackground) { Settings.musicBackground = it }),
+                row("Track transition", "A fade softens the join between songs.", combo(listOf(0, 2, 4, 6, 8), Settings.musicFade, { if (it == 0) "Off" else "Fade $it s" }) { Settings.musicFade = it; m.applySound() })),
+            LyricsPreview(Settings.lyricsMotion).let { sample -> section("Lyrics",
+                row("Lyrics animation", "How the words come to life as they're sung. Urdu, Arabic and Persian go from right to left.",
+                    combo(com.lagradost.cloudstream3.linux.LyricsMotion.entries, Settings.lyricsMotion, { it.title }) { Settings.lyricsMotion = it; sample.play(it) }), sample) },
+            section("Sound",
+                row("Playback speed", "Lyrics and progress follow the speed.", combo(listOf(0.75f, 0.9f, 1f, 1.1f, 1.25f, 1.5f), Settings.musicSpeed, { it.toString().removeSuffix(".0") + "×" }) { Settings.musicSpeed = it; m.applySound() }),
+                row("Equalizer", "Applied to the music player.", combo(listOf(-1) + presets.indices, Settings.musicEq, { if (it < 0) "Off" else presets[it] }) { Settings.musicEq = it; m.applySound() }),
+                row("Volume boost", "Plays music louder than the volume slider alone.", combo(listOf(100, 125, 150, 175, 200), Settings.musicBoost, { "$it %" }) { Settings.musicBoost = it; m.applySound() })),
+            section("Timer",
+                row("Sleep timer", if (left != null) "Pauses in about $left min." else "Pauses the music after the chosen time.",
+                    combo(timers, timers.minBy { kotlin.math.abs(it - (left ?: 0)) }, { if (it == 0) "Off" else "$it min" }) { m.sleepAt = if (it == 0) 0 else System.currentTimeMillis() + it * 60_000L })),
+            section("Charts", VBox(12.0, *musicChoices {}.toTypedArray()).pad(14.0, 16.0),
+                row("First-time setup", "Asks for your country and languages again when Music opens.", button("Run the setup again", null, "btn-ghost", "btn-small") { Settings.musicSetupDone = false; Nav.window.show(Tab.MUSIC) })),
         )
     }
 
@@ -882,6 +943,14 @@ class SettingsPage : StackPane(), Refreshable {
                 "Stremio's free catalog: IMDb ratings and IDs, also when TMDB has no match or no key is set. No key needed.",
                 listOf(label("✓ Ready", "status-ok")),
                 listOf(Switch(Metadata.cinemeta) { Metadata.cinemeta = it })),
+            hubCard(icon(Icons.SPARK, 26.0).apply { style += "-fx-background-color: white;" }, "linear-gradient(to bottom right, #f97316, #db2777)", "AI (your own key)",
+                "Translates subtitles so names, jokes and tone come through, and answers Discover's Ask. Claude, OpenAI, Gemini, Groq, OpenRouter and others, some of them free, or a model on your own computer.",
+                listOf(if (AiTranslator.ready) label("✓ ${AiTranslator.serviceName}", "status-ok") else label("Not set up · Google Translate is used", "status-warn")),
+                listOf(button("Set up AI", Icons.CHEVRON_RIGHT, "btn-accent", "btn-small") { open("ai") }.apply { contentDisplay = javafx.scene.control.ContentDisplay.RIGHT })),
+            hubCard(icon(Icons.CLOUD_DOWNLOAD, 26.0).apply { style += "-fx-background-color: white;" }, "linear-gradient(to bottom right, #0891b2, #1d4ed8)", "Debrid service",
+                "Torrent sources (Torrentio and other add-ons, magnet links) play as normal streams through your Real-Debrid, TorBox, AllDebrid or Premiumize account. This computer never joins a torrent.",
+                listOf(if (Debrid.active) label("✓ ${Debrid.kind?.label}", "status-ok") else label("Not signed in · torrent sources are left out", "status-warn")),
+                listOf(button(if (Debrid.active) "Debrid settings" else "Sign in", Icons.CHEVRON_RIGHT, "btn-accent", "btn-small") { open(DebridPage.ID) }.apply { contentDisplay = javafx.scene.control.ContentDisplay.RIGHT })),
             hubCard(icon(Icons.SUBTITLES, 26.0).apply { style += "-fx-background-color: white;" }, "linear-gradient(to bottom right, #16a34a, #065f46)", "OpenSubtitles",
                 "Online subtitles in the player (Subtitles → Search online). No account needed.",
                 listOf(label("✓ Ready", "status-ok")), emptyList()),
@@ -926,6 +995,59 @@ class SettingsPage : StackPane(), Refreshable {
                 row("Cache", "$count lookups saved · ${bytes / 1024} KB. Kept for a week.", button("Clear cache", Icons.DELETE, "btn-ghost", "btn-small") { Metadata.clearCache(); open("tmdb") })),
             hbox(10.0, label("TMDB", "tmdb-badge"), label("This product uses the TMDB API but is not endorsed or certified by TMDB.", "faint", "small")),
         )
+    }
+
+    /** The AI for subtitles and Discover's Ask: the service, your API key and the model (as on Android). */
+    private fun aiPage(): List<Node> {
+        val ai = AiTranslator
+        val provider = ai.provider
+        val pick = chipFlow(AiTranslator.Provider.entries.map { it.label }, provider.ordinal) { i -> ai.provider = AiTranslator.Provider.entries[i]; open("ai") }
+        if (indexing) index += Triple(indexCategory, "AI subtitle translation", "Claude, OpenAI, Gemini, Groq, OpenRouter, Mistral, DeepSeek, Ollama: your own API key and model.")
+        val about = label("With AI set up, “Translate subtitles” in the player sends many lines at once, so names, jokes and tone come through better than " +
+            "with Google Translate (used when this is off, or for lines the AI can't do), and Discover's Ask gets better picks.", "muted").apply { isWrapText = true; maxWidth = 860.0 }
+        if (provider == AiTranslator.Provider.OFF) return listOf(vbox(6.0, label("Service", "settings-heading"), pick), about)
+        val status = label(if (ai.ready) "Saved" else "", "muted").apply { isWrapText = true; maxWidth = 700.0 }
+        val key = javafx.scene.control.PasswordField().apply { text = ai.apiKey; promptText = "API key (paste it here)"; HBox.setHgrow(this, Priority.ALWAYS) }
+        val model = TextField(ai.model).apply { promptText = "Model: " + ai.defaultModel(provider).ifBlank { "empty = picked for you" }; HBox.setHgrow(this, Priority.ALWAYS) }
+        val base = TextField(ai.baseUrl).apply { promptText = "Service address: " + ai.defaultBase(provider); HBox.setHgrow(this, Priority.ALWAYS) }
+        key.textProperty().addListener { _, _, t -> ai.apiKey = t.orEmpty() }
+        model.textProperty().addListener { _, _, t -> ai.model = t.orEmpty() }
+        base.textProperty().addListener { _, _, t -> ai.baseUrl = t.orEmpty() }
+        val nodes = mutableListOf<Node>(vbox(6.0, label("Service", "settings-heading"), pick))
+        if (provider == AiTranslator.Provider.OPENAI) {
+            val services = OpenAiCompat.services
+            val current = OpenAiCompat.serviceOf(ai.baseUrl.ifBlank { ai.defaultBase(provider) })
+            nodes += vbox(8.0, chipFlow(services.map { if (it.free) "${it.name} (free)" else it.name }, services.indexOf(current)) { i ->
+                ai.baseUrl = services[i].base; ai.model = ""; open("ai")
+            }, label(when {
+                current == null -> "Another service with OpenAI's API: its address below."
+                current.keys.isBlank() -> "Runs on your own computer, no key needed. The address below is Ollama's; LM Studio uses http://localhost:1234/v1."
+                else -> "Get a key at ${current.keys}" + (if (current.free) " (free account)." else ".") + " Leave Model empty to use a good one from ${current.name}'s list."
+            }, "muted", "small").apply { isWrapText = true; maxWidth = 760.0 },
+                if (current != null && current.keys.isNotBlank()) label("Open ${current.keys}", "link-button").onClick { openUrl("https://${current.keys}") } else Region())
+        }
+        val test = button("Test", Icons.CHECK, "btn-accent", "btn-small") {}
+        test.setOnAction {
+            if (!ai.ready) { status.text = "Add an API key first"; status.styleClass.setAll("label", "error-text"); return@setOnAction }
+            test.isDisable = true; status.text = "Asking ${ai.serviceName}…"; status.styleClass.setAll("label", "muted")
+            ui.launch {
+                val result = withContext(Dispatchers.IO) { runCatching { ai.translate(listOf("Where are you going?", "I'll be right back."), "Spanish").joinToString("  /  ") } }
+                test.isDisable = false
+                result.onSuccess { status.text = "✓ Works: $it"; status.styleClass.setAll("label", "status-ok") }
+                    .onFailure { status.text = "Didn't work: ${it.message ?: it}"; status.styleClass.setAll("label", "error-text") }
+            }
+        }
+        nodes += vbox(10.0, label("KEY AND MODEL", "section-label"), VBox(10.0, *listOfNotNull(
+            hbox(10.0, icon(Icons.KEY, 18.0).apply { styleClass += "faint-icon" }, key, test),
+            hbox(10.0, *listOfNotNull(model, base.takeIf { provider == AiTranslator.Provider.OPENAI }).toTypedArray()),
+            status).toTypedArray()).apply { styleClass += "card"; pad(16.0, 18.0); maxWidth = 860.0 })
+        nodes += label(when (provider) {
+            AiTranslator.Provider.CLAUDE -> "Your key from the Claude Console (console.anthropic.com → API keys). The model is ${ai.defaultModel(provider)} unless you type another."
+            AiTranslator.Provider.OPENAI -> "Groq, OpenRouter (its \":free\" models), Mistral and Cerebras have free accounts. A model that doesn't exist is replaced by one from the service's list."
+            else -> "Your key from Google AI Studio (AIza…) or a Google Cloud Vertex AI key (AQ.…). If Google has no model by the name you type, a current Flash model is used instead."
+        } + " The key stays on this computer: backups and cloud sync leave it out, and it's sent only to this service. The service's own prices apply.", "muted", "small").apply { isWrapText = true; maxWidth = 860.0 }
+        nodes += about
+        return nodes
     }
 
     private fun anilistPage(): List<Node> = listOf(
@@ -1090,8 +1212,8 @@ class SettingsPage : StackPane(), Refreshable {
                 button("Report", Icons.BUG, "btn-ghost", "btn-small") { GlitchWindow.reportWithoutPicture(Nav.window.stage) }),
         ),
         section("App updates",
-            row("Check for updates", "Small updates (only Stream Goat's own code changed) install from here and apply when the app restarts; " +
-                "bigger ones open the download page. You have ${AppInfo.VERSION} (build ${Updates.build}).", updateButton()),
+            row("Check for updates", "Updates install from inside the app: a small download, then a restart. When the small one doesn't fit, " +
+                "the full version is downloaded and its installer opened. You have ${AppInfo.VERSION} (build ${Updates.build}).", updateButton()),
             row("Check automatically", "Once a day when the app starts.", Switch(Settings.checkUpdates) { Settings.checkUpdates = it }),
             row("Test builds", "Get the newest test versions (may have bugs) instead of releases.", Switch(Settings.testBuilds) { Settings.testBuilds = it }),
             row("Release notes", Updates.RELEASES, button("Open", Icons.FILE, "btn-ghost", "btn-small") { openUrl(Updates.RELEASES) }),
@@ -1109,32 +1231,8 @@ class SettingsPage : StackPane(), Refreshable {
                 val result = runCatching { Updates.check(AppInfo.VERSION) }
                 check.isDisable = false
                 result.fold({ r ->
-                    when {
-                        r == null -> status.text = "You have the latest ${if (Settings.testBuilds) "test build" else "version"} (${AppInfo.VERSION})"
-                        r.patch != null -> {
-                            status.text = "${r.version}${r.build?.let { " ($it)" }.orEmpty()} is available: ${"%.1f".format(r.patch.size / 1048576.0)} MB"
-                            val update = button("Update", Icons.DOWNLOAD, "btn-primary", "btn-small") {}
-                            update.setOnAction {
-                                update.isDisable = true; check.isDisable = true
-                                ui.launch {
-                                    runCatching { Updates.install(r.patch) { f -> javafx.application.Platform.runLater { status.text = "Downloading… ${(f * 100).toInt()} %" } } }
-                                        .onSuccess {
-                                            status.text = "Installed. It's used from the next start."
-                                            box.children.setAll(status, button("Restart now", Icons.REFRESH, "btn-primary", "btn-small") { Updates.restart() })
-                                        }
-                                        .onFailure { e ->
-                                            status.text = "Couldn't update (${e.message ?: e}). Download it instead:"
-                                            box.children.setAll(status, button("Download", Icons.DOWNLOAD, "btn-ghost", "btn-small") { openUrl(r.url) })
-                                        }
-                                }
-                            }
-                            box.children.setAll(status, update, check)
-                        }
-                        else -> {
-                            status.text = "${r.version} is available (download the full version)"
-                            box.children.setAll(status, button("Download", Icons.DOWNLOAD, "btn-primary", "btn-small") { openUrl(r.url) }, check)
-                        }
-                    }
+                    if (r == null) status.text = "You have the latest ${if (Settings.testBuilds) "test build" else "version"} (${AppInfo.VERSION})"
+                    else box.children.setAll(label("${r.version}${if (Settings.testBuilds) r.build?.let { " ($it)" }.orEmpty() else ""}", "bold"), UpdateSteps(r))
                 }, { status.text = "Couldn't check: ${it.message ?: it}" })
             }
         }
@@ -1155,6 +1253,7 @@ class SettingsPage : StackPane(), Refreshable {
             Triple("Player", "F  or double-click", "Full screen"),
             Triple("Player", "S", "Sources"),
             Triple("Player", "C", "Subtitles (and online search)"),
+            Triple("Player", "Q", "Quality"),
             Triple("Player", "A", "Audio language and equalizer"),
             Triple("Player", "Z", "Picture menu: zoom, anime enhance, HDR colour fix"),
             Triple("Player", "Shift + Z", "Cycle zoom (fit, fill, stretch, …)"),

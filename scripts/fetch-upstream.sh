@@ -18,3 +18,5 @@ fetch() { # url dir ref
 }
 fetch https://github.com/recloudstream/cloudstream.git cloudstream "$CS_COMMIT"
 fetch https://github.com/Blatzar/NiceHttp.git nicehttp "refs/tags/$NICEHTTP_TAG"
+# The YouTube and Music sections' engine (all the apps).
+bash scripts/fetch-ytengine.sh

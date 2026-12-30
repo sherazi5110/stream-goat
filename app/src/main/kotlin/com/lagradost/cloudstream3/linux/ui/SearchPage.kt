@@ -70,9 +70,11 @@ class SearchPage : StackPane(), Refreshable {
     /** Search only [provider] (Home's Search button), or every extension (null). Runs again if there's a search. */
     fun scopeTo(provider: String?) {
         val index = provider?.let { name -> apis.indexOfFirst { it.name == name } }?.takeIf { it >= 0 }
+        val was = filter.selected
         filter.select((index ?: -1) + 1, notify = false)
         promptText()
-        if (field.text.trim().length >= 2 && lastQuery.isNotEmpty()) run()
+        // The same place to search: what was found is still there.
+        if (filter.selected != was && field.text.trim().length >= 2 && lastQuery.isNotEmpty()) run()
         javafx.application.Platform.runLater { focusField() }
     }
 
@@ -83,7 +85,8 @@ class SearchPage : StackPane(), Refreshable {
 
     override fun onShow() {
         if (results.children.isEmpty() && field.text.isBlank()) showRecent()
-        javafx.application.Platform.runLater { field.requestFocus() }
+        // Ready to type on a fresh page; coming back to results keeps them where they were.
+        if (lastQuery.isEmpty()) javafx.application.Platform.runLater { field.requestFocus() }
     }
 
     /** Recent searches (this profile's), one click to search again; the welcome text when there are none. */

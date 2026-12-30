@@ -28,7 +28,7 @@ object Playback {
     fun resumeLabel(api: MainAPI, response: LoadResponse, target: Playable?): String {
         target ?: return "Play"
         val code = listOfNotNull(target.season?.let { "S$it" }, target.episode?.let { "E$it" }).joinToString(" ")
-        val progress = Library.progress(api.name, target.data)?.takeIf { it.duration > 0 && it.position / it.duration in 0.02..0.92 }
+        val progress = Library.progress(api.name, target.data)?.takeIf { Library.begun(it.position, it.duration) && it.position / it.duration <= 0.92 }
         val many = Engine.playables(response).size > 1
         return when {
             progress != null -> listOfNotNull("Resume", code.takeIf { many && it.isNotBlank() }).joinToString(" ") + " · " + clock(progress.position)

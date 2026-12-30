@@ -461,7 +461,10 @@ object LiveTv {
     private val qualityTags = Regex("\\((?:\\d{3,4}p|hd|sd|fhd|uhd|4k)\\)|\\[[^\\]]*]|\\b(?:hd|sd|fhd|uhd|4k|\\d{3,4}p)\\b")
     // Compiled once: compiling it for each of thousands of channels froze the app when a channel was opened (#113).
     private val notLetters = Regex("[^\\p{L}\\p{N}]+")
-    private fun sameName(n: String) = n.lowercase().replace(qualityTags, " ").replace(notLetters, "")
+    // Remembered by name: two patterns over thousands of names ran at every filter change, on the UI thread.
+    private val sameNames = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun sameName(n: String) = sameNames.getOrPut(n) { n.lowercase().replace(qualityTags, " ").replace(notLetters, "") }
+        .also { if (sameNames.size > 60_000) sameNames.clear() }
 
     /**
      * One row per channel: lists (and services' regions) carry the same channel many times. The first is kept; the
@@ -506,9 +509,11 @@ object LiveTv {
      * The viewer's country (two letters), for region-locked channels: chosen in Settings → Live TV, else the SIM's or
      * mobile network's country, else the phone's region setting.
      */
+    // Kept: it's asked for every channel of a list (lockedOut), and finding it asks the phone service each time.
+    @Volatile private var homeCached: String? = null
     var homeCountry: String
-        get() = prefs.getString("home_country", null)?.ifBlank { null } ?: detectedCountry()
-        set(v) { prefs.edit().putString("home_country", v.uppercase()).apply(); changed() }
+        get() = homeCached ?: (prefs.getString("home_country", null)?.ifBlank { null } ?: detectedCountry()).also { homeCached = it }
+        set(v) { prefs.edit().putString("home_country", v.uppercase()).apply(); homeCached = null; changed() }
 
     fun detectedCountry(): String = runCatching {
         val tm = App.context.getSystemService(android.content.Context.TELEPHONY_SERVICE) as? android.telephony.TelephonyManager
@@ -552,11 +557,14 @@ object LiveTv {
      * behind it is gone. [onProgress] gets (checked, working) as it goes. Returns how many work.
      */
     suspend fun check(list: List<Channel>, onProgress: (Int, Int) -> Unit = { _, _ -> }): Int = withContext(Dispatchers.IO) {
-        // 24 at a time with short waits: a public list of 10,000 channels takes minutes, not an hour.
+        // 24 at a time with short waits: a public list of 10,000 channels takes minutes, not an hour. A TV box with
+        // 2 GB or a few cores: 6 at a time (24 TLS handshakes at once left the remote waiting seconds).
+        val weak = Memory.level != Memory.Level.PERFORMANCE || Runtime.getRuntime().availableProcessors() <= 4
         val client = app.baseClient.newBuilder().connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(6, java.util.concurrent.TimeUnit.SECONDS).callTimeout(10, java.util.concurrent.TimeUnit.SECONDS).build()
             .let { if (allowExpired) ExpiredCertTrust.client(it) else it }
-        val gate = kotlinx.coroutines.sync.Semaphore(24)
+        val gate = kotlinx.coroutines.sync.Semaphore(if (weak) 6 else 24)
+        var told = 0L
         val done = java.util.concurrent.atomic.AtomicInteger()
         val working = java.util.concurrent.atomic.AtomicInteger()
         val results = java.util.concurrent.ConcurrentHashMap<String, Health>()
@@ -570,7 +578,9 @@ object LiveTv {
                             results[c.key] = Health(why == null, System.currentTimeMillis(), why)
                             if (why == null) working.incrementAndGet()
                         } finally { gate.release() }
-                        onProgress(done.incrementAndGet(), working.get())
+                        // Progress at most 2 times a second: each one redrew the Live TV page.
+                        val d = done.incrementAndGet(); val t = System.currentTimeMillis()
+                        if (t - told >= 500 || d == list.size) { told = t; onProgress(d, working.get()) }
                     }
                 }.awaitAll()
             }
@@ -1187,7 +1197,11 @@ object ChannelLogos {
     /** Logo addresses to try for [c], best first. */
     suspend fun candidates(c: LiveTv.Channel): List<String> {
         val own = c.logo?.takeIf { it.startsWith("http") }
-        val fromDb = runCatching { lookup(c) }.getOrNull()
+        if (own != null) return listOf(own)
+        found[c.key]?.let { return if (it == NONE) emptyList() else listOf(it) }
+        val fromDb = runCatching { kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { lookup(c) } }.getOrNull()
+        if (found.size > 20_000) found.clear()
+        found[c.key] = fromDb ?: NONE
         return listOfNotNull(own, fromDb).distinct()
     }
 
@@ -1198,10 +1212,15 @@ object ChannelLogos {
     }
 
     /** "1+1 International HD (720p) [Geo-blocked]" → "1+1international". */
-    fun normalize(name: String) = name.lowercase()
-        .replace(Regex("\\[[^\\]]*]|\\([^)]*\\)"), " ")
-        .replace(Regex("\\b(hd|fhd|uhd|sd|4k|hevc|backup|tv)\\b"), " ")
-        .replace(Regex("[^\\p{L}\\p{N}+]"), "")
+    // Compiled once (they were compiled three times for every channel row drawn).
+    private val brackets = Regex("\\[[^\\]]*]|\\([^)]*\\)")
+    private val marks = Regex("\\b(hd|fhd|uhd|sd|4k|hevc|backup|tv)\\b")
+    private val other = Regex("[^\\p{L}\\p{N}+]")
+    fun normalize(name: String) = name.lowercase().replace(brackets, " ").replace(marks, " ").replace(other, "")
+
+    /** A channel's logo once found (rows scrolled back into view don't look it up again). */
+    private val found = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private const val NONE = ""
 
     private suspend fun ensureLoaded() {
         if (byId != null) return

@@ -242,10 +242,13 @@ class DetailsPage(
         if (recs.isNotEmpty()) {
             nodes += Shelf("More like this").apply { recs.forEach { item -> add(PosterCard.of(item) { Nav.open(api, item) }) } }
         } else extra?.similar?.takeIf { it.isNotEmpty() && Metadata.extras }?.let { similar ->
-            // From TMDB: opening one searches your extensions for it.
-            nodes += Shelf("More like this", trailing = label("from TMDB · opens a search", "faint", "small")).apply {
+            // From TMDB: opening one shows its page; Play searches your extensions for it.
+            nodes += Shelf("More like this", trailing = label("from TMDB", "faint", "small")).apply {
                 similar.forEach { s ->
-                    add(PosterCard(s.title, s.poster, topLeft = s.vote?.let { "TMDB %.1f".format(it) }) { Nav.window.search(s.title) })
+                    add(PosterCard(s.title, s.poster, topLeft = s.vote?.let { "TMDB %.1f".format(it) }) {
+                        openDiscover(com.lagradost.cloudstream3.linux.Discover.Title(s.title, if (s.tmdbId > 0) "discover:${if (s.tv) "tv" else "movie"}:${s.tmdbId}" else "",
+                            if (s.tv) com.lagradost.cloudstream3.TvType.TvSeries else com.lagradost.cloudstream3.TvType.Movie, s.poster, null, s.year, null))
+                    })
                 }
             }
         }

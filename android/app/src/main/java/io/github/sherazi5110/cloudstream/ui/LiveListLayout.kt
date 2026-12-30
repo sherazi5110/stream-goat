@@ -75,9 +75,21 @@ internal fun LiveChannelList(
     var selected by remember { mutableStateOf<LiveTv.Channel?>(null) }
     var sheet by remember { mutableStateOf<LiveTv.Channel?>(null) }
     val tv = isTv
+    // The channel panel follows the selection once the remote rests on a channel (a moment): redrawing it at every
+    // press, while holding ↓ through a long list, is what made the list lag on TV boxes.
+    var resting by remember { mutableStateOf<LiveTv.Channel?>(null) }
+    LaunchedEffect(selected) { if (tv && resting != null) kotlinx.coroutines.delay(220); resting = selected }
     // The selected channel as the list has it now: after a filter, a search or hiding it, the panel kept showing (and
     // Watch now played) a channel no longer in the list.
-    val info = selected?.let { s -> shown.firstOrNull { it.key == s.key } } ?: shown.firstOrNull()
+    val byKey = remember(shown) { shown.associateBy { it.key } }
+    val info = resting?.let { s -> byKey[s.key] } ?: shown.firstOrNull()
+    // Read by each row through its own derived state, so moving the selection redraws two rows, not all of them.
+    val selectedKey = remember { androidx.compose.runtime.mutableStateOf<String?>(null) }
+    androidx.compose.runtime.SideEffect { selectedKey.value = if (phone) null else info?.key }
+    // A category is shown once the remote rests on it: passing over five on the way filtered the whole list five
+    // times, each time freezing the remote for a moment.
+    var pendingFilter by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(pendingFilter) { pendingFilter?.let { kotlinx.coroutines.delay(350); onFilter(it); pendingFilter = null } }
     Column(Modifier.fillMaxSize().padding(start = if (phone) 12.dp else 20.dp, end = if (phone) 12.dp else 20.dp, top = 4.dp, bottom = if (phone) 0.dp else 12.dp)) {
         toolbar()
         if (phone) LazyRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -91,7 +103,7 @@ internal fun LiveChannelList(
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     items(filters, key = { "f|$it" }) { f ->
                         val on = f == filter
-                        Row(Modifier.fillMaxWidth().card(RoundedCornerShape(12.dp), focusScale = 1.02f, onFocus = { onFilter(f) }) { onFilter(f) }
+                        Row(Modifier.fillMaxWidth().card(RoundedCornerShape(12.dp), focusScale = 1.02f, onFocus = { if (f != filter) pendingFilter = f }) { pendingFilter = null; onFilter(f) }
                             .background(if (on) Palette.accentBrush else Brush.linearGradient(listOf(Color.Transparent, Color.Transparent)), RoundedCornerShape(12.dp))
                             .padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text(f, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -109,7 +121,8 @@ internal fun LiveChannelList(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 40.dp))
                     }
                     items(shown, key = { it.key }) { c ->
-                        ChannelRow(c, numberOf(c), now, guideVersion, selected = !phone && info?.key == c.key, favourite = c.key in favourites,
+                        val isSelected by remember(c.key) { androidx.compose.runtime.derivedStateOf { selectedKey.value == c.key } }
+                        ChannelRow(c, numberOf(c), now, guideVersion, selected = isSelected, favourite = c.key in favourites,
                             onFocus = { selected = c }, onLongClick = { onMenu(c) }) {
                             when {
                                 tv -> onPlay(c)
@@ -138,7 +151,8 @@ internal fun LiveChannelList(
 @Composable
 private fun GlassPane(modifier: Modifier, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(20.dp)
-    Column(modifier.background(Palette.pane(0.72f), shape).border(1.dp, Color.White.copy(alpha = 0.11f), shape).padding(12.dp), content = content)
+    Column(modifier.background(Palette.pane(0.72f), shape).then(if (Palette.isGlass) Modifier.frost(shape) else Modifier.border(1.dp, Color.White.copy(alpha = 0.11f), shape))
+        .padding(12.dp), content = content)
 }
 
 @Composable

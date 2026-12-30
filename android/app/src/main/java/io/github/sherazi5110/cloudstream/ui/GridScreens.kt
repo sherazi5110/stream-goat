@@ -144,7 +144,13 @@ fun SearchScreen() {
         suggestions = emptyList()
         if (typed.trim().length < 2 || typed.trim() == query.trim()) return@LaunchedEffect
         delay(220)
-        suggestions = searchSuggestions(typed)
+        val found = searchSuggestions(typed)
+        // Searched meanwhile (Enter on the keyboard): they came back after the search and covered its results (#161).
+        if (typed.trim() != Nav.searchSubmitted.trim()) suggestions = found
+    }
+    // Scrolling the results is choosing among them: the suggestions over them go away (#161).
+    LaunchedEffect(run) {
+        androidx.compose.runtime.snapshotFlow { run.list.isScrollInProgress || run.grid.isScrollInProgress }.collect { if (it) suggestions = emptyList() }
     }
     // TV: the first result takes the selection when it arrives after a search, unless you moved away meanwhile
     // (the selection used to fall back onto the box or the microphone, and ▼ had to find the results).
@@ -178,9 +184,10 @@ fun SearchScreen() {
     LaunchedEffect(hasResults) {
         if (!hasResults || !toFirstResult) return@LaunchedEffect
         try {
-            repeat(5) {
+            // About 1.5 s: a slow TV box needs a while to draw the first results.
+            repeat(25) {
                 if (!topFocused && FocusKeeper.rootHasFocus) return@LaunchedEffect
-                if (runCatching { firstResult.requestFocus() }.isSuccess) return@LaunchedEffect
+                if (firstResult.took()) return@LaunchedEffect
                 delay(60)
             }
         } finally { toFirstResult = false }

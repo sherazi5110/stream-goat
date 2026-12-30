@@ -5,7 +5,7 @@ import android.content.ComponentCallbacks2
 
 /**
  * How much memory the app allows itself (Settings → General → Memory use). Automatic picks by the device's RAM: TV
- * sticks and phones with 1–2 GB get Saver, 3–4 GB Balanced, more gets Performance. It sizes what the app keeps in
+ * sticks and phones with about 1 GB get Saver, 2–4 GB Balanced, more gets Performance. It sizes what the app keeps in
  * memory (pictures, titles, metadata, avatars, the video buffer), how many extensions load at once, and turns blur
  * off on Saver. When Android says memory is short, or the app nears its limit, those memory copies are emptied
  * (they're fetched again from the disk cache or the internet when needed).
@@ -24,7 +24,9 @@ object Memory {
 
     /** What Automatic picks for this device. */
     val automatic: Level get() = when {
-        lowRamFlag || (deviceMb in 1..2600) -> Level.SAVER
+        // Saver only for 1 GB-class devices: on 2 GB TVs it was slower than Balanced (pictures kept being dropped
+        // and decoded again, connections closed and opened again).
+        lowRamFlag || (deviceMb in 1..1600) -> Level.SAVER
         deviceMb in 1..4600 -> Level.BALANCED
         else -> Level.PERFORMANCE
     }
@@ -39,7 +41,7 @@ object Memory {
     val saver: Boolean get() = level == Level.SAVER
 
     /** Share of the app's memory for pictures on screen and recently seen. */
-    val imageCachePercent: Double get() = when (level) { Level.SAVER -> 0.08; Level.BALANCED -> 0.15; Level.PERFORMANCE -> 0.22 }
+    val imageCachePercent: Double get() = when (level) { Level.SAVER -> 0.12; Level.BALANCED -> 0.15; Level.PERFORMANCE -> 0.22 }
     /** Video buffer cap (MB) when Settings → Player leaves it on Automatic. */
     val bufferMb: Int get() = when (level) { Level.SAVER -> 40; Level.BALANCED -> 96; Level.PERFORMANCE -> 200 }
     /** Title pages kept in memory, metadata answers kept, avatar pictures (bytes). */

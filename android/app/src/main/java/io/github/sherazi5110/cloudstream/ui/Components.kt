@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.clearAndSetSemantics
 
 import androidx.compose.ui.semantics.contentDescription
@@ -177,6 +178,12 @@ internal val RevealScroll = object : androidx.compose.foundation.gestures.BringI
  * Pages of rows on TV, as in the official app (MainActivity.centerView): the selected row is brought to the middle
  * of the screen, so the rows above and below show and nothing sits under the top bar.
  */
+/** Takes two thirds of a swipe's speed before a row flings with the rest. */
+private object SlowFling : androidx.compose.ui.input.nestedscroll.NestedScrollConnection {
+    override suspend fun onPreFling(available: androidx.compose.ui.unit.Velocity) =
+        androidx.compose.ui.unit.Velocity(available.x * 0.65f, 0f)
+}
+
 /**
  * Home on TV while browsing rows: the selected row settles in the lower half, under the selected title's synopsis
  * at the top (it used to sit in the middle, under it).
@@ -209,7 +216,20 @@ fun TvRowScroll(
             // of whichever card happens to be nearest on screen.
             .then(if (first != null) Modifier.focusRestorer(first) else Modifier.focusRestorer())) { rowWithArrows() }
     }
-    else rowWithArrows()
+    // Touch: a swipe moves the row about a screen's worth, not many (#161: "slides very fast"): the row's fling
+    // starts with a third of the swipe's speed.
+    else androidx.compose.foundation.layout.Box(Modifier.nestedScroll(SlowFling)) { rowWithArrows() }
+}
+
+/**
+ * For a row with the newest first (Continue Watching, Up next): goes to its start when another title becomes the
+ * [first], also when that happened while the row wasn't on screen. A row otherwise keeps the card it was showing where
+ * it is, and what was just watched sat hidden to the left of it.
+ */
+@Composable
+internal fun NewestFirst(state: androidx.compose.foundation.lazy.LazyListState, first: String?) {
+    val shown = androidx.compose.runtime.saveable.rememberSaveable { arrayOf(first) }
+    androidx.compose.runtime.SideEffect { if (shown[0] != first) { shown[0] = first; state.requestScrollToItem(0) } }
 }
 
 /**

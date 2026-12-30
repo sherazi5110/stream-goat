@@ -246,7 +246,7 @@ fun DownloadsTab() {
             val d = byKey[e.apiName + "\n" + e.episodeData] ?: return@mapNotNull null
             val p = io.github.sherazi5110.cloudstream.Library.progress(d.apiName, d.data) ?: return@mapNotNull null
             val f = if (p.duration > 0) p.position / p.duration else 0.0
-            if (f in 0.02..0.92) d to f.toFloat() else null
+            if (io.github.sherazi5110.cloudstream.Library.begun(p.position, p.duration) && f <= 0.92) d to f.toFloat() else null
         }.distinctBy { it.first.id }
     }
     // Downloads finished before details were kept: fetch them once now.
@@ -362,6 +362,7 @@ private fun DownloadLine(item: Downloads.Item) {
 @Composable
 fun DownloadChooserDialog() {
     val req = DownloadsUi.request ?: return
+    val appContext = androidx.compose.ui.platform.LocalContext.current
     val links = androidx.compose.runtime.remember(req) { androidx.compose.runtime.mutableStateListOf<com.lagradost.cloudstream3.utils.ExtractorLink>() }
     var finished by remember(req) { mutableStateOf(false) }
     var stream by remember(req) { mutableStateOf<com.lagradost.cloudstream3.utils.ExtractorLink?>(null) }
@@ -410,6 +411,10 @@ fun DownloadChooserDialog() {
             val tagsOf = remember(sorted.size) { sorted.associate { it.url to SourceFilters.tags(it.name + " " + it.source, it.quality) } }
             val chips = remember(tagsOf) { SourceFilters.chips(tagsOf.values.toList()) }
             val shown = sorted.filter { l -> picked.all { it in tagsOf[l.url].orEmpty() } && SourceFilters.matches("${l.name} ${l.source}", query) }
+            // How fast each source answers, beside it (as in the player's Sources).
+            androidx.compose.runtime.LaunchedEffect(sorted.size) {
+                io.github.sherazi5110.cloudstream.Ping.start(sorted.map { l -> l.url to (l.headers + listOfNotNull(l.referer.takeIf { it.isNotBlank() }?.let { "Referer" to it })) }, limit = 200, stream = true)
+            }
             // The title, the search box and the chips scroll with the list: on a phone held sideways they left room
             // for only a row or two.
             LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -470,8 +475,14 @@ fun DownloadChooserDialog() {
                         val isStream = l.type == com.lagradost.cloudstream3.utils.ExtractorLinkType.M3U8 || l.url.substringBefore('?').endsWith(".m3u8")
                         val tags = tagsOf[l.url].orEmpty().filterNot { it.endsWith("p") || it == "4K" }
                         ChooserRow(com.lagradost.cloudstream3.utils.Qualities.getStringByInt(l.quality).ifEmpty { "AUTO" }, l.name,
-                            (tags + listOf(l.source, if (isStream) "Stream · choose its quality next" else "File")).distinct().joinToString(" · "), false) {
+                            (tags + listOf(l.source, if (isStream) "Stream · choose its quality next" else "File")).distinct().joinToString(" · "), false,
+                            ping = io.github.sherazi5110.cloudstream.Ping.results[l.url]) {
                             if (isStream) stream = l
+                            else if (io.github.sherazi5110.cloudstream.Settings.externalDownloader && !isTv) {
+                                DownloadsUi.request = null
+                                io.github.sherazi5110.cloudstream.ExternalApps.download(appContext, l.url,
+                                    l.headers + listOfNotNull(l.referer.takeIf { it.isNotBlank() }?.let { "Referer" to it }), req.r.name)
+                            }
                             else then(Downloads.Choice(l.name, l.source), l.audioTracks.mapIndexed { i, _ -> Downloads.AudioOption("#$i", "Audio ${i + 1}") })
                         }
                     }
@@ -485,7 +496,7 @@ fun DownloadChooserDialog() {
 }
 
 @Composable
-private fun ChooserRow(pill: String, title: String, sub: String?, best: Boolean, onClick: () -> Unit) {
+private fun ChooserRow(pill: String, title: String, sub: String?, best: Boolean, ping: io.github.sherazi5110.cloudstream.Ping.Result? = null, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().card(RoundedCornerShape(10.dp), onClick = onClick)
         .background(if (best) Palette.accent.copy(alpha = 0.16f) else Palette.surfaceHigh, RoundedCornerShape(10.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically) {
@@ -496,6 +507,7 @@ private fun ChooserRow(pill: String, title: String, sub: String?, best: Boolean,
             Text(title, style = MaterialTheme.typography.titleSmall)
             sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Palette.muted, modifier = Modifier.padding(top = 2.dp)) }
         }
+        PingBadge(ping, Modifier.padding(horizontal = 8.dp), strict = true)
         Icon(Icons.Filled.Download, null, tint = Palette.accent)
     }
 }

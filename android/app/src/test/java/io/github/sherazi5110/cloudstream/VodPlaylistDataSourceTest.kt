@@ -15,6 +15,7 @@ import org.robolectric.RobolectricTestRunner
 
 /** ExoPlayer reads a film's playlist without an end marker (NetMirror) with one, so it doesn't treat it as live. */
 @RunWith(RobolectricTestRunner::class)
+@org.robolectric.annotation.ConscryptMode(org.robolectric.annotation.ConscryptMode.Mode.OFF)
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 class VodPlaylistDataSourceTest {
     private fun read(bytes: ByteArray): ByteArray {
