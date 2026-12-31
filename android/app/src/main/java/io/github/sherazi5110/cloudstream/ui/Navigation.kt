@@ -197,30 +197,44 @@ fun PhoneHeader(modifier: Modifier = Modifier) {
  * with its name.
  */
 @Composable
-fun FloatingBar() {
+fun FloatingBar(shown: Tab = Nav.tab) {
     val items = visibleTabs(listOf(Tab.HOME, Tab.SEARCH, Tab.LIBRARY, Tab.EXTENSIONS, Tab.MORE))
     // Live TV, Sports, Music and YouTube are sections of Home here: their chips show Home's bar item as open.
-    val open = if (Nav.tab in sectionTabs()) Tab.HOME else Nav.tab
-    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(top = 6.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
-        NavArea("bottom bar", listOf(androidx.compose.ui.focus.FocusDirection.Down)) { nav ->
-            Row(nav.barGlass(RoundedCornerShape(50), elevation = 16).padding(6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                items.forEach { t -> BarItem(t, open == t && Nav.stack.isEmpty()) }
+    val open = if (shown in sectionTabs()) Tab.HOME else shown
+    // Large text grows the name only as far as the bar has room for.
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+        androidx.compose.ui.unit.Density(density.density, density.fontScale.coerceAtMost(1.1f))) {
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 10.dp), contentAlignment = Alignment.Center) {
+            // The other buttons keep their full size whatever is open: a long name ("Extensions") squeezed Settings away.
+            val narrow = maxWidth < 384.dp
+            val side = if (maxWidth < 330.dp) 40.dp else if (narrow) 44.dp else 48.dp
+            NavArea("bottom bar", listOf(androidx.compose.ui.focus.FocusDirection.Down)) { nav ->
+                Row(nav.barGlass(RoundedCornerShape(50), elevation = 16).padding(if (narrow) 5.dp else 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (narrow) 4.dp else 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    items.forEach { t ->
+                        val on = open == t && Nav.stack.isEmpty()
+                        BarItem(t, on, side, if (on) Modifier.weight(1f, fill = false) else Modifier)
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun BarItem(tab: Tab, selected: Boolean) {
+private fun BarItem(tab: Tab, selected: Boolean, side: androidx.compose.ui.unit.Dp, modifier: Modifier) {
     val shape = RoundedCornerShape(50)
-    Row(Modifier.card(shape, focusScale = 1.08f) { Nav.select(tab) }.animateContentSize()
+    val gap = if (side < 48.dp) 13.dp else 18.dp
+    Row(modifier.card(shape, focusScale = 1.08f) { Nav.select(tab) }.animateContentSize()
         .background(if (selected) Color.White else Color.White.copy(alpha = 0.07f), shape)
-        .height(48.dp).padding(horizontal = if (selected) 18.dp else 13.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        Icon(barIcon(tab), tab.label, tint = if (selected) Color(0xFF14181A) else Palette.text, modifier = Modifier.size(22.dp))
-        if (selected) Text(tab.label, style = MaterialTheme.typography.labelLarge, color = Color(0xFF14181A), maxLines = 1,
-            modifier = Modifier.padding(start = 8.dp))
+        .height(side).then(if (selected) Modifier.padding(horizontal = gap) else Modifier.width(side)),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        // On the smallest phones the open one is its name alone, so the name fits.
+        val iconToo = !selected || side > 40.dp
+        if (iconToo) Icon(barIcon(tab), tab.label, tint = if (selected) Color(0xFF14181A) else Palette.text, modifier = Modifier.size(22.dp))
+        if (selected) Text(tab.label, style = MaterialTheme.typography.labelLarge, color = Color(0xFF14181A), maxLines = 1, softWrap = false,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = if (!iconToo) 0.dp else if (side < 48.dp) 6.dp else 8.dp))
     }
 }
 

@@ -108,25 +108,18 @@ fun ExtensionsScreen() {
             Text("Extensions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             if (busy) Spinner(Modifier.size(32.dp))
         }
-        // The kinds as one segmented switch, apart from the buttons below it (it slides on narrow phones).
-        Row(Modifier.padding(horizontal = 16.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()).background(Palette.surface, RoundedCornerShape(50)).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("CloudStream extensions", "Stremio add-ons", "Nuvio plugins").forEachIndexed { i, label ->
-                val on = i == kind
-                Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) Palette.onAccent else Palette.muted,
-                    modifier = Modifier.card(RoundedCornerShape(50)) { kind = i }
-                        .then(if (on) Modifier.background(Palette.accentBrush, RoundedCornerShape(50)) else Modifier).padding(horizontal = 18.dp, vertical = 9.dp))
-            }
-        }
+        KindSwitch(kind) { kind = it }
         Spacer(Modifier.height(18.dp))
         if (kind == 1) { StremioTab(); return@Column }
         if (kind == 2) { NuvioTab(); return@Column }
         LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item {
-                // Wraps onto a second line on narrow phones.
-                FlowRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // Wraps onto a second line on phones.
+                FlowRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(if (isWide) 12.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     PillButton("Add repository", Icons.Filled.Add, compact = true) { adding = true }
-                    PillButton("Add from phone", Icons.Filled.PhoneAndroid, primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
+                    // Phones: a long and a short one on each line, two even lines instead of three.
+                    val pairs = !isWide
+                    if (!pairs) PillButton("Add from phone", Icons.Filled.PhoneAndroid, primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
                     PillButton("Update all", Icons.Filled.Refresh, primary = false, compact = true) {
                         busy = true
                         scope.launch {
@@ -135,6 +128,7 @@ fun ExtensionsScreen() {
                             App.toast(if (updated.isEmpty()) "Everything is up to date" else "Updated ${updated.joinToString()}")
                         }
                     }
+                    if (pairs) PillButton("Add from phone", Icons.Filled.PhoneAndroid, primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
                     if (!isTv) PillButton("From file", Icons.Filled.FileOpen, primary = false, compact = true) { runCatching { picker.launch(arrayOf("*/*")) }.onFailure { App.toast("This device has no file picker") } }
                 }
             }
@@ -412,7 +406,7 @@ fun RepositoryScreen(screen: Screen.Repository) {
 
 /** Stremio add-ons: install by manifest address (or stremio:// link); their catalogs join Home and Search. */
 @Composable
-private fun StremioTab() {
+internal fun StremioTab() {
     val scope = rememberCoroutineScope()
     var version by remember { mutableStateOf(0) }
     val addons = remember(version) { io.github.sherazi5110.cloudstream.StremioAddons.all() }
@@ -429,8 +423,8 @@ private fun StremioTab() {
                 style = MaterialTheme.typography.bodySmall)
             // Above the address box: from the box, ▼ would go past these small buttons to the wide rows below.
             FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Import from my Stremio account", Icons.Filled.Download, primary = false, compact = true) { importing = true }
-                PillButton("Add from phone (no typing)", Icons.Filled.PhoneAndroid, primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
+                PillButton(if (isTv || isWide) "Import from my Stremio account" else "Import from Stremio", Icons.Filled.Download, primary = false, compact = true) { importing = true }
+                PillButton(if (isTv || isWide) "Add from phone (no typing)" else "Add from phone", Icons.Filled.PhoneAndroid, primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
             }
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.tvKeyboard().weight(1f), placeholder = { Text("https://…/manifest.json") })
@@ -457,6 +451,33 @@ private fun StremioTab() {
                 }
             }
         }
+    }
+}
+
+/**
+ * CloudStream · Stremio · Nuvio as one segmented switch, apart from the buttons below it. On phones all three always
+ * fit side by side, with their short names; with room to spare they carry their full ones.
+ */
+@Composable
+internal fun KindSwitch(kind: Int, onPick: (Int) -> Unit) {
+    val full = isTv || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+    val names = if (full) listOf("CloudStream extensions", "Stremio add-ons", "Nuvio plugins") else listOf("CloudStream", "Stremio", "Nuvio")
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // On phones large text grows only as far as the three have room for.
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+        androidx.compose.ui.unit.Density(density.density, if (full) density.fontScale else density.fontScale.coerceAtMost(1.1f))) {
+    Row(Modifier.padding(horizontal = 16.dp).then(if (full) Modifier else Modifier.fillMaxWidth()).background(Palette.surface, RoundedCornerShape(50)).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        names.forEachIndexed { i, label ->
+            val on = i == kind
+            // Shared out by the length of the names, so the longest has room with large text too.
+            Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) Palette.onAccent else Palette.muted, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.then(if (full) Modifier else Modifier.weight(label.length + 4f)).card(RoundedCornerShape(50)) { onPick(i) }
+                    .then(if (on) Modifier.background(Palette.accentBrush, RoundedCornerShape(50)) else Modifier)
+                    .padding(horizontal = if (full) 18.dp else 6.dp, vertical = if (full) 9.dp else 11.dp))
+        }
+    }
     }
 }
 
@@ -492,7 +513,7 @@ internal fun NuvioTab() {
                 style = MaterialTheme.typography.bodySmall)
             // Above the address box: from the box, ▼ would go past these small buttons to the wide rows below.
             FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Add from phone (no typing)", Icons.Filled.PhoneAndroid, primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
+                PillButton(if (isTv || isWide) "Add from phone (no typing)" else "Add from phone", Icons.Filled.PhoneAndroid, primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
             }
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.tvKeyboard().weight(1f), placeholder = { Text("https://…/manifest.json") },
