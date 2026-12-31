@@ -55,7 +55,7 @@ library and downloads carry over.)*
 
 - **One app on every screen:** Android phones, tablets and TV, Windows, Mac (Apple Silicon and Intel), Linux and the
   web, with the same look: a floating top bar on TVs, tablets and computers, chips and a floating bar on phones.
-- **Your own sources:** CloudStream extensions and repositories, Stremio add-ons, and Live TV from M3U playlists,
+- **Your own sources:** CloudStream extensions and repositories, Stremio add-ons, Nuvio plugins, and Live TV from M3U playlists,
   Xtream Codes logins or the free iptv-org lists by country. The app comes with none: you add what you use.
 - **Live TV** with a TV guide, favourites, region-lock detection and an automatic check that hides channels with broken
   links.

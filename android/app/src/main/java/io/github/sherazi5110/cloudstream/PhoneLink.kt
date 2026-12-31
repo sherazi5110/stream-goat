@@ -30,7 +30,7 @@ import java.util.concurrent.Executors
  */
 object PhoneLink {
     enum class Kind(val label: String) {
-        STREMIO("Stremio add-on"), REPO("CloudStream repository"), PLAYLIST("Live TV playlist"), UNKNOWN("Link")
+        STREMIO("Stremio add-on"), NUVIO("Nuvio plugins"), REPO("CloudStream repository"), PLAYLIST("Live TV playlist"), UNKNOWN("Link")
     }
 
     /** A link sent from a phone, waiting to be added (or added / ignored / failed) on the TV. */
@@ -83,6 +83,7 @@ object PhoneLink {
         return when {
             t.startsWith("stremio://", true) -> Kind.STREMIO
             (t.startsWith("http://", true) || t.startsWith("https://", true)) && path.endsWith("/manifest.json") -> Kind.STREMIO
+            t.startsWith("nuvio://", true) -> Kind.NUVIO
             t.startsWith("cloudstreamrepo://", true) || t.startsWith("https://cs.repo/", true) -> Kind.REPO
             (t.startsWith("http://", true) || t.startsWith("https://", true)) && path.endsWith(".json") -> Kind.REPO
             t.matches(Regex("^[a-zA-Z0-9!_-]{2,40}$")) -> Kind.REPO   // a shortcode, as in the official app
@@ -138,11 +139,13 @@ object PhoneLink {
         val result = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             runCatching {
                 when (item.kind) {
-                    Kind.STREMIO -> addStremio(item)
+                    // Nuvio's repositories have a manifest.json too: what's in it decides.
+                    Kind.STREMIO -> runCatching { addStremio(item) }.getOrElse { e -> runCatching { addNuvio(item) }.getOrElse { throw e } }
+                    Kind.NUVIO -> addNuvio(item)
                     Kind.REPO -> addRepo(item)
                     Kind.PLAYLIST -> LiveTv.add(LiveTv.Kind.M3U, item.text).let { (s, n) -> item.copy(message = "${s.name}: $n channels, in Live TV") }
                     // Not obvious from the link: a CloudStream repository's JSON, else a Stremio add-on.
-                    Kind.UNKNOWN -> runCatching { addRepo(item) }.recoverCatching { addStremio(item) }.getOrElse {
+                    Kind.UNKNOWN -> runCatching { addRepo(item) }.recoverCatching { addStremio(item) }.recoverCatching { addNuvio(item) }.getOrElse {
                         LiveTv.add(LiveTv.Kind.M3U, item.text).let { (s, n) -> item.copy(kind = Kind.PLAYLIST, message = "${s.name}: $n channels, in Live TV") }
                     }
                 }
@@ -156,6 +159,11 @@ object PhoneLink {
     private suspend fun addStremio(item: Received): Received {
         val addon = StremioAddons.install(item.text)
         return item.copy(kind = Kind.STREMIO, message = "${addon.manifest.name}: added to Stremio add-ons")
+    }
+
+    private suspend fun addNuvio(item: Received): Received {
+        val repo = NuvioPlugins.add(item.text)
+        return item.copy(kind = Kind.NUVIO, message = "${repo.name}: ${repo.plugins.size} plugins, in Extensions → Nuvio plugins")
     }
 
     private suspend fun addRepo(item: Received): Received {

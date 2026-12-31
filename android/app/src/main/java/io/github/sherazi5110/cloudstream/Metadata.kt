@@ -98,7 +98,7 @@ object Metadata {
     private val tmdbBase get() = System.getProperty("cs.tmdb.base") ?: "https://api.themoviedb.org/3"
     private val imageBase get() = System.getProperty("cs.tmdb.images") ?: "https://image.tmdb.org/t/p/"
     private val anilistBase get() = System.getProperty("cs.anilist") ?: "https://graphql.anilist.co"
-    private val cinemetaBase get() = System.getProperty("cs.subtitles.meta") ?: "https://v3-cinemeta.strem.io"
+    internal val cinemetaBase get() = System.getProperty("cs.subtitles.meta") ?: "https://v3-cinemeta.strem.io"
 
     private val cacheDir get() = File(App.context.cacheDir, "metadata").apply { mkdirs() }
     private val permits = Semaphore(4)

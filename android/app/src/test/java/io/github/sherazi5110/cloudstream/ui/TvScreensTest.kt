@@ -552,6 +552,42 @@ class TvScreensTest {
         assertReached(reach(), listOf("Add repository", "Add from phone"))
     }
 
+    @Test fun `stremio add-ons - everything is reached with the remote`() {
+        val prefs = rule.activity.applicationContext.getSharedPreferences("stremio_addons", 0)
+        prefs.edit().putString("addons", """[{"url":"https://a.example/manifest.json","manifest":{"id":"a","name":"Addon A","types":["movie"],"resources":["stream"],"catalogs":[]}}]""").commit()
+        try {
+            show { ExtensionsScreen() }
+            val tab = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { name(it) == "Stremio add-ons" }
+            focusNode(tab.id, name(tab)); press(Key.DirectionCenter)
+            assertReached(reach(), listOf("CloudStream extensions", "Nuvio plugins", "Import from my Stremio account", "Add from phone", "https", "Install", "Remove"))
+        } finally { prefs.edit().clear().commit() }
+    }
+
+    @Test fun `nuvio plugins with the remote - the box, a repository opened and closed, each plugin's switch`() {
+        val prefs = rule.activity.applicationContext.getSharedPreferences("nuvio_plugins", 0)
+        fun repo(n: Int) = """{"url":"https://r$n.example/manifest.json","name":"Repo $n","plugins":[{"id":"a","name":"Alpha $n","version":"1","filename":"a.js"},
+            {"id":"b","name":"Beta $n","version":"1","filename":"b.js","enabled":false}]}"""
+        prefs.edit().putString("repos", "[${repo(1)},${repo(2)}]").commit()
+        try {
+            show { ExtensionsScreen() }
+            val tab = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { name(it) == "Nuvio plugins" }
+            focusNode(tab.id, name(tab)); press(Key.DirectionCenter)
+            fun repos() = io.github.sherazi5110.cloudstream.NuvioPlugins.repos()
+            fun select(part: String) { val n = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { name(it).contains(part) }; assertTrue(part, focusNode(n.id, name(n))) }
+            assertReached(reach(), listOf("Add", "Add from phone", "Repo 1", "Repo 2", "Update", "Remove", "All plugins of Repo 1", "All plugins of Repo 2"))
+            assertTrue("closed while there are two", !nodes("Beta 2"))
+            select("Repo 2"); press(Key.DirectionCenter)
+            assertTrue("opened", nodes("Beta 2") && !nodes("Beta 1"))
+            assertReached(reach(), listOf("Alpha 2", "Beta 2"))
+            select("Beta 2"); press(Key.DirectionCenter)
+            org.junit.Assert.assertEquals(listOf(true, true), repos()[1].plugins.map { it.enabled })
+            assertTrue("the selection stays on the switch: ${focused()}", focused()?.contains("Beta 2") == true)
+            select("All plugins of Repo 2"); press(Key.DirectionCenter)
+            assertTrue("switched off, and its plugins put away", !repos()[1].enabled && !nodes("Beta 2"))
+            assertTrue("the selection stays: ${focused()}", focused()?.contains("All plugins of Repo 2") == true)
+        } finally { prefs.edit().clear().commit() }
+    }
+
     // ---------------------------------------------------------------- a title page's cast
 
     private val trail = mutableListOf<String>()

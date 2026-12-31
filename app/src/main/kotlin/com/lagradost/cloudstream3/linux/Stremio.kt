@@ -359,6 +359,9 @@ class StremioApi(private val addon: StremioAddons.Addon) : MainAPI() {
 
     private fun video(type: String, id: String) = JSONObject().put("type", type).put("id", id).toString()
 
+    /** Nuvio plugins search sites one after the other: they get longer than a single site's answer. */
+    override val loadLinksTimeoutMs: Long? get() = if (NuvioPlugins.repos().any { it.enabled }) maxOf(Settings.sourcesTimeoutSeconds * 1000L, 90_000L) else null
+
     override suspend fun loadLinks(
         data: String,
         isCasting: Boolean,
@@ -416,7 +419,9 @@ class StremioApi(private val addon: StremioAddons.Addon) : MainAPI() {
                 }
             }
         }
+        // Nuvio plugins look for the same film or episode.
+        val plugins = async { NuvioPlugins.Title.of(type, id)?.let { NuvioPlugins.links(it, subtitleCallback, callback) } == true }
         jobs.awaitAll()
-        found
+        plugins.await() || found
     }
 }

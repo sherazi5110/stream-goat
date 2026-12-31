@@ -87,7 +87,15 @@ class DiscoverApi : MainAPI() {
         val want = Want(d.optString("name"), d.optInt("year").takeIf { it > 0 }, d.optBoolean("series"),
             d.optInt("season").takeIf { it > 0 }, d.optInt("episode").takeIf { it > 0 })
         var found = 0
+        // A Stremio catalog among the extensions asks the Nuvio plugins too: each stream is listed once.
+        val seen = ConcurrentHashMap.newKeySet<String>()
         coroutineScope {
+            launch {
+                runCatching {
+                    val title = NuvioPlugins.Title(d.optString("imdb").takeIf { it.startsWith("tt") }, null, want.series, want.season, want.episode)
+                    NuvioPlugins.links(title, subtitleCallback) { l -> if (seen.add(l.url)) { origin[l.url] = l.source; found++; callback(l) } }
+                }
+            }
             targets().forEach { other ->
                 launch(Engine.dispatcher) {
                     withTimeoutOrNull(75_000) {
@@ -95,7 +103,7 @@ class DiscoverApi : MainAPI() {
                             val p = find(other, want) ?: return@runCatching
                             Engine.links(other, p.data).collect { e ->
                                 when (e) {
-                                    is LinkEvent.Link -> { origin[e.link.url] = other.name; found++; callback(e.link) }
+                                    is LinkEvent.Link -> if (seen.add(e.link.url)) { origin[e.link.url] = other.name; found++; callback(e.link) }
                                     is LinkEvent.Subtitle -> subtitleCallback(e.subtitle)
                                     else -> Unit
                                 }

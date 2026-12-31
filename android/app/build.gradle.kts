@@ -16,7 +16,7 @@ android {
         targetSdk = 36
         // CI passes the release tag (-PappVersion=7.0.0); local builds use the numbers below.
         // Test builds use this version: it must be above the latest release, or Android won't install it over it.
-        val version = (findProperty("appVersion") as String?)?.removePrefix("v")?.removePrefix("V") ?: "14.0.6"
+        val version = (findProperty("appVersion") as String?)?.removePrefix("v")?.removePrefix("V") ?: "14.0.7"
         versionName = version
         versionCode = version.let { v ->
             val (major, minor, patch) = (v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 } + listOf(0, 0, 0)).take(3)
@@ -55,6 +55,9 @@ android {
             keyPassword = System.getenv("CS_KEY_PASSWORD") ?: System.getenv("CS_KEYSTORE_PASSWORD")
         }
     }
+
+    // What Nuvio plugins run on (js/nuvio): the same files as in the computer app.
+    sourceSets["main"].assets.srcDir(rootProject.file("../app/src/main/resources/js"))
 
     buildTypes {
         release {
@@ -188,6 +191,8 @@ dependencies {
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
     // The YouTube and Music tabs: MeeTube's YouTube engine (sign-in with a code, feeds, playback), see ytengine/.
     implementation(project(":yt-youtubeapi"))
+    // Its JavaScript engine also runs Nuvio plugins (NuvioJs).
+    implementation(project(":yt-j2v8"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-rx3:1.10.2")
     // QR codes for "Add from phone" (scan with the phone's camera).
     implementation("com.google.zxing:core:3.5.3")

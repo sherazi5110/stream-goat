@@ -17,6 +17,8 @@ dependencies {
     implementation(project(":android-shim"))
     // YouTube, with the engine the Android app has.
     implementation(project(":yt-engine"))
+    // Nuvio plugins run in it, like the YouTube engine (NuvioJs).
+    implementation("io.github.dokar3:quickjs-kt-jvm:1.0.5")
     // Translates Dalvik bytecode (classes.dex inside .cs3) to JVM bytecode.
     implementation("de.femtopedia.dex2jar:dex-translator:2.4.38")
     implementation("org.ow2.asm:asm:9.10.1")

@@ -41,7 +41,7 @@ import kotlin.system.exitProcess
 
 object AppInfo {
     const val NAME = "Stream Goat"
-    const val VERSION = "14.0.6"
+    const val VERSION = "14.0.7"
     const val CREDIT = "Syed Ali Hamza"
 }
 
@@ -676,6 +676,7 @@ class AppWindow(val stage: Stage) : StackPane() {
                 runCatching { com.lagradost.cloudstream3.linux.StremioAddons.preinstall() }
                 // Google Drive backup: when something changed, every 5 minutes.
                 com.lagradost.cloudstream3.linux.CloudBackup.startAuto()
+                launch(Engine.dispatcher) { runCatching { com.lagradost.cloudstream3.linux.NuvioPlugins.autoUpdate() } }
                 if (failures.isNotEmpty()) {
                     Toasts.show("${failures.size} extension(s) failed to load", "Details" to { show(Tab.EXTENSIONS) }, 6.0)
                 }

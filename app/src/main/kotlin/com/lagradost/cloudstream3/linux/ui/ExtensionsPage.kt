@@ -7,6 +7,7 @@ import com.lagradost.cloudstream3.linux.PluginWrapper
 import com.lagradost.cloudstream3.linux.RepositoryData
 import com.lagradost.cloudstream3.linux.RepositoryManager
 import com.lagradost.cloudstream3.linux.LiveTv
+import com.lagradost.cloudstream3.linux.NuvioPlugins
 import com.lagradost.cloudstream3.linux.StremioAddons
 import com.lagradost.cloudstream3.linux.StremioApi
 import com.lagradost.cloudstream3.linux.statusName
@@ -112,10 +113,11 @@ class ExtensionsPage : StackPane(), Refreshable {
         VBox.setMargin(availableTitle, javafx.geometry.Insets(16.0, 0.0, 0.0, 0.0))
         val extensions = VBox(20.0, header, repoCard, filters, lists)
         val addons = StremioPane()
+        val nuvio = NuvioPane()
         val body = StackPane(extensions).apply { alignment = Pos.TOP_LEFT }
-        // Two kinds of sources: CloudStream extensions (repositories) and Stremio add-ons (manifest URLs).
-        val kind = ChipGroup { i -> body.children.setAll(if (i == 0) extensions else addons.also { it.render() }) }.apply {
-            setItems(listOf("CloudStream extensions", "Stremio add-ons"), 0)
+        // The kinds of sources: CloudStream extensions (repositories), Stremio add-ons (manifest URLs), Nuvio plugins.
+        val kind = ChipGroup { i -> body.children.setAll(when (i) { 0 -> extensions; 1 -> addons.also { it.render() }; else -> nuvio.also { it.render() } }) }.apply {
+            setItems(listOf("CloudStream extensions", "Stremio add-ons", "Nuvio plugins"), 0)
             id = "ext-kind"
         }
         val page = VBox(18.0, kind, body).pad(22.0, 36.0, 32.0, 36.0)
@@ -556,6 +558,82 @@ class StremioPane : VBox(18.0) {
         return hbox(14.0, *listOfNotNull(logo, text, tune, remove, toggle).toTypedArray()).apply {
             styleClass += "card"
             if (!a.enabled) opacity = 0.6
+        }
+    }
+}
+
+/** Nuvio plugins: add a repository by its address, switch its plugins on and off. */
+class NuvioPane : VBox(18.0) {
+    private val field = TextField().apply { promptText = "Repository address: https://…/manifest.json or its GitHub page"; id = "nuvio-address" }
+    private val list = VBox(18.0)
+    private val status = label("", "muted")
+    private var busy = false
+
+    init {
+        HBox.setHgrow(field, Priority.ALWAYS)
+        val add = button("Add repository", Icons.ADD, "btn-accent") { load(field.text) }
+        field.setOnAction { load(field.text) }
+        children.addAll(vbox(4.0, label("Nuvio plugins", "h2"), label(
+            "Nuvio plugins find streams for films and series. Their streams show in the source list of titles from Cinemeta, other Stremio catalogs and " +
+                "Discover. Stream Goat comes with no plugins and doesn't check them: add only ones you trust.", "muted").apply { isWrapText = true; maxWidth = 900.0 }),
+            vbox(10.0, label("ADD A PLUGIN REPOSITORY", "section-label"), hbox(10.0, field, add), status).apply { styleClass += "card" }, list)
+        var stop: (() -> Unit)? = null
+        sceneProperty().addListener { _, _, shown ->
+            stop?.invoke()
+            stop = if (shown == null) null else NuvioPlugins.onChange { javafx.application.Platform.runLater { render() } }
+        }
+    }
+
+    private fun load(address: String, name: String? = null) {
+        if (address.isBlank() || busy) return
+        busy = true
+        status.text = if (name == null) "Downloading the plugins…" else "Updating $name…"
+        status.styleClass.setAll("label", "muted")
+        ui.launch {
+            try {
+                val repo = withContext(Engine.dispatcher) { NuvioPlugins.add(address) }
+                if (name == null) field.clear()
+                status.text = if (name == null) "Added ${repo.name}: ${repo.plugins.size} plugins" else "${repo.name} is up to date"
+            } catch (t: Throwable) {
+                status.text = "Couldn't ${if (name == null) "add it" else "update $name"}: ${t.message ?: t}"
+                status.styleClass.setAll("label", "error-text")
+            } finally { busy = false }
+        }
+    }
+
+    fun render() {
+        val repos = NuvioPlugins.repos()
+        list.children.setAll(if (repos.isEmpty()) listOf(label("No plugin repositories yet. Paste one's address above.", "muted")) else repos.map { section(it) })
+    }
+
+    private fun section(repo: NuvioPlugins.Repo): Node {
+        val update = button(null, Icons.REFRESH, "btn-ghost") { load(repo.url, repo.name) }.tooltip("Update its plugins")
+        val remove = button(null, Icons.DELETE, "btn-ghost") {
+            Confirm.ask("Remove ${repo.name}?", "Its plugins go too. You can add it again with its address.", "Remove") { NuvioPlugins.remove(repo.url); Toasts.show("${repo.name} removed") }
+        }.tooltip("Remove")
+        val about = vbox(3.0, label(repo.name, "h3"), label(listOf(if (repo.enabled) "${repo.plugins.count { it.enabled }} of ${repo.plugins.size} plugins on" else "Off",
+            repo.description.ifBlank { repo.url }).joinToString(" · "), "faint", "small")).apply { HBox.setHgrow(this, Priority.ALWAYS); minWidth = 0.0 }
+        val head = hbox(10.0, about, update, remove, Switch(repo.enabled) { NuvioPlugins.setEnabled(repo, it) }).apply { alignment = Pos.CENTER_LEFT }
+        return VBox(10.0, head).apply { if (repo.enabled) children += repo.plugins.map { card(it) } }
+    }
+
+    private fun card(p: NuvioPlugins.Plugin): Node {
+        val logo = StackPane().apply {
+            styleClass += "addon-logo"
+            setMinSize(40.0, 40.0); setMaxSize(40.0, 40.0)
+            if (p.logo != null) children += ImageView().also { Images.load(it, p.logo, 40.0, 40.0) }
+            else children += label(p.name.filter { it.isLetterOrDigit() }.take(2).uppercase(), "bold")
+            roundedClip(this, 10.0)
+        }
+        val last = NuvioPlugins.lastRuns[p.id]
+        val text = vbox(3.0, hbox(8.0, label(p.name, "bold"), label(p.summary(), "faint", "small")), label(p.description, "muted", "small").apply { isManaged = p.description.isNotBlank() }).apply {
+            HBox.setHgrow(this, Priority.ALWAYS); minWidth = 0.0
+        }
+        val ran = label(last?.toString().orEmpty(), if (last?.error != null) "error-text" else "faint", "small").tooltip("The last time it was asked")
+        return hbox(14.0, logo, text, ran, Switch(p.enabled) { NuvioPlugins.setEnabled(listOf(p), it) }).apply {
+            styleClass += "card"
+            alignment = Pos.CENTER_LEFT
+            if (!p.enabled) opacity = 0.6
         }
     }
 }
