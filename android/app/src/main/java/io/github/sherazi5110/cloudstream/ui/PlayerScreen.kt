@@ -418,7 +418,7 @@ fun PlayerScreen(screen: Screen.Player) {
                     else { holdFrom?.let { if (c.speed == 2f) c.setRate(it) }; holdFrom = null }
                 }))
             if (c.buffering && c.error == null) Spinner(Modifier.fillMaxSize())
-            SlowNotice(c.slowWarning && c.error == null, Modifier.align(Alignment.TopCenter), onHide = { c.slowWarning = false },
+            SlowNotice(c.slowWarning && c.error == null, Modifier.align(Alignment.TopCenter).playerSafe(), onHide = { c.slowWarning = false },
                 onQuality = if (c.variants.size > 1) ({ sheet = Sheet.QUALITY }) else null, onSources = { sheet = Sheet.SOURCES })
             seekShown?.takeIf { !controls }?.let { ms ->
                 Text("${if (ms < 0) "−" else "+"}${abs(ms) / 1000} s  ·  ${clock(c.time / 1000.0)}" +
@@ -443,14 +443,15 @@ fun PlayerScreen(screen: Screen.Player) {
             }
             if (locked) {
                 AnimatedVisibility(controls, Modifier.align(Alignment.TopEnd), enter = fadeIn(), exit = fadeOut()) {
-                    RoundIcon(Icons.Filled.Lock, "Unlock", Modifier.padding(24.dp)) { locked = false; poke++ }
+                    RoundIcon(Icons.Filled.Lock, "Unlock", Modifier.playerSafe().padding(24.dp)) { locked = false; poke++ }
                 }
             } else AnimatedVisibility(controls && !inPip(), enter = fadeIn(), exit = fadeOut()) {
                 Controls(c, liveChannel, sheetOpen = sheet != null, onSheet = { sheet = it }, onLock = { locked = true; poke++ }, poke = { poke++ })
             }
             val seg = c.activeSegment
+            val upright = !isTv && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
             if (countdownLeft > 0) {
-                NextEpisodeCard(c, countdownLeft, Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 110.dp),
+                NextEpisodeCard(c, countdownLeft, Modifier.align(Alignment.BottomEnd).playerSafe().padding(start = 16.dp, end = if (upright) 16.dp else 36.dp, bottom = 110.dp),
                     onPlay = playNext, onCancel = { countdownCancelled = true })
             } else if (seg != null && !locked) {
                 // TV: selected as soon as it appears (with the controls showing too), so OK skips.
@@ -458,7 +459,7 @@ fun PlayerScreen(screen: Screen.Player) {
                 // Not while a panel is open: it took the remote away from the panel's list.
                 if (isTv) LaunchedEffect(seg, sheet == null) { if (sheet == null) { delay(50); runCatching { skipFocus.requestFocus() } } }
                 PillButton(seg.kind.label + (if (isTv) "  (OK)" else ""), Icons.Filled.SkipNext,
-                    Modifier.align(Alignment.BottomEnd).padding(end = 36.dp, bottom = 110.dp).focusRequester(skipFocus), primary = false) { c.skipSegment() }
+                    Modifier.align(Alignment.BottomEnd).playerSafe().padding(start = 16.dp, end = if (upright) 16.dp else 36.dp, bottom = 110.dp).focusRequester(skipFocus), primary = false) { c.skipSegment() }
             }
         }
 
@@ -466,7 +467,7 @@ fun PlayerScreen(screen: Screen.Player) {
             bannerTick.let { }
             if (!controls && sheet == null && !liveList && !liveMenu && System.currentTimeMillis() < bannerUntil)
                 // After a channel change: the channel's info in the top corner, where the player shows it too.
-                Column(Modifier.align(Alignment.TopStart).widthIn(max = 620.dp), horizontalAlignment = Alignment.Start) {
+                Column(Modifier.align(Alignment.TopStart).playerSafe().widthIn(max = 620.dp), horizontalAlignment = Alignment.Start) {
                     ChannelBanner(liveChannel, liveChannels, c.measured, Modifier)
                     if (isTv) Text("OK  controls     ◀  channels     ▲ ▼  change channel", style = MaterialTheme.typography.labelMedium,
                         color = Color.White.copy(alpha = 0.7f), modifier = Modifier.padding(start = 28.dp))
@@ -524,7 +525,7 @@ internal fun SlowNotice(shown: Boolean, modifier: Modifier, onHide: () -> Unit, 
         if (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600) {
             Column(Modifier.padding(top = 72.dp, start = 12.dp, end = 12.dp).then(box), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(text, style = MaterialTheme.typography.bodyMedium)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
+                androidx.compose.foundation.layout.FlowRow(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
             }
         } else Row(Modifier.padding(top = 72.dp).widthIn(max = 640.dp).then(box),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -695,12 +696,12 @@ private fun Controls(c: PlayerController, live: io.github.sherazi5110.cloudstrea
     LaunchedEffect(Unit) { while (true) { now = System.currentTimeMillis(); delay(15_000) } }
     val timeFormat = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
 
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 0.3f to Color.Transparent, 0.65f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f)))) {
-        // Top: back, title, lock, clock.
-        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-            RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back") { Nav.back() }
-            live?.let { Spacer(Modifier.width(12.dp)); ChannelLogo(it, 40.dp) }
-            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.7f), 0.3f to Color.Transparent, 0.65f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))).playerSafe()) {
+        // A phone held upright (about 360 dp): the buttons and the clock left the title no room at all. There it has a
+        // line of its own under them, and the glitch report (also a shake away) and the "ends at" time make way.
+        val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+        val title: @Composable (Modifier) -> Unit = { m ->
+            Column(m) {
                 Text(c.response.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 // Live TV: what's on now and up next in the same line (the rest of the player is the films' one).
                 val liveLine = live?.let { ch ->
@@ -713,9 +714,13 @@ private fun Controls(c: PlayerController, live: io.github.sherazi5110.cloudstrea
                 }
                 sub?.let { Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1) }
             }
-            // A phone held upright (about 360 dp): the buttons and the clock left the title no room at all. There the
-            // glitch report (also a shake away) and the "ends at" time make way.
-            val narrow = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600
+        }
+        // Top: back, title, lock, clock.
+        Column {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+            RoundIcon(Icons.AutoMirrored.Filled.ArrowBack, "Back") { Nav.back() }
+            live?.let { Spacer(Modifier.width(12.dp)); ChannelLogo(it, 40.dp) }
+            if (narrow) Spacer(Modifier.weight(1f)) else title(Modifier.weight(1f).padding(start = 12.dp))
             // Report a glitch: a picture of the player as it is now, the source playing and the last steps.
             val reportCtx = androidx.compose.ui.platform.LocalContext.current
             if (!narrow) RoundIcon(Icons.Filled.BugReport, "Report a glitch", Modifier.padding(end = 8.dp)) {
@@ -747,6 +752,8 @@ private fun Controls(c: PlayerController, live: io.github.sherazi5110.cloudstrea
             val ends = if (c.length > 0 && !c.isLive && !narrow) " · ends ${timeFormat.format(Date(now + ((c.length - c.time) / c.speed).toLong()))}" else ""
             Text(timeFormat.format(Date(now)) + ends, style = MaterialTheme.typography.titleSmall, maxLines = 1, softWrap = false,
                 modifier = Modifier.padding(start = 12.dp))
+        }
+        if (narrow) title(Modifier.fillMaxWidth().padding(horizontal = 24.dp))
         }
         // Middle: −10 · play/pause · +10
         Row(Modifier.align(Alignment.Center), horizontalArrangement = Arrangement.spacedBy(48.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -842,7 +849,8 @@ private fun LoadingOverlay(c: PlayerController, onChoose: () -> Unit) {
             }
             if (c.searching || c.current != null) LinearProgressIndicator(Modifier.fillMaxWidth().padding(vertical = 10.dp), color = Palette.accent, trackColor = Color.White.copy(alpha = 0.15f))
             else Spacer(Modifier.height(24.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 12.dp)) {
+            androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.padding(top = 12.dp)) {
                 // While a source is starting, "Play now" would only restart it: offer the next one instead. One button
                 // that changes its words, so the remote's selection stays on it (two buttons swapped dropped it).
                 if (c.current != null || c.links.isNotEmpty()) {
@@ -883,7 +891,7 @@ private fun SheetPanel(sheet: Sheet, c: PlayerController, modifier: Modifier, on
     val first = remember { FocusRequester() }
     val empty = remember { FocusRequester() }
     FocusOverlay("player panel") { trap ->
-    Column(trap.then(modifier).fillMaxHeight().width(340.dp).glassPanel(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp), blur = false).padding(vertical = 16.dp)) {
+    Column(trap.then(modifier).fillMaxHeight().widthIn(max = 340.dp).fillMaxWidth().glassPanel(androidx.compose.foundation.shape.RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp), blur = false).panelSafe().padding(vertical = 16.dp)) {
         Text(sheet.title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp))
         data class Option(val label: String, val detail: String?, val selected: Boolean, val action: () -> Unit)
         val exo = c.engine.kind == io.github.sherazi5110.cloudstream.player.EngineKind.EXO
@@ -1042,7 +1050,8 @@ private fun LiveChannelList(list: List<io.github.sherazi5110.cloudstream.LiveTv.
     val first = remember { FocusRequester() }
     LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
     FocusOverlay("channel list") { trap ->
-        Column(trap.then(modifier).fillMaxHeight().width(420.dp).background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.88f), Color.Black.copy(alpha = 0.55f))))
+        Column(trap.then(modifier).fillMaxHeight().widthIn(max = 420.dp).fillMaxWidth().background(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.88f), Color.Black.copy(alpha = 0.55f))))
+            .playerSafe(androidx.compose.foundation.layout.WindowInsetsSides.Start + androidx.compose.foundation.layout.WindowInsetsSides.Vertical)
             .padding(vertical = 16.dp)) {
             Text("Channels", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp))
             val keys = remember(list) { uniqueKeys(list) { it.key } }

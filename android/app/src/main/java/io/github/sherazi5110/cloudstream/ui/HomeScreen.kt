@@ -34,9 +34,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.width
@@ -547,9 +544,9 @@ private fun HeroInfo(state: HomeState, titles: List<SearchResponse>, height: and
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), firstFocus = bannerFocus,
             // Below the top bar and the source / search buttons.
             maxHeight = height - 12.dp - TopNavHeight - 56.dp -
-                androidx.compose.foundation.layout.WindowInsets.statusBars.asPaddingValues().calculateTopPadding())
+                topSafeHeight())
         // Drawn after the ring, so they're on top of it and keep their taps.
-        Row(Modifier.statusBarsPadding().padding(start = 48.dp, top = TopNavHeight - 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.topSafe().padding(start = 48.dp, top = TopNavHeight - 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             SourcePicker(state)
             HomeSearchButton()
             EditCatalogsButton(state)

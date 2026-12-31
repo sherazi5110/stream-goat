@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -103,7 +102,7 @@ fun ExtensionsScreen() {
     var kind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     val shownInstalled = remember(installed, query) { installed.filter { matches(query, it.name ?: it.internalName, it.internalName) } }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().topSafe()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("Extensions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             if (busy) Spinner(Modifier.size(32.dp))

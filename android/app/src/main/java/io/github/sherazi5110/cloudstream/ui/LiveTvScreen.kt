@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
@@ -543,7 +542,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
 private fun LiveBanner(c: LiveTv.Channel, number: Int, now: Long, guideVersion: Int, favourite: Boolean, wide: Boolean, onWatch: () -> Unit, onFavourite: () -> Unit) {
     val (cur, next) = remember(c, now, guideVersion) { LiveTv.nowNext(c, now) }
     val time = remember { DateFormat.getTimeInstance(DateFormat.SHORT) }
-    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 20.dp, bottom = 8.dp)
+    Column(Modifier.fillMaxWidth().topSafe().padding(top = 20.dp, bottom = 8.dp)
         .background(Brush.horizontalGradient(listOf(Palette.accent.copy(alpha = 0.10f), Color.Transparent)), RoundedCornerShape(16.dp)).padding(if (wide) 8.dp else 4.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             LiveBadge(label = LiveTv.webPage(c)?.let { "LIVE · ${it.uppercase()}" } ?: "LIVE")

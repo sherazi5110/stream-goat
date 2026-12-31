@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
@@ -198,6 +199,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
         Column(Modifier.onFocusChanged { inside = it.hasFocus }.then(trap)
             .onPreviewKeyEvent { if (inside && it.type == androidx.compose.ui.input.key.KeyEventType.KeyDown) parked = false; false }
             .fillMaxWidth().fillMaxHeight(0.8f).glassPanel(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp), blur = false)
+            .playerSafe(androidx.compose.foundation.layout.WindowInsetsSides.Horizontal + androidx.compose.foundation.layout.WindowInsetsSides.Bottom)
             .pointerInput(Unit) { detectTapGestures { } }.padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
             Box(Modifier.align(Alignment.CenterHorizontally).width(44.dp).padding(bottom = 10.dp).background(Palette.muted.copy(alpha = 0.5f), RoundedCornerShape(3.dp)).padding(vertical = 2.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -210,7 +212,7 @@ fun SourcesPanel(all: List<ExtractorLink>, currentUrl: String?, searching: Boole
             header()
             val chipsFocus = remember { FocusRequester() }
             val searchFocus = remember { FocusRequester() }
-            OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search: hindi, english, 1080p, a server's name…") },
+            OutlinedTextField(query, { query = it }, singleLine = true, placeholder = { Text("Search: hindi, english, 1080p, a server's name…", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                 leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(50),
                 colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Palette.surfaceHigh, focusedContainerColor = Palette.surfaceHigh,
                     unfocusedBorderColor = Color.Transparent, focusedBorderColor = Palette.accent),

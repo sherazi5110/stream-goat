@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.material.icons.filled.SwapVert
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -128,12 +128,14 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
         val w = activity?.window
         val ctl = w?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
         if (full) {
+            fillsScreen = true
             ctl?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             ctl?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (phoneSized) activity?.requestedOrientation = if (tallVideo) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         onDispose {
             if (full) {
+                fillsScreen = false
                 ctl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                 activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
@@ -337,7 +339,7 @@ internal fun YtWatchLayout(wide: Boolean, keys: Modifier, stage: @Composable (Mo
     val header: @Composable () -> Unit = { CommentsHeader(side, comments, first) { onOpen(false) } }
     val filters: @Composable () -> Unit = { NextFilters(named.map { it.first }, only) { only = it } }
 
-    if (wide) Row(Modifier.fillMaxSize().then(keys).statusBarsPadding().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    if (wide) Row(Modifier.fillMaxSize().then(keys).topSafe().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         LazyColumn(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item(key = "stage") { stage(Modifier.fillMaxWidth()) }
             item(key = "details") { details() }
@@ -353,7 +355,7 @@ internal fun YtWatchLayout(wide: Boolean, keys: Modifier, stage: @Composable (Mo
                 else LazyColumn(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = nextList)
             }
         }
-    } else LazyColumn(Modifier.fillMaxSize().then(keys).statusBarsPadding().then(if (open) Modifier.readThrough(listState) else Modifier), state = listState, contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 100.dp + LocalBottomInset.current),
+    } else LazyColumn(Modifier.fillMaxSize().then(keys).topSafe().then(if (open) Modifier.readThrough(listState) else Modifier), state = listState, contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 100.dp + LocalBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "stage") { stage(Modifier.fillMaxWidth()) }
         item(key = "details") { details() }
@@ -375,7 +377,7 @@ internal fun YtWatchLayout(wide: Boolean, keys: Modifier, stage: @Composable (Mo
 private fun NextFilters(names: List<String>, only: String?, onPick: (String?) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Up next", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 2.dp))
-        if (names.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (names.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(if (isWide) Modifier else Modifier.bleed(12.dp), contentPadding = PaddingValues(horizontal = if (isWide) 4.dp else 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             item(key = "all") { Chip("All", only == null, compact = true) { onPick(null) } }
             names.forEach { n -> item(key = "g$n") { Chip(n, only == n, compact = true) { onPick(n) } } }
         }
@@ -389,7 +391,7 @@ private fun NextShelf(shown: List<Yt.Item>, only: String?, cardWidth: androidx.c
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         filters()
         androidx.compose.runtime.key(only) {
-            androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            androidx.compose.foundation.lazy.LazyRow(if (isWide) Modifier else Modifier.bleed(12.dp), contentPadding = PaddingValues(horizontal = if (isWide) 4.dp else 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 shown.forEach { v -> item(key = v.videoId) { VideoCard(v, tall = false, Modifier.width(cardWidth)) { onPlay(v) } } }
             }
         }
@@ -415,7 +417,9 @@ private fun CommentsHeader(side: YtSide, comments: YtComments, first: androidx.c
         Text("Comments", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         side.commentCount?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Palette.muted, maxLines = 1) }
         Spacer(Modifier.weight(1f))
-        if (side.canSort) {
+        // Beside "Comments" and ✕ a small phone has room for one chip: the order now, a tap changes it.
+        if (side.canSort && smallPhone) Chip(if (comments.newest) "Newest" else "Top", false, icon = androidx.compose.material.icons.Icons.Filled.SwapVert, compact = true) { comments.sort(!comments.newest) }
+        else if (side.canSort) {
             Chip("Top", !comments.newest, compact = true) { comments.sort(false) }
             Chip("Newest", comments.newest, compact = true) { comments.sort(true) }
         }

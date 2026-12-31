@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -168,7 +167,7 @@ fun SportsScreen() {
     val upcoming = remember(all) { val now = System.currentTimeMillis(); all.filter { it.upcoming && it.start > now - 3 * 3600_000L }.sortedBy { it.start } }
     val results = remember(all) { all.filter { it.finished }.sortedByDescending { it.start } }
     val edge = if (isWide) 28.dp else 14.dp
-    val cardWidth = if (isWide) 420.dp else 320.dp
+    val cardWidth = if (isWide) 420.dp else minOf(320.dp, (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 28).dp)
     val zone = java.time.ZoneId.systemDefault()
     // The schedule's day (the week strip), today at first.
     var day by remember { mutableStateOf(java.time.LocalDate.now(zone)) }
@@ -176,12 +175,12 @@ fun SportsScreen() {
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + LocalBottomInset.current)) {
         item(key = "top") {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 10.dp)) {
+            Column(Modifier.fillMaxWidth().topSafe().padding(top = 10.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = edge), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text("Let's get started", style = MaterialTheme.typography.bodyMedium)
                         Text("CHOOSE THE GAME", fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = if (isWide) 34.sp else 28.sp,
-                            letterSpacing = (-0.5).sp)
+                            lineHeight = if (isWide) 40.sp else 32.sp, letterSpacing = (-0.5).sp)
                     }
                     if (s.loading) Text("Updating…", style = MaterialTheme.typography.labelMedium, color = Palette.muted)
                     else PillButton("Refresh", Icons.Filled.Refresh, primary = false, compact = true) { scope.launch { s.refresh(); s.loadNews(force = true) } }
@@ -464,11 +463,15 @@ private fun LeagueList(league: String, list: List<Sports.Match>, modifier: Modif
                     Text("vs", style = MaterialTheme.typography.labelSmall, color = Palette.muted, modifier = Modifier.padding(horizontal = 8.dp))
                     Crest(m.sides[1], 34.dp)
                     val favs = SportsFavourites.teams
-                    Text(m.sides.take(2).joinToString("  ·  ") { (if (it.name in favs) "★ " else "") + it.name }, style = MaterialTheme.typography.bodyMedium, color = Palette.text, maxLines = 1,
+                    // A phone: a name a line (on one line only the first team could be read).
+                    if (!isWide) Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                        m.sides.take(2).forEach { Text((if (it.name in favs) "★ " else "") + it.name, style = MaterialTheme.typography.bodyMedium, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                    } else Text(m.sides.take(2).joinToString("  ·  ") { (if (it.name in favs) "★ " else "") + it.name }, style = MaterialTheme.typography.bodyMedium, color = Palette.text, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 12.dp))
                 } else Text(m.title, style = MaterialTheme.typography.bodyMedium, color = Palette.text, maxLines = 1, modifier = Modifier.weight(1f))
                 val right = when {
-                    m.live -> "LIVE " + (m.minute?.let { "$it'" } ?: "")
+                    // A phone: the red minute alone, so the names keep their room.
+                    m.live -> m.minute?.let { if (isWide) "LIVE $it'" else "$it'" } ?: "LIVE"
                     m.finished && m.sides.size == 2 -> "${m.sides[0].score.orEmpty()} : ${m.sides[1].score.orEmpty()}"
                     m.finished -> m.status
                     else -> java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(m.start))

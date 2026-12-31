@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -99,7 +98,7 @@ fun WebPlayerScreen(screen: Screen.WebPlayer) {
     }
 
     // Clear of a camera notch, so the player's corner buttons can be touched.
-    Box(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.displayCutout)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).playerSafe()) {
         val created = remember(c.key) {
             runCatching {
                 WebView(App.context).apply {

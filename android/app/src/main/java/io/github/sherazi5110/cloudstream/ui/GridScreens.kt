@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.foundation.background
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -68,10 +68,10 @@ import androidx.compose.runtime.snapshotFlow
 /** A title bar with a back arrow, for pushed screens. */
 @Composable
 fun BackBar(title: String, modifier: Modifier = Modifier) {
-    Row(modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.topSafe().padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White,
             modifier = Modifier.size(44.dp).card(CircleShape) { Nav.back() }.padding(10.dp))
-        Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+        Text(title, style = if (smallPhone) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp))
     }
 }
 
@@ -195,7 +195,7 @@ fun SearchScreen() {
 
     // Say it instead of typing: the words become the search.
     val voice = rememberVoiceInput("Say a film or show") { said -> submit(said) }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().topSafe()) {
         Column(Modifier.onFocusChanged { topFocused = it.hasFocus }) {
         OutlinedTextField(
             // The text being typed (the search that ran is Nav.searchSubmitted).
@@ -298,7 +298,7 @@ fun LibraryScreen() {
     // The tabs say when the selection is back on them: else Back, pressed there after a visit to the list, did nothing
     // the first time.
     val (content, header) = backToHeaderPair(tabFocus)
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().topSafe()) {
         Row(header.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // Local files: phones and tablets with the 64-bit app only (not on TVs or the armeabi-v7a APK).
             (listOf("My list", "History", "Downloads") + listOfNotNull("Local files".takeIf { io.github.sherazi5110.cloudstream.LocalLibrary.available })).forEachIndexed { i, label ->

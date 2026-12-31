@@ -26,7 +26,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -164,14 +163,14 @@ private fun Browse() {
 @Composable
 private fun FilterBar(wide: Boolean) {
     val tabs: @Composable () -> Unit = {
-        Row(Modifier.clip(RoundedCornerShape(50)).background(Palette.surface).border(1.dp, Line, RoundedCornerShape(50)).padding(3.dp),
+        Row(Modifier.then(if (wide) Modifier else Modifier.fillMaxWidth()).clip(RoundedCornerShape(50)).background(Palette.surface).border(1.dp, Line, RoundedCornerShape(50)).padding(3.dp),
             horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             listOf("discover" to "Discover", "following" to "Following", "history" to "History").forEach { (k, l) ->
                 val on = PodcastUi.page == k && PodcastUi.searched.isBlank()
-                Text(l, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Color(0xFF14181A) else Palette.muted, maxLines = 1, softWrap = false,
-                    modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Color.White else Color.Transparent)
+                Text(l, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Color(0xFF14181A) else Palette.muted, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    modifier = (if (wide) Modifier else Modifier.weight(l.length + 4f)).clip(RoundedCornerShape(50)).background(if (on) Color.White else Color.Transparent)
                         .card(RoundedCornerShape(50), focusScale = 1.04f) { PodcastUi.page = k; PodcastUi.searched = ""; PodcastUi.query = ""; PodcastUi.open = null }
-                        .padding(horizontal = 14.dp, vertical = 6.dp))
+                        .padding(horizontal = if (wide) 14.dp else 4.dp, vertical = if (wide) 6.dp else 9.dp))
             }
         }
     }
@@ -195,8 +194,8 @@ private fun FilterBar(wide: Boolean) {
         if (PodcastPlayer.episode != null) PodcastPill(Modifier.weight(1f, fill = false))
         search(Modifier.width(if (PodcastPlayer.episode != null) 240.dp else 300.dp))
     } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // A narrow window: the tabs scroll sideways instead of breaking a word over two lines.
-        Box(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState())) { tabs() }
+        // Side by side over the whole width, each name on one line however narrow the window.
+        CappedText { tabs() }
         search(Modifier.fillMaxWidth())
     }
 }
@@ -204,7 +203,9 @@ private fun FilterBar(wide: Boolean) {
 @Composable
 private fun TopicChips() {
     val topics = listOf<Pair<String?, String>>(null to "All", "video" to "Video podcasts") + Podcasts.genres.map { it.first to it.second }
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    // To the screen's edges where the page has a margin of its own.
+    val margin = if (docked) 0.dp else 14.dp
+    LazyRow(Modifier.bleed(margin), contentPadding = PaddingValues(horizontal = margin), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         items(topics, key = { it.first ?: "all" }) { (id, name) ->
             val on = PodcastUi.topic == id
             Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (on) ChosenText else Palette.muted,
@@ -669,7 +670,7 @@ private fun FullPodcastPlayer(modifier: Modifier = Modifier) {
     androidx.compose.runtime.CompositionLocalProvider(LocalPlayFocus provides playFocus) {
     Box(modifier.fillMaxSize().coverBackground()
         // Taps on empty parts don't reach the page under it.
-        .pointerInput(Unit) { detectTapGestures { } }.statusBarsPadding()) {
+        .pointerInput(Unit) { detectTapGestures { } }.topSafe().sideSafe()) {
         Column(Modifier.fillMaxSize().padding(horizontal = if (wide) 40.dp else 16.dp).padding(top = 12.dp, bottom = 12.dp + LocalBottomInset.current)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 RoundButton(Icons.Filled.KeyboardArrowDown, "Close player", size = 44.dp) { PodcastUi.sheet = false; PodcastUi.subsFull = false }

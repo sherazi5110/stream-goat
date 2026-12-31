@@ -70,8 +70,10 @@ fun AppLogsSection() {
         Text("Smoothness", style = MaterialTheme.typography.titleMedium)
         Text("Frames the app drew and how many came late (a late frame is a stutter). Press Reset, move around for a minute, then Refresh.",
             style = MaterialTheme.typography.bodySmall, color = Palette.muted)
+        // A phone: on its own line, the buttons left it one word per line.
+        if (!isWide) Text(smooth, style = MaterialTheme.typography.bodyLarge)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-            Text(smooth, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
+            if (isWide) Text(smooth, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             PillButton("Refresh", null, primary = false, compact = true) { smooth = io.github.sherazi5110.cloudstream.Smoothness.report() }
             PillButton("Reset", null, primary = false, compact = true) { io.github.sherazi5110.cloudstream.Smoothness.reset(); smooth = io.github.sherazi5110.cloudstream.Smoothness.report() }
         }

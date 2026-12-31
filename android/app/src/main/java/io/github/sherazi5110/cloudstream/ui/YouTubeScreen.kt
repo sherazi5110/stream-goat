@@ -1,5 +1,7 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -242,7 +244,7 @@ fun YouTubeScreen() {
             // A channel has a page of its own, with its own bar.
             if (page is YtPage.Channel) { ChannelPage(page, scope, wide) { signingIn = true }; return@Column }
             TopRow(onHome && wide, onSignIn = { signingIn = true })
-            if (!wide) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!wide) LazyRow(Modifier.bleed(edge), contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 YtTab.sections.forEach { (name, icon) ->
                     item { Chip(name, (page as? YtPage.Section)?.name == name, compact = true, icon = icon) { YtTab.section(name) } }
                 }
@@ -265,7 +267,7 @@ fun YouTubeScreen() {
                 }
             } else title?.let { Text(it, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             // Phones: Home's chips under the search (TVs and tablets have them inside the search bar).
-            if (onHome && !wide) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (onHome && !wide) LazyRow(Modifier.bleed(edge), contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item { Chip("All", YtTab.homeChip == null, compact = true) { YtTab.homeChip = null } }
                 YtTab.homeChips.forEach { (label, p) -> item { Chip(label, YtTab.homeChip == p, compact = true) { YtTab.homeChip = p } } }
             }
@@ -282,13 +284,15 @@ fun YouTubeScreen() {
 @Composable
 private fun Rail(page: YtPage) {
     val shape = RoundedCornerShape(50)
-    Column(Modifier.width(if (isTv) 76.dp else 68.dp).fillMaxHeight().padding(bottom = 16.dp)
-        .barGlass(shape).padding(vertical = 20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    // A phone held sideways hasn't the height for every icon: there they scroll.
+    val low = lowScreen
+    Column(Modifier.width(if (isTv) 76.dp else 68.dp).fillMaxHeight().padding(bottom = if (low) 8.dp else 16.dp)
+        .barGlass(shape).then(if (low) Modifier.clip(shape).verticalScroll(rememberScrollState()) else Modifier).padding(vertical = if (low) 10.dp else 20.dp),
+        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(if (low) 4.dp else 12.dp)) {
         YtTab.sections.forEach { (name, icon) ->
             RailIcon(icon, name, (page as? YtPage.Section)?.name == name) { YtTab.section(name) }
         }
-        Spacer(Modifier.weight(1f))
+        if (!low) Spacer(Modifier.weight(1f))
         RailIcon(Icons.Filled.Settings, "YouTube settings", false) {
             Nav.open(Screen.SettingsPage(Section.YOUTUBE.name))
         }
@@ -336,9 +340,12 @@ private fun TopRow(chips: Boolean, onSignIn: () -> Unit) {
         if (isWide || isTv) YtTopPill(Modifier.weight(0.42f, fill = false))
         RoundButton(Icons.Filled.Refresh, "Refresh", size = 48.dp) { YtTab.refresh() }
         Box {
-            if (Yt.signedIn) Chip(Yt.accountName ?: "You", false, icon = Icons.Filled.AccountCircle) { menu = true }
+            // A phone: the name would leave the search box no room.
+            if (!isWide && !isTv && (Yt.signedIn || smallPhone)) RoundButton(Icons.Filled.AccountCircle, if (Yt.signedIn) Yt.accountName ?: "You" else "Sign in", size = 48.dp) { if (Yt.signedIn) menu = true else onSignIn() }
+            else if (Yt.signedIn) Chip(Yt.accountName ?: "You", false, icon = Icons.Filled.AccountCircle) { menu = true }
             else Chip("Sign in", false, icon = Icons.Filled.AccountCircle) { onSignIn() }
             DropdownMenu(menu, { menu = false }) {
+                if (!isWide && !isTv) Yt.accountName?.let { Text(it, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
                 DropdownMenuItem(text = { Text("Your playlists (Watch later, Liked videos)") }, onClick = { menu = false; YtTab.section("Playlists") })
                 DropdownMenuItem(text = { Text("Sign out") }, onClick = {
                     menu = false

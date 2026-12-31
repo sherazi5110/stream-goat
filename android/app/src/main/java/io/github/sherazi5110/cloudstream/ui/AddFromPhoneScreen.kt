@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.layout.widthIn
 import android.graphics.Bitmap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -63,19 +63,18 @@ fun AddFromPhoneScreen() {
         onDispose { PhoneLink.stop() }
     }
     val wide = isWide
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxSize().topSafe().padding(horizontal = 24.dp, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconAction(Icons.AutoMirrored.Filled.ArrowBack, "Back") { Nav.back() }
             Text("Add from your phone", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(start = 8.dp))
         }
-        val url = PhoneLink.qrUrl
         val info: @Composable () -> Unit = {
             Column(Modifier.padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Step("1", "Scan the code with your phone's camera. The phone must be on the same Wi-Fi as this TV.")
+                Step("1", "Scan the code with your phone's camera. The phone must be on the same Wi-Fi as this ${if (isTv) "TV" else "device"}.")
                 Step("2", "Paste a Stremio add-on link (…/manifest.json or stremio://…) or a CloudStream repository: its link, a cloudstreamrepo:// link or a shortcode. Then tap Send to TV.")
                 Step("3", "Press Add below. Nothing is installed until you do.")
                 when {
-                    noNetwork -> Text("This TV isn't connected to a home network (Wi-Fi or Ethernet), so a phone can't reach it.",
+                    noNetwork -> Text("This ${if (isTv) "TV" else "device"} isn't connected to a home network (Wi-Fi or Ethernet), so a phone can't reach it.",
                         style = MaterialTheme.typography.bodyMedium, color = Palette.error)
                     !PhoneLink.running -> Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(if (PhoneLink.stoppedForWrongCodes) "Stopped after too many wrong codes." else "Stopped after 10 minutes.",
@@ -92,6 +91,8 @@ fun AddFromPhoneScreen() {
             }
         }
         val qr: @Composable () -> Unit = {
+            // Read here: inside the list it wasn't drawn again when the address came.
+            val url = PhoneLink.qrUrl
             if (url != null) {
                 val bitmap = remember(url) { qrBitmap(url, 480).asImageBitmap() }
                 Image(bitmap, "QR code to open the page on your phone", Modifier.size(if (wide) 240.dp else 200.dp)
@@ -101,14 +102,19 @@ fun AddFromPhoneScreen() {
         if (wide) Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(32.dp)) {
             qr()
             Box(Modifier.weight(1f)) { info() }
-        } else Column(Modifier.padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            qr(); info()
         }
-        SectionTitle(if (PhoneLink.received.isEmpty()) "Waiting for your phone…" else "From your phone", Modifier.padding(top = 16.dp))
+        val title: @Composable () -> Unit = { SectionTitle(if (PhoneLink.received.isEmpty()) "Waiting for your phone…" else "From your phone", Modifier.padding(top = 16.dp)) }
+        if (wide) title()
         LazyColumn(contentPadding = PaddingValues(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            // A phone: the code and the steps scroll with what arrives (they left the list no room on a short screen).
+            if (!wide) item(key = "steps") {
+                Column(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) { qr(); info(); title() }
+            }
             uniqueItems(PhoneLink.received, key = { it.id }) { item ->
-                Row(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp)).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
+                // A phone: the buttons under the link (beside it they took all the room).
+                val row = Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp)).padding(14.dp)
+                val about: @Composable (Modifier) -> Unit = { m ->
+                    Column(m) {
                         Text(item.kind.label, style = MaterialTheme.typography.labelMedium, color = Palette.accentText)
                         Text(item.text, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
                         val note = when (item.state) {
@@ -120,6 +126,8 @@ fun AddFromPhoneScreen() {
                         }
                         note?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = if (item.state == PhoneLink.FAILED) Palette.error else Palette.muted) }
                     }
+                }
+                val buttons: @Composable () -> Unit = {
                     when (item.state) {
                         PhoneLink.WAITING, PhoneLink.FAILED -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PillButton(if (item.state == PhoneLink.FAILED) "Try again" else "Add", Icons.Filled.Add, compact = true) { scope.launch { PhoneLink.add(item) } }
@@ -132,6 +140,8 @@ fun AddFromPhoneScreen() {
                         else -> Unit
                     }
                 }
+                if (wide) Row(row, verticalAlignment = Alignment.CenterVertically) { about(Modifier.weight(1f)); buttons() }
+                else Column(row, verticalArrangement = Arrangement.spacedBy(10.dp)) { about(Modifier.fillMaxWidth()); buttons() }
             }
         }
     }
@@ -140,7 +150,8 @@ fun AddFromPhoneScreen() {
 @Composable
 private fun Step(n: String, text: String) {
     Row(verticalAlignment = Alignment.Top) {
-        Text(n, color = Palette.onAccent, fontWeight = FontWeight.Bold, modifier = Modifier.background(Palette.accent, RoundedCornerShape(50)).padding(horizontal = 9.dp, vertical = 2.dp))
-        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 10.dp).width(560.dp))
+        Text(n, color = Palette.onAccent, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+            modifier = Modifier.background(Palette.accent, RoundedCornerShape(50)).widthIn(min = 28.dp).padding(vertical = 2.dp))
+        Text(text, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 10.dp).weight(1f, fill = false).widthIn(max = 560.dp))
     }
 }

@@ -561,7 +561,9 @@ fun PillButton(
     ) {
         val ink = if (primary) Palette.onAccent else Palette.text
         icon?.let { Icon(it, null, tint = ink, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // A phone: a long name takes a second line rather than losing its end.
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = if (isTv || ' ' !in text) 1 else 2, overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -590,7 +592,7 @@ fun Chip(
     ) {
         val ink = if (selected) Palette.onAccent else Palette.text
         icon?.let { Icon(it, null, tint = ink, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }
-        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = if (isTv || ' ' !in label) 1 else 2, overflow = TextOverflow.Ellipsis)
     }
 }
 

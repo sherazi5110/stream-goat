@@ -124,7 +124,7 @@ internal fun YtFullscreen(
         if (!playing) YtSession.error?.let { YtErrorBox(it, Modifier.align(Alignment.Center)) }
         AnimatedVisibility(hud, enter = fadeIn(), exit = fadeOut()) {
             Column(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color(0xC7040404), 0.26f to Color(0x1F040404),
-                0.64f to Color(0x2E040404), 1f to Color(0xEB040404))).padding(horizontal = if (isTv) 34.dp else 20.dp, vertical = if (isTv) 24.dp else 16.dp)) {
+                0.64f to Color(0x2E040404), 1f to Color(0xEB040404))).playerSafe().padding(horizontal = if (isTv) 34.dp else 20.dp, vertical = if (isTv) 24.dp else 16.dp)) {
                 // Top: title, status, Audio and Exit
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -168,7 +168,7 @@ internal fun YtFullscreen(
         // The settings panel: Subtitles, Quality, Audio track, Speed (one part, or all of them)
         sheet?.let { which ->
             val wide = isWide || isTv
-            Column(Modifier.align(if (wide) Alignment.BottomEnd else Alignment.BottomCenter)
+            Column(Modifier.align(if (wide) Alignment.BottomEnd else Alignment.BottomCenter).playerSafe()
                 .padding(end = if (wide) 24.dp else 12.dp, start = if (wide) 0.dp else 12.dp, bottom = if (isTv) 104.dp else 78.dp)
                 .then(if (wide) Modifier.width(if (isTv) 380.dp else 320.dp) else Modifier.fillMaxWidth())
                 .heightIn(max = 440.dp)

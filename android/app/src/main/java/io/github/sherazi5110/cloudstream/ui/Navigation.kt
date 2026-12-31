@@ -24,8 +24,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -45,6 +45,8 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -94,7 +96,7 @@ fun TopNav(modifier: Modifier = Modifier) {
             }) {
             val roomy = maxWidth > 1150.dp
             val dated = maxWidth > 1500.dp
-            Row(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 28.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().topSafe().padding(horizontal = 28.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 // The buttons on the right (Search, Extensions, Settings, profile) always keep their room: on a
                 // narrower TV the tabs scroll sideways instead of pushing Settings off the edge.
                 Box(Modifier.weight(1f)) {
@@ -138,12 +140,16 @@ private fun Wordmark(modifier: Modifier = Modifier) {
     }
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 private fun TopTab(tab: Tab) {
     val selected = Nav.tab == tab && Nav.stack.isEmpty()
     val shape = RoundedCornerShape(50)
+    // A phone held sideways: the tabs scroll, and the open one is brought into view (the last ones were out of sight).
+    val shown = androidx.compose.runtime.remember { androidx.compose.foundation.relocation.BringIntoViewRequester() }
+    if (!isTv) androidx.compose.runtime.LaunchedEffect(selected) { if (selected) { androidx.compose.runtime.withFrameNanos { }; shown.bringIntoView() } }
     Text(tab.label, style = MaterialTheme.typography.labelLarge, color = if (selected) Palette.onAccent else Palette.text.copy(alpha = 0.82f),
-        maxLines = 1, modifier = Modifier.card(shape, focusScale = 1.06f) { Nav.select(tab) }
+        maxLines = 1, modifier = Modifier.bringIntoViewRequester(shown).card(shape, focusScale = 1.06f) { Nav.select(tab) }
             .then(if (selected) Modifier.background(Palette.accentBrush, shape) else Modifier)
             .padding(horizontal = 18.dp, vertical = 10.dp))
 }
@@ -171,16 +177,31 @@ private fun Clock(modifier: Modifier = Modifier, withDate: Boolean = true) {
  */
 @Composable
 fun SectionChips(modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp),
+    val scroll = rememberScrollState()
+    // The open one sits in the middle where it can (the last ones were cut off at the screen's edge).
+    val spots = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateMapOf<Tab, androidx.compose.ui.unit.IntRect>() }
+    val spot = spots[Nav.tab]
+    androidx.compose.runtime.LaunchedEffect(spot, scroll.viewportSize, scroll.maxValue) {
+        if (spot == null || scroll.viewportSize == 0) return@LaunchedEffect
+        val to = (spot.center.x - scroll.viewportSize / 2).coerceIn(0, scroll.maxValue)
+        if (scroll.value == 0) scroll.scrollTo(to) else scroll.animateScrollTo(to)
+    }
+    val side = with(androidx.compose.ui.platform.LocalDensity.current) { 16.dp.roundToPx() }
+    Row(modifier.fillMaxWidth().horizontalScroll(scroll).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        sectionTabs().forEach { t -> Chip(t.label, Nav.tab == t) { Nav.select(t) } }
+        sectionTabs().forEach { t ->
+            Chip(t.label, Nav.tab == t, Modifier.onPlaced {
+                val x = side + it.positionInParent().x.toInt()
+                spots[t] = androidx.compose.ui.unit.IntRect(x, 0, x + it.size.width, it.size.height)
+            }) { Nav.select(t) }
+        }
     }
 }
 
 /** The phone's greeting: the profile picture (switches profile) and "Hello, name", with Downloads on the right. */
 @Composable
 fun PhoneHeader(modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().statusBarsPadding().padding(start = 12.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().topSafe().padding(start = 12.dp, end = 16.dp, top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         ProfileButton(46.dp)
         Column(Modifier.padding(start = 6.dp).weight(1f)) {
             Text("Profile ▾", style = MaterialTheme.typography.bodySmall, maxLines = 1)

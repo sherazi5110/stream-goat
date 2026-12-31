@@ -25,9 +25,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -132,30 +132,36 @@ fun AppRoot() {
                 WebPlayerScreen(top)
                 return@CompositionLocalProvider
             }
-            if (wide) Box(Modifier.fillMaxSize()) {
+            // Pages stay clear of a camera or buttons at the side, and end above the keyboard (the field typed in stays
+            // in view). The background behind them still fills the screen.
+            // The music player and YouTube's full screen fill the screen themselves.
+            val musicPlayer = top == null && (Nav.tab == Tab.MUSIC && MusicUi.playerOpen && io.github.sherazi5110.cloudstream.Music.current != null ||
+                Nav.tab == Tab.PODCASTS && podcastPlayerOpen)
+            val area = if (isTv || fillsScreen) Modifier.fillMaxSize() else Modifier.fillMaxSize().then(if (musicPlayer) Modifier else Modifier.sideSafe()).imePadding()
+            if (wide) Box(if (fillsScreen) area else area.buttonsSafe()) {
                 // The top bar floats over the page; pages other than Home start below it (Home's artwork runs under it).
                 // The music player covers the whole screen, the top bar too.
-                val musicPlayer = top == null && (Nav.tab == Tab.MUSIC && MusicUi.playerOpen && io.github.sherazi5110.cloudstream.Music.current != null ||
-                    Nav.tab == Tab.PODCASTS && podcastPlayerOpen)
                 val underBar = top == null && Nav.tab == Tab.HOME || musicPlayer
-                Box(Modifier.fillMaxSize().hazeSource(haze, zIndex = 1f).then(if (top == null && !underBar) Modifier.statusBarsPadding().padding(top = TopNavHeight) else Modifier)) {
+                Box(Modifier.fillMaxSize().hazeSource(haze, zIndex = 1f).then(if (top == null && !underBar) Modifier.topSafe().padding(top = TopNavHeight) else Modifier)) {
                     Content(top, saved)
                 }
                 if (top == null && !musicPlayer) {
                     TopNav(Modifier.align(Alignment.TopCenter))
                 }
-            } else Column(Modifier.fillMaxSize()) {
+            } else Column(area) {
                 // Phone: Live TV, Sports, Music and YouTube open with the section chips (Home draws its own, in its list).
-                val musicPlayer = top == null && (Nav.tab == Tab.MUSIC && MusicUi.playerOpen && io.github.sherazi5110.cloudstream.Music.current != null ||
-                    Nav.tab == Tab.PODCASTS && podcastPlayerOpen)
                 val chips = top == null && Nav.tab in sectionTabs() && Nav.tab != Tab.HOME && !musicPlayer
-                Column(Modifier.weight(1f)) {
-                    if (chips) SectionChips(Modifier.statusBarsPadding())
-                    Box(Modifier.weight(1f).hazeSource(haze, zIndex = 1f)) { Content(top, saved) }
+                // The bottom bar has its own room for the system's buttons; pages without it need some.
+                val bar = top == null && !musicPlayer
+                val typing = keyboardOpen()
+                Column(Modifier.weight(1f).then(if (bar || fillsScreen) Modifier else Modifier.buttonsSafe())) {
+                    if (chips) SectionChips(Modifier.topSafe())
+                    Box(Modifier.weight(1f).then(if (chips) Modifier.topTaken() else Modifier).hazeSource(haze, zIndex = 1f)) { Content(top, saved) }
                 }
                 YtMiniPlayer(Modifier.padding(top = 6.dp))
                 // The music player covers the whole screen (the bottom bar too).
-                if (top == null && !musicPlayer) { MiniPlayer(Modifier.padding(top = 6.dp)); FloatingBar() }
+                // Neither shows over the keyboard: on a small phone they'd take what's left of the page.
+                if (bar && !typing) { MiniPlayer(Modifier.padding(top = 6.dp)); FloatingBar() }
             }
             ProfileOverlays()
             UpdateDialog()
@@ -210,7 +216,7 @@ fun TopBar(modifier: Modifier = Modifier, start: @Composable () -> Unit = {}) {
     // Reached with ↑ (or from the side bar), not with → at the end of a row (it used to jump to Search or the profile).
     NavArea("top bar", listOf(androidx.compose.ui.focus.FocusDirection.Up)) { nav ->
     Row(
-        nav.then(modifier).fillMaxWidth().statusBarsPadding().padding(horizontal = 24.dp, vertical = 10.dp),
+        nav.then(modifier).fillMaxWidth().topSafe().padding(horizontal = 24.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         start()

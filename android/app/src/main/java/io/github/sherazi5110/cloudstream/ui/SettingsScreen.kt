@@ -1,5 +1,7 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.input.key.key
@@ -44,7 +46,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -181,7 +182,7 @@ private fun SettingsScreenContent() {
     androidx.compose.runtime.LaunchedEffect(Unit) {
         if (isTv && wide && !FocusKeeper.returning) runCatching { kotlinx.coroutines.delay(50); selectedRow.requestFocus() }
     }
-    Row(Modifier.fillMaxSize().statusBarsPadding()) {
+    Row(Modifier.fillMaxSize().topSafe()) {
         Column(list.then(if (wide) Modifier.width(300.dp) else Modifier.fillMaxWidth()).fillMaxHeight()
             .verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = LocalBottomInset.current), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
@@ -802,7 +803,7 @@ private fun LiveTvSection() {
         OutlinedTextField(pass, { pass = it }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Password") },
             visualTransformation = PasswordVisualTransformation())
     }
-    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PillButton("Add", Icons.Filled.Add, compact = true) {
             if (url.isBlank() || busy) return@PillButton
             busy = true
@@ -813,14 +814,14 @@ private fun LiveTvSection() {
                     .onFailure { App.toast(it.message ?: "Couldn't add that source") }
             }
         }
-        if (kind == LiveTv.Kind.M3U) PillButton("Choose a file", Icons.Filled.FolderOpen, primary = false, compact = true, modifier = Modifier.padding(start = 10.dp)) {
+        if (kind == LiveTv.Kind.M3U) PillButton("Choose a file", Icons.Filled.FolderOpen, primary = false, compact = true) {
             if (!busy) runCatching { pickFile.launch(arrayOf("*/*")) }.onFailure { App.toast("No file picker on this device") }
         }
         if (busy) Spinner(Modifier.padding(start = 12.dp).size(28.dp))
     }
     if (kind == LiveTv.Kind.M3U) Hint("Or choose a playlist file (.m3u, .m3u8) saved on this device.")
     // No typing with the remote: scan the QR code with a phone and paste the playlist link there.
-    PillButton("Add from phone (scan a QR code)", Icons.Filled.PhoneAndroid, Modifier.padding(top = 10.dp), primary = false, compact = true) {
+    PillButton(if (isWide) "Add from phone (scan a QR code)" else "Add from phone", Icons.Filled.PhoneAndroid, Modifier.padding(top = 10.dp), primary = false, compact = true) {
         Nav.open(Screen.AddFromPhone)
     }
     if (kind == LiveTv.Kind.M3U && LiveTv.isIptvOrgIndex(url)) Hint("That's iptv-org's whole list: 10,000+ channels from every country, and many play only in " +
@@ -833,7 +834,7 @@ private fun LiveTvSection() {
         java.util.Locale.getISOCountries().map { it to LiveTv.countryName(it) }.sortedBy { it.second }
     }
     Hint("From iptv-org, the open list of publicly available channels. Region-locked channels from your own country play; dead links can be hidden with Check channels on the Live TV page.")
-    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
             PillButton(LiveTv.countryName(pickCountry) + " ▾", null, primary = false, compact = true) { countryMenu = true }
             androidx.compose.material3.DropdownMenu(countryMenu, { countryMenu = false }, Modifier.heightIn(max = 420.dp)) {
@@ -842,7 +843,7 @@ private fun LiveTvSection() {
                 }
             }
         }
-        PillButton("Add its channels", Icons.Filled.Add, compact = true, modifier = Modifier.padding(start = 10.dp)) {
+        PillButton("Add its channels", Icons.Filled.Add, compact = true) {
             if (busy) return@PillButton
             busy = true
             scope.launch {
@@ -1038,10 +1039,13 @@ private fun AboutSection() {
         com.lagradost.cloudstream3.CloudStreamApp.openBrowser("https://www.reddit.com/r/StreamGoatplayer/", context.findActivity())
     }
     // Scan with a phone (on a TV there's no PayPal or Telegram app); tap or OK opens the link on this device.
-    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+    if (isWide) androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         QrCard("Donate with PayPal", "Support Stream Goat", PAYPAL_URL, "Donate")
         QrCard("Join us on Telegram", "News, test builds and help", TELEGRAM_URL, "Join")
+    } else Row(Modifier.padding(top = 16.dp, bottom = 4.dp).fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        QrCard("Donate with PayPal", "Support Stream Goat", PAYPAL_URL, "Donate", Modifier.weight(1f).fillMaxHeight())
+        QrCard("Join us on Telegram", "News, test builds and help", TELEGRAM_URL, "Join", Modifier.weight(1f).fillMaxHeight())
     }
     // A problem without a crash: GitHub's new-issue page with the device and version filled in (a QR code on TVs).
     PillButton("Report a glitch or problem", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
@@ -1066,17 +1070,18 @@ internal const val TELEGRAM_URL = "https://t.me/+dZfZN0ta25lkZjU1"
 
 /** A link as a QR code to scan with a phone, with its name under it; selecting it opens the link here. */
 @Composable
-private fun QrCard(title: String, text: String, url: String, action: String) {
+private fun QrCard(title: String, text: String, url: String, action: String, modifier: Modifier = Modifier.width(210.dp)) {
     val context = LocalContext.current
     val qr = remember(url) { qrBitmap(url, 360).asImageBitmap() }
     val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.width(if (isWide) 210.dp else 156.dp).card(shape, focusScale = 1.03f) {
+    Column(modifier.card(shape, focusScale = 1.03f) {
             com.lagradost.cloudstream3.CloudStreamApp.openBrowser(url, context.findActivity())
         }.background(Palette.pane(0.6f), shape).border(1.dp, Color.White.copy(alpha = 0.08f), shape).padding(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        androidx.compose.foundation.Image(qr, title, Modifier.size(if (isWide) 170.dp else 124.dp).clip(RoundedCornerShape(10.dp)))
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
+        androidx.compose.foundation.Image(qr, title, (if (isWide) Modifier.size(170.dp) else Modifier.fillMaxWidth().aspectRatio(1f)).clip(RoundedCornerShape(10.dp)))
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, color = Palette.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (!isWide) Spacer(Modifier.weight(1f))
         // Phones and tablets: a button to open the link here (scanning a code on your own screen isn't possible).
         if (!isTv) PillButton(action, null, compact = true, modifier = Modifier.padding(top = 10.dp)) {
             com.lagradost.cloudstream3.CloudStreamApp.openBrowser(url, context.findActivity())
