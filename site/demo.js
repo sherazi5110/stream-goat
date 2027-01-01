@@ -84,7 +84,8 @@
     back: '<path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
     left: '<path d="M14 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
     right: '<path d="M10 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
-    down: '<path d="M7 10l5 5 5-5z"/>', plus: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
+    down: '<path d="M7 10l5 5 5-5z"/>', mark: '<path d="M7 4h10v16l-5-4.500L7 20z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/>', marked: '<path d="M7 4h10v16l-5-4.500L7 20z"/>', share: '<path d="M12 15V4M8 7.500l4-4 4 4M5 12v8h14v-8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>', hide: '<path d="M3 12c2.500-4 5.500-6 9-6s6.500 2 9 6c-2.500 4-5.500 6-9 6s-6.500-2-9-6zM4 4l16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+    plus: '<path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
     check: '<path d="M5 12l5 5 9-10" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/>',
     info: '<circle cx="12" cy="12" r="10"/><path d="M12 11v6M12 7.5v.5" stroke="#000" stroke-width="2.4" stroke-linecap="round" opacity=".6"/>',
     tune: '<path d="M3 6h10M17 6h4M3 12h4M11 12h10M3 18h12M19 18h2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
@@ -112,8 +113,8 @@
   const SIZES = { phone: [390, 820, 14], tablet: [1200, 800, 24], tv: [1280, 720, 10] };
 
   const S = { dev: "tablet", theme: "ocean", tab: "home", over: null, stack: [], list: new Set(["aurora", "silent-peak", "lost-kingdom", "oceans-call", "city-of-shadows", "savanna-drifter"]),
-    bi: 0, menu: null, find: false, pq: "", sort: "Date added", lastLive: "live", lastListen: "pods", ytp: "For you", from: null, favs: new Set([1]), playing: true, pos: 0, speed: 1, season: 1, src: "Cinemeta", modal: false, chan: 0, country: "All", sport: "All", day: new Date().getDay(), ml: "My list",
-    song: 0, songOn: false, liked: new Set([0]), full: false, mtab: "Home", ptab: "Discover", pfl: "For you", ep: null, epOn: false, cc: false, ptab2: "Subtitles", ytSide: "For you", ytChip: "All",
+    bi: 0, menu: null, find: false, pq: "", sort: "Date added", lastLive: "live", lastListen: "pods", from: null, favs: new Set([1]), playing: true, pos: 0, speed: 1, season: 1, src: "Cinemeta", modal: false, chan: 0, country: "All", sport: "All", day: new Date().getDay(), ml: "My list",
+    song: 0, songOn: false, liked: new Set([0]), full: false, mtab: "Home", ptab: "Discover", topic: "All topics", fol: new Set([0, 2, 4]), saved: new Set([2]), ytOn: null, ytPlay: false, ytPos: 0, vid: 0, ysave: new Set(), hid: new Set(), ep: null, epOn: false, cc: false, ptab2: "Subtitles", ytSide: "For you", ytChip: "All",
     set: "look", setOpen: false, ext: "cs", q: "", recent: ["night drive"], poster: "Small", lang: "English", bgk: "Liquid glass",
     prefs: { anim: true, compact: true, who: true, adult: false, exo: true, skip: true, awake: true },
     repos: [["Goat Sample Repo", "Example extensions", "#7c3aed"], ["Public Domain Films", "Old films, free to watch", "#0d9488"], ["Community Repo", "Made by fans", "#ea580c"]],
@@ -237,35 +238,54 @@
   }
   // Podcasts
   const pcv = (p, cls = "cv") => `<span class="${cls}" style="background:linear-gradient(135deg,${p[1]})">${esc(p[0])}</span>`;
-  function podPanel() {
-    if (S.ep == null) return `<div class="tabs3">${["Subtitles", "Show notes", "Queue"].map(k => btn("ptab2:" + k, k, S.ptab2 === k ? "on" : "")).join("")}</div><div class="ccbox" style="min-height:420px">Pick an episode to play it here.</div>`;
-    const e = CONT[S.ep], p = POD[e[0]];
-    const body = S.ptab2 === "Subtitles" ? (S.cc ? `<div class="ccline" id="cc">${CAPS[0]}</div>` : `<div>Live subtitles: what's said, as it's said (your own AI key).<br><br>${btn("cc", ic("sub") + " Turn on CC", "pb")}</div>`)
-      : S.ptab2 === "Show notes" ? `<div>${esc(e[1])}: a story told in three parts, with notes and links for each.</div>` : `<div>Up next: ${esc(CONT[(S.ep + 1) % 3][1])}</div>`;
-    return `<div class="tabs3">${["Subtitles", "Show notes", "Queue"].map(k => btn("ptab2:" + k, k, S.ptab2 === k ? "on" : "")).join("")}</div><div class="ccbox">${body}</div>
-      <div class="cl" style="margin:10px 0">${pcv(p)}<div style="flex:1"><b style="margin:0">${esc(e[1])}</b><span class="mt">${esc(p[0])}</span></div>${btn("epclose", "✕", "", "Close")}</div>
-      <div class="prog"><i id="pbar" style="width:${S.pos}%"></i></div><div class="mt" style="margin-top:6px" id="pt1"></div>
-      <div class="pbtn">${btn("seek:-15", "−15s", "k2")}${btn("ppod", S.epOn ? "Pause" : "Play", "red")}${btn("seek:30", "+30s", "k2")}</div>
-      <div class="opts4">${btn("speed", S.speed + "×")}${btn("toast:Trim silence on", "Trim")}${btn("toast:Sleep timer: 30 min", "Sleep")}${btn("cc", "CC", S.cc ? "on" : "")}</div>`;
+  const TOPICS = ["All topics", "True Crime", "History", "Society and Culture", "Health and Fitness", "Comedy", "News", "Technology"];
+  const TCOL = ["#2e5bea", "#b3202c", "#8a4b08", "#6b38d1", "#c2410c", "#0e7490", "#15803d", "#a21c6a"];
+  const TGEN = { "True Crime": "True Crime", History: "History", "Society and Culture": "Society & Culture", Technology: "Technology" };
+  const DAYS = ["Today", "Yesterday", "Dec 27"];
+  const topics = () => `<div class="tops">${TOPICS.map((t, i) => btn("topic:" + t, `${t}${S.topic === t ? ic("check") : ""}`, "").replace("<button", `<button style="background:${TCOL[i]}"`)).join("")}</div>`;
+  const follow = i => btn("follow:" + i, S.fol.has(i) ? ic("check") + " Following" : "Follow", "flw" + (S.fol.has(i) ? " on" : ""));
+  const shows = l => `<div class="shows">${l.map(i => { const p = POD[i]; return `<div class="shw">${btn("toast:" + p[0] + ": the show's episodes would open", `${pcv(p)}<b>${esc(p[0])}</b><span class="mt">${esc(p[2])}</span>`, "")}${follow(i)}</div>`; }).join("")}</div>`;
+  const epRow = i => { const e = CONT[i], on = S.ep === i && S.epOn; return `<div class="epr">${btn("ep:" + i, `${pcv(POD[e[0]], "pcv")}<span class="g"><b>${esc(e[1])}</b><span class="mt">${DAYS[i]} · ${e[3]}</span><span class="pln"><i style="width:${e[2]}%"></i></span></span>`, "")}${btn("save:" + i, ic(S.saved.has(i) ? "marked" : "mark"), "svb" + (S.saved.has(i) ? " on" : ""), S.saved.has(i) ? "Remove from saved" : "Save")}${btn(on ? "ppod" : "ep:" + i, ic(on ? "pause" : "play"), "wpl", on ? "Pause" : "Play")}</div>`; };
+  const nextC = i => { const e = CONT[i]; return btn("ep:" + i, `${pcv(POD[e[0]], "pcv")}<span class="g"><b>${esc(e[1])}</b><span class="mt">${esc(POD[e[0]][0])} · ${e[3]}</span></span>${ic("play")}`, "nxt"); };
+  const resume = () => { const i = S.ep ?? 1, e = CONT[i], on = S.ep != null && S.epOn; return `<div class="prs"><div>${pcv(POD[e[0]], "pcv")}<span class="g"><small>${esc(POD[e[0]][0])}</small><b>${esc(e[1])}</b></span></div><div>${btn(S.ep != null ? "ppod" : "ep:" + i, ic(on ? "pause" : "play") + (on ? " Pause" : " Resume"), "pb")}<span class="g"><small>${e[3]}</small><span class="pln"><i style="width:${e[2]}%"></i></span></span></div></div>`; };
+  const podBar = () => { if (S.ep == null) return ""; const e = CONT[S.ep], p = POD[e[0]];
+    return `<div class="pbar2 ${phone() ? "ph2" : ""}">${pcv(p, "pcv")}<span class="g"><b>${esc(e[1])}</b><span class="mt">${phone() ? e[3] : esc(p[0])}</span></span>${phone() ? "" : `<span class="pln"><i id="pbar" style="width:${S.pos}%"></i></span>`}
+      ${btn("seek:-15", "−15", "sk")}${btn("ppod", ic(S.epOn ? "pause" : "play"), "wpl", S.epOn ? "Pause" : "Play")}${btn("seek:30", "+30", "sk")}${phone() ? "" : btn("speed", S.speed + "×", "sk")}${phone() && S.epOn ? "" : btn("epclose", "✕", "sk", "Close the player")}</div>`; };
+  const PT = ["Discover", "Following", "History"];
+  const podRes = () => { const l = CONT.map((e, i) => [e, i]).filter(([e]) => hit(e[1]) || hit(POD[e[0]][0])), q = POD.map((p, i) => [p, i]).filter(([p]) => hit(p[0]) || hit(p[2]));
+    return `<div class="rh">Results in podcasts</div>` + (l.length || q.length ? `<div class="prl">${l.map(([e, i]) => btn("ep:" + i, `${pcv(POD[e[0]], "pcv")}<span class="g"><b>${esc(e[1])}</b><span class="mt">${esc(POD[e[0]][0])}</span></span>`, "pep")).join("")}${q.map(([p]) => btn("toast:" + p[0] + ": the show's episodes would open", `${pcv(p, "pcv")}<span class="g"><b>${esc(p[0])}</b><span class="mt">Podcast · ${esc(p[2])}</span></span>`, "pep")).join("")}</div>` : none("No podcast with that name.")); };
+  /** Discover, Following or History, the same parts on every screen. */
+  function podBody() {
+    const all = POD.map((_, i) => i), wide = !phone();
+    const hist = `<div class="rh">History${btn("toast:The demo keeps its history", "Clear history", "")}</div><div class="eps">${[0, 1, 2].map(epRow).join("")}</div>`;
+    const sv = `<div class="rh">Saved episodes</div>${S.saved.size ? `<div class="eps">${[...S.saved].map(wide ? nextC : epRow).join("")}</div>` : none("Press Save on an episode to keep it here.")}`;
+    if (S.ptab === "History") return wide ? `<div class="two pt2"><div>${hist}</div><div>${sv}</div></div>` : hist + sv;
+    const late = `<div class="rh">Latest episodes</div><div class="eps">${[2, 0, 1].map(wide ? nextC : epRow).join("")}</div>`;
+    if (S.ptab === "Following") { const f = all.filter(i => S.fol.has(i)), sh = `<div class="rh">Shows you follow</div>${f.length ? shows(f) : none("Press Follow on a show to keep it here.")}`; return wide ? `<div class="two pt2"><div>${sh}</div><div>${late}</div></div>` : sh + late; }
+    const t = S.topic, gen = t === "All topics" ? all : all.filter(i => POD[i][2] === (TGEN[t] || "")).concat(all.filter(i => i % 3 === t.length % 3 && POD[i][2] !== TGEN[t])).slice(0, 4);
+    const list = `<div class="rh">${t === "All topics" ? "Featured shows" : t}</div>${shows(gen)}`, next = `<div class="rh">Next in line</div>`;
+    return wide ? `<div class="two pt2"><div>${t === "All topics" ? `<div class="rh">Continue listening</div>${resume()}` : ""}${list}</div><div>${t === "All topics" ? `${next}<div class="eps">${[0, 2, 1].filter(i => i !== (S.ep ?? 1)).slice(0, 2).map(nextC).join("")}</div>` : ""}<div class="rh">Topics</div>${topics()}</div></div>`
+      : `${t === "All topics" ? `${resume()}${next}<div class="row">${[0, 2, 1].filter(i => i !== (S.ep ?? 1)).slice(0, 2).map(nextC).join("")}</div>` : ""}<div class="rh">Topics</div>${topics()}${list}`;
   }
-  function pods() {
-    const left = `<div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:0 0 12px"><span class="seg2" style="background:rgba(255,255,255,.08);padding:4px;border-radius:999px">${["Discover", "Following", "History"].map(k => btn("ptab:" + k, k, S.ptab === k ? "on" : "")).join("")}</span>
-      <div class="sbar" style="flex:1;min-width:200px;padding:10px 16px">${ic("search")}<input placeholder="Search podcasts and episodes…" aria-label="Search podcasts"></div></div>
-      <div class="hs">${["All", "Video podcasts", "Comedy", "News", "True Crime", "Society & Culture", "Business", "History", "Technology"].map((k, i) => btn("toast:" + k, k, "chip" + (i ? "" : " on"))).join("")}</div>
-      <div class="rh">Continue listening<small>In progress (3)</small></div><div class="pc2">${CONT.map((e, i) => btn("ep:" + i, `${pcv(POD[e[0]])}<div style="flex:1;min-width:0"><span class="k">${esc(POD[e[0]][0])}</span><b>${esc(e[1])}</b><div class="bar2"><span><i style="width:${e[2]}%"></i></span>${e[3]}</div></div>`, "cl")).join("")}</div>
-      <div class="rh">Featured shows<small>Browse all</small></div><div class="shows">${POD.map((p, i) => btn("toast:" + p[0] + ": the show's episodes would open", `<span class="cv" style="background:linear-gradient(135deg,${p[1]})"><span class="au">AUDIO</span>${esc(p[0])}</span><b>${esc(p[0])}</b><span class="mt">${esc(p[3])} · ${esc(p[2])}</span>`, "shw")).join("")}</div>`;
-    return `<div class="two" style="grid-template-columns:1fr 400px"><div style="min-width:0">${left}</div><div class="pnl pp">${podPanel()}</div></div>`;
-  }
+  const secs = (go, items, on, label) => `<div class="yseg">${btn("find", ic("search"), "yf", label)}${items.map(k => btn(go + ":" + k, k, k === on ? "on" : "")).join("")}</div>`;
+  const wfind = (hint, res) => `<div class="yfind">${ic("search")}<input id="pq" placeholder="${hint}" aria-label="${hint}" value="${esc(S.pq)}">${btn("findend", "✕", "", "Close the search")}</div><div id="pres">${res}</div>`;
+  const pods = () => (S.find ? wfind("Podcasts and episodes", podRes()) : `<div class="ybar">${secs("ptab", PT, S.ptab, "Search podcasts")}${S.dev === "tv" ? podBar() : ""}</div>${podBody()}`);
   // YouTube
   const ytMeta = (v, i) => `${esc(v[2])} · ${v[3] === "LIVE" ? (i * 37 % 400) + 40 + " watching" : (i * 37 % 900) + 20 + "K views · " + (i % 4 + 1) + "w ago"}`;
   const ytTh = v => `<div class="th" style="background-image:url(${P(v[0])})"><span class="${v[3] === "LIVE" ? "l" : ""}">${v[3]}</span></div>`;
   const ytGrid = l => `<div class="vg">${l.map(v => { const i = YT.indexOf(v); return btn("yt:" + i, `${ytTh(v)}<div class="ytc"><div><b>${esc(v[1])}</b><span class="mt">${ytMeta(v, i)}</span></div></div>`, "vc"); }).join("")}</div>`;
   const ytRes = () => { const l = YT.filter(v => hit(v[1]) || hit(v[2])); return `<div class="rh">Results in YouTube</div>` + (l.length ? `<div class="yres">${l.map(v => { const i = YT.indexOf(v); return btn("yt:" + i, `${ytTh(v)}<div><b>${esc(v[1])}</b><span class="mt">${ytMeta(v, i)}</span></div>`, "vc"); }).join("")}</div>` : none("No video with that name.")); };
+  /** A video left playing: its player, in the row of the sections (or over the phone's bar). */
+  function ytMini() {
+    if (S.ytOn == null) return ""; const v = YT[S.ytOn];
+    return `<div class="pbar2 ${phone() ? "ph2" : ""}">${btn("yt:" + S.ytOn, `<span class="yth" style="background-image:url(${P(v[0])})"></span>`, "", "Open the video")}<span class="g"><b>${esc(v[1])}</b><span class="mt">${esc(v[2])}</span><span class="pln"><i id="ybarl" style="width:${S.ytPos}%"></i></span></span>
+      ${btn("yseek:-15", "−15", "sk")}${btn("ypp", ic(S.ytPlay ? "pause" : "play"), "wpl", S.ytPlay ? "Pause" : "Play")}${btn("yseek:30", "+30", "sk")}${btn("yclose", "✕", "sk", "Close the player")}</div>`;
+  }
   function yt() {
-    if (S.find) return `<div class="yfind">${ic("search")}<input id="pq" placeholder="Search YouTube" aria-label="Search YouTube" value="${esc(S.pq)}">${btn("findend", "✕", "", "Close the search")}</div><div id="pres">${ytRes()}</div>`;
+    if (S.find) return wfind("Search YouTube", ytRes());
     const home = S.ytSide === "For you", chs = [...new Set(YT.map(v => v[2]))];
-    const bar = `<div class="ybar"><div class="yseg">${btn("find", ic("search"), "yf", "Search YouTube")}${["For you", "Following", "History", "Playlists"].map(k => btn("ytside:" + k, k, S.ytSide === k ? "on" : "")).join("")}</div>
-      <div class="hs">${home ? ["All", "Film Club", "Nature", "Music", "Technology", "Live", "News", "Gaming", "Sports"].map(k => btn("ytchip:" + k, k, "chip" + (S.ytChip === k ? " on" : ""))).join("") : ""}</div>${btn("toast:Feed updated", ic("refresh"), "rb", "Refresh")}${btn("toast:Your playlists, YouTube settings, Sign out", "👤 Film Club", "chip")}</div>`;
+    const chips = `<div class="hs">${home ? ["All", "Film Club", "Nature", "Music", "Technology", "Live", "News", "Gaming", "Sports"].map(k => btn("ytchip:" + k, k, "chip" + (S.ytChip === k ? " on" : ""))).join("") : ""}</div>`, mini = ytMini();
+    const bar = `<div class="ybar">${secs("ytside", ["For you", "Following", "History", "Playlists"], S.ytSide, "Search YouTube")}${mini || chips}${btn("toast:Feed updated", ic("refresh"), "rb", "Refresh")}${btn("toast:Your playlists, YouTube settings, Sign out", "👤 Film Club", "chip")}</div>${mini && home ? chips : ""}`;
     const pick = k => YT.filter((v, i) => k === "Live" ? v[3] === "LIVE" : i % 2 === k.length % 2);
     const body = !home ? ytGrid(S.ytSide === "History" ? YT.slice(3) : pick(S.ytSide)) : S.ytChip !== "All" ? ytGrid(pick(S.ytChip))
       : `<div class="rh">Popular now</div>${ytGrid(YT.slice(0, 4))}<div class="rh">Channels you watch</div><div class="ychs">${chs.slice(0, 4).map((c, i) => btn("toast:" + c + ": the channel's page would open", `<span class="avl">${c[0]}</span><span><b>${esc(c)}</b><span class="mt">${[6.35, 1.2, 0.84, 2.1][i]}M subscribers</span></span>`, "")).join("")}</div><div class="rh">Recommended</div>${ytGrid(YT.slice(4))}`;
@@ -329,12 +349,12 @@
   function phHead(title, actions = "", backGo = "") {
     return `<div class="phd">${backGo ? btn(backGo, ic("back"), "pbk", "Back") : ""}<h3>${title}</h3>${actions}${backGo ? "" : me}</div>`;
   }
-  const phFind = hint => `<div class="phd">${btn("findend", ic("back"), "pbk", "Back")}<label class="pfd">${ic("search")}<input id="pq" placeholder="${hint}" aria-label="${hint}" value="${esc(S.pq)}"></label></div>`;
+  const phFind = hint => `<div class="phd pfr"><label class="pfd">${ic("search")}<input id="pq" placeholder="${hint}" aria-label="${hint}" value="${esc(S.pq)}"></label>${btn("findend", "✕", "pbx", "Close search")}</div>`;
   const findB = label => btn("find", ic("search"), "rb", label);
   const hit = t => t.toLowerCase().includes(S.pq.trim().toLowerCase());
   const line = w => `<span class="pln"><i style="width:${w}%"></i></span>`;
   /** What the open page's search shows while typing. */
-  function phFound() { return S.tab === "live" ? phChannels() : S.tab === "sports" ? phLeagues() : S.tab === "music" ? phSongs() : S.tab === "pods" ? phShows() : phVideos(); }
+  function phFound() { return S.tab === "live" ? phChannels() : S.tab === "sports" ? phLeagues() : S.tab === "music" ? phSongs() : S.tab === "pods" ? podRes() : phVideos(); }
   const found = h => `<div id="pres">${h}</div>`;
   const none = t => `<p class="mt pno">${t}</p>`;
 
@@ -370,26 +390,33 @@
     return `${S.find ? phFind("Search leagues and teams") : phHead("Live", findB("Search leagues and teams") + btn("toast:Scores updated", ic("refresh"), "rb", "Refresh"))}${liveSeg()}${pchips("sport", SPORTS.map(x => x[0]), S.sport)}
       ${S.find ? "" : `${cards ? `<div class="row">${cards}</div>` : none("No live games in this sport right now.")}${days}`}${found(phLeagues())}`;
   }
-  const listenSeg = () => segs([["tab:pods", "Podcasts"], ["tab:music", "Music"]], S.tab === "pods" ? "Podcasts" : "Music");
-  const phShows = () => { const l = POD.filter(p => hit(p[0]) || hit(p[2])); return l.length ? `<div class="shows">${l.map(p => btn("toast:" + p[0] + ": the show's episodes would open", `<span class="cv" style="background:linear-gradient(135deg,${p[1]})">${esc(p[0])}</span><b>${esc(p[0])}</b><span class="mt">${esc(p[3])}</span>`, "shw")).join("")}</div>` : none("No show with that name."); };
-  const eps = list => list.map(i => { const e = CONT[i]; return btn("ep:" + i, `${pcv(POD[e[0]], "pcv")}<span class="g"><b>${esc(e[1])}</b><span class="mt">${esc(POD[e[0]][0])} · ${e[3]}</span>${line(e[2])}</span>${ic("play")}`, "pep"); }).join("");
-  function phPods() {
-    const e = CONT[1], p = POD[e[0]];
-    const body = S.find ? "" : S.pfl === "History" ? eps([1, 0, 2]) : S.pfl === "Following" ? `<div class="rh">Shows you follow</div>` : `<div class="prs"><div>${pcv(p, "pcv")}<span class="g"><small>${esc(p[0])}</small><b>${esc(e[1])}</b></span></div><div>${btn("ep:1", ic("play") + " Resume", "pb")}<span class="g"><small>${e[3]}</small>${line(e[2])}</span></div></div>
-      <div class="rh">Up next</div>${eps([0, 2])}<div class="rh">Discover</div><div class="hs pch">${["All", "Video podcasts", "Comedy", "News", "True Crime", "Business"].map((k, i) => btn("toast:" + k, k, "chip" + (i ? "" : " on"))).join("")}</div>`;
-    return `${S.find ? phFind("Search podcasts") : phHead("Listen", findB("Search podcasts"))}${listenSeg()}${S.find ? "" : pchips("pfl", ["For you", "Following", "History"], S.pfl)}${body}${S.pfl === "History" && !S.find ? "" : found(phShows())}
-      ${S.ep != null ? `<div class="pnl pp sheet">${podPanel()}</div>` : ""}`;
-  }
+  const ltabs = () => `<div class="phd"><div class="lts">${[["pods", "Podcasts"], ["music", "Music"]].map(([k, t]) => btn("tab:" + k, t, S.tab === k ? "on" : "")).join("")}</div>${me}</div>`;
+  const phPods = () => `${ltabs()}${S.find ? phFind("Podcasts and episodes") + found(podRes()) : secs("ptab", PT, S.ptab, "Search podcasts") + podBody()}`;
   const phSongs = () => SONGS.map((x, i) => [x, i]).filter(([x]) => hit(x[0]) || hit(x[1])).slice(0, S.pq ? 9 : 4).map(([x, i]) => btn("song:" + i, `<img src="${P(x[2])}" alt=""><span class="g"><b>${esc(x[0])}</b><span class="mt">${esc(x[1])} · ${x[3]}</span></span>${ic("menu")}`, "pep")).join("") || none("No song with that name.");
   function phMusic() {
     if (S.full) return `<div class="np" style="padding:0">${nowPlaying()}</div>`;
     const f = SONGS[2], rows = [["Top in Goatland", [0, 1, 2, 3, 4, 5]], ["Late Night Lounge", [7, 5, 1, 3, 6]]].map(([t, ix]) => `<div class="rh">${t}</div><div class="row">${ix.map(i => sq(SONGS[i], i)).join("")}</div>`).join("");
-    return `${S.find ? phFind("Search songs") : phHead("Listen", findB("Search songs") + btn("toast:Charts updated", ic("refresh"), "rb", "Refresh"))}${listenSeg()}${S.find ? "" : `${pchips("mtab", ["Home", "Explore", "Library"], S.mtab)}
+    return `${ltabs()}${S.find ? phFind("Search songs") : `${secs("mtab", ["Home", "Explore", "Library"], S.mtab, "Search songs")}
       <div class="pft"><img src="${P(f[2])}" alt=""><span class="g"><small>FEATURED</small><b>${esc(f[0])}</b><span class="mt">${esc(f[1])}</span>${btn("song:2", ic("play") + " Play", "pb")}</span></div><div class="rh">Quick picks${btn("song:0", "Play all", "")}</div>`}${found(phSongs())}${S.find ? "" : rows}
       ${S.songOn || S.pos ? `<div class="mini">${btn("mfull", `<img src="${P(SONGS[S.song][2])}" alt="">`, "", "Open the player")}<div style="flex:1;min-width:0"><b>${esc(SONGS[S.song][0])}</b><span class="mt">${esc(SONGS[S.song][1])}</span></div>${btn("mpp", ic(S.songOn ? "pause" : "play"), "", "Play or pause")}${btn("msong:1", ic("next"), "", "Next")}</div>` : ""}`;
   }
-  const phVideos = () => { const l = YT.map((v, i) => [v, i]).filter(([v, i]) => (hit(v[1]) || hit(v[2])) && (S.find || S.ytp === "For you" || (S.ytp === "History" ? i > 4 : i % 2))); return l.length ? `<div class="vg">${l.map(([v, i]) => btn("yt:" + i, `<div class="th" style="background-image:url(${P(v[0])})"><span class="${v[3] === "LIVE" ? "l" : ""}">${v[3]}</span></div><div class="ytc"><span class="avl">${v[2][0]}</span><div><b>${esc(v[1])}</b><span class="mt">${esc(v[2])} · ${v[3] === "LIVE" ? i * 37 % 400 + 40 + " watching" : i * 37 % 900 + 20 + "K views"}</span></div></div>`, "vc")).join("")}</div>` : none("No video with that name."); };
-  const phYt = () => `${S.find ? phFind("Search YouTube") : phHead("YouTube", findB("Search YouTube"))}${S.find ? "" : pchips("ytp", ["For you", "Following", "History"], S.ytp)}${found(phVideos())}`;
+  const yMeta = (v, i) => `${esc(v[2])} · ${v[3] === "LIVE" ? i * 37 % 400 + 40 + " watching" : i * 37 % 900 + 20 + "K views"}`;
+  const yMore = i => btn("vmenu:" + i, ic("menu"), "vmb", "More");
+  const yBig = i => { const v = YT[i]; return `<div class="ybig">${btn("yt:" + i, ytTh(v), "", esc(v[1]))}<div class="ytc"><span class="avl">${v[2][0]}</span><span class="g"><b>${esc(v[1])}</b><span class="mt">${yMeta(v, i)}</span></span>${yMore(i)}</div></div>`; };
+  const ySmall = (i, w) => { const v = YT[i]; return `<div class="ysm">${btn("yt:" + i, `<span class="th" style="background-image:url(${P(v[0])})"><span class="${v[3] === "LIVE" ? "l" : ""}">${v[3]}</span>${w ? line(w) : ""}</span><span class="g"><b>${esc(v[1])}</b><span class="mt">${yMeta(v, i)}</span></span>`, "")}${yMore(i)}</div>`; };
+  const yAll = () => YT.map((_, i) => i).filter(i => !S.hid.has(i));
+  const phVideos = () => { const l = yAll().filter(i => hit(YT[i][1]) || hit(YT[i][2])); return `<div class="rh">Results in YouTube</div>${l.length ? l.map(i => ySmall(i)).join("") : none("No video with that name.")}`; };
+  function phYt() {
+    const names = ["For you", "Following", "History", "Playlists"], all = yAll(), t = S.ytSide;
+    const circles = `<div class="rh">Channels you watch</div><div class="row ycr">${[...new Set(YT.map(v => v[2]))].slice(0, 6).map((c, i) => btn("toast:" + c + ": the channel's page would open", `<span class="avl">${c[0]}</span><b>${esc(c)}</b><span class="mt">${[6.35, 1.2, 0.84, 2.1, 3.4, 0.5][i]}M</span>`, "")).join("")}</div>`;
+    const shelf = (n, l) => l.length ? `<div class="rh">${n}</div><div class="row">${l.map(i => btn("yt:" + i, `${ytTh(YT[i])}<b>${esc(YT[i][1])}</b><span class="mt">${yMeta(YT[i], i)}</span>`, "ysh")).join("")}</div>` : "";
+    const pick = all.filter(i => S.ytChip === "Live" ? YT[i][3] === "LIVE" : i % 2 === S.ytChip.length % 2);
+    const body = t === "Following" ? `${circles}<div class="rh">New videos</div>${all.filter(i => i % 2).map(yBig).join("")}`
+      : t === "History" ? `<div class="rh">Watched recently${btn("toast:The demo keeps its history", "Clear history", "")}</div>${all.slice(2).map((i, k) => ySmall(i, 82 - k * 13)).join("")}`
+      : t === "Playlists" ? `<div class="rh">Your playlists</div>${["Watch later", "Film nights", "Calm evenings"].map((n, k) => btn("toast:" + n + ": its videos would open", `<span class="th" style="background-image:url(${P(YT[k * 2][0])})"></span><span class="g"><b>${n}</b><span class="mt">${12 + k * 9} videos</span></span>`, "ysm")).join("")}`
+      : `<div class="hs pch">${["All", "Film Club", "Nature", "Music", "Technology", "Live"].map(k => btn("ytchip:" + k, k, "chip" + (S.ytChip === k ? " on" : ""))).join("")}</div>${S.ytChip !== "All" ? pick.map(yBig).join("") : `${all.slice(0, 1).map(yBig).join("")}${shelf("Nature and travel", all.filter(i => i % 2))}${circles}<div class="rh">Recommended</div>${all.filter(i => i && i % 2 === 0).map(yBig).join("")}`}`;
+    return `${phHead("YouTube", btn("toast:Feed updated", ic("refresh"), "rb", "Refresh"))}${S.find ? phFind("Search YouTube") + found(phVideos()) : secs("ytside", names, t, "Search YouTube") + body}`;
+  }
   function phLibrary() {
     const T = ["My list", "History", "Downloads", "Files"], now = S.ml === "Local files" ? "Files" : S.ml;
     const ids = now === "My list" ? [...S.list].sort((a, b) => S.sort === "Name" ? by[a].t.localeCompare(by[b].t) : S.sort === "Year" ? by[b].y - by[a].y : 0) : ["neon-odyssey", "gilded-cage", "grand-canyon-railway"];
@@ -422,6 +449,8 @@
   }
   const phPages = { home: phHome, live: phLive, sports: phSports, mylist: phLibrary, music: phMusic, pods: phPods, yt: phYt, search: phSearch, ext: phExt, set: phSettings };
   function menuHtml() {
+    if (S.menu === "video") { const i = S.vid, row = (go, n, t) => btn(go, ic(n) + t, "");
+      return `<div class="pmenu sh" data-go="closemenu"><div><h5>${esc(YT[i][1])}</h5>${row("ysave:" + i, S.ysave.has(i) ? "marked" : "mark", S.ysave.has(i) ? "Remove from My list" : "Save to My list")}${row("toast:The video's link would be shared", "share", "Share")}${row("hidev:" + i, "hide", "Hide this video")}</div></div>`; }
     const it = (go, i, t) => btn(go, ic(i) + t, "");
     const M2 = { profile: btn("closemenu", AV + "<b>Sam</b>" + ic("check"), "") + "<hr>" + (phone() ? it("over:ext", "puzzle", "Extensions") : "") + it("toast:Tell us what went wrong", "bug", "Report a glitch") + it("toast:Manage profiles: add, edit, PIN", "people", "Manage profiles") + it("over:set", "gear", "Settings"),
       live: it("toast:Choose a playlist or all of them", "tv", "All sources") + it("toast:Channels and guide updated", "refresh", "Refresh") + it("toast:Checking which channels work", "check", "Check channels"),
@@ -451,12 +480,16 @@
     const map = phone() ? phPages : { home, live, sports, mylist, music, pods, yt, search: searchV, ext, set: settings };
     scr.innerHTML = v.k === "details" ? details(v.id) : v.k === "player" ? player(v) : (map[v.k] || home)();
     if (S.modal) scr.insertAdjacentHTML("beforeend", "");
-    app.querySelectorAll(".modal, .pmenu").forEach(e => e.remove());
+    // The player over the page: podcasts on phones and tablets, a video on phones (elsewhere it's in the sections' row).
+    const dock = v.k === "pods" && S.dev !== "tv" ? podBar() : v.k === "yt" && phone() ? ytMini() : "";
+    app.querySelectorAll(".modal, .pmenu, .dock").forEach(e => e.remove());
+    if (dock) app.insertAdjacentHTML("beforeend", `<div class="dock">${dock}</div>`);
+    scr.classList.toggle("dk", !!dock);
     if (S.modal) app.insertAdjacentHTML("beforeend", modalHtml());
     if (S.menu) app.insertAdjacentHTML("beforeend", menuHtml());
     renderChrome();
     if (fresh) scr.scrollTop = 0;
-    if (v.k === "player" || (v.k === "music") || (v.k === "pods" && S.ep != null)) startTick(v);
+    if (v.k === "player" || (v.k === "music") || (v.k === "pods" && S.ep != null) || (v.k === "yt" && S.ytOn != null)) startTick(v);
     if (fresh && S.dev === "tv" && app.contains(document.activeElement)) (scr.querySelector("[data-f]") || top.querySelector("[data-f]"))?.focus({ preventScroll: true });
   }
   const fmt = s => { const h = Math.floor(s / 3600), m = Math.floor(s / 60) % 60, x = Math.floor(s % 60); return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + String(x).padStart(2, "0"); };
@@ -464,11 +497,13 @@
   function startTick(v) {
     const total = v.k === "player" ? (v.ch != null ? 0 : v.title ? 860 : v.s ? 2700 : 7900) : v.k === "music" ? 230 : 5400;
     const show = () => {
+      if (v.k === "yt") return;
       const bar = document.getElementById(v.k === "player" ? "bar" : v.k === "music" ? "mbar" : "pbar"); if (bar) bar.style.width = (v.ch != null ? 100 : S.pos) + "%";
       const t = document.getElementById(v.k === "player" ? "tm" : v.k === "music" ? "mt1" : "pt1"); if (t) t.textContent = v.ch != null ? "Live" : v.k === "music" ? fmt(total * S.pos / 100) : `${fmt(total * S.pos / 100)} / ${fmt(total)}`;
     };
     show();
     tick = setInterval(() => {
+      if (v.k === "yt") { if (S.ytPlay) { S.ytPos = Math.min(100, S.ytPos + .03); const y = document.getElementById("ybarl"); if (y) y.style.width = S.ytPos + "%"; } return; }
       const on = v.k === "player" ? S.playing : v.k === "music" ? S.songOn : S.epOn; if (!on) return;
       S.pos = Math.min(100, S.pos + 0.3 * S.speed); show();
       if (Math.random() < .15) { const sub = document.getElementById(v.k === "player" ? "sub" : "cc"); if (sub && sub.textContent) sub.textContent = (v.k === "player" ? SUBS : CAPS)[++capI % 4]; }
@@ -485,7 +520,7 @@
   function back() {
     if (S.modal) { S.modal = false; render(); return; }
     if (S.menu) { S.menu = null; render(); return; }
-    if (S.stack.length) { S.stack.pop(); render(true); }
+    if (S.stack.length) { const o = S.stack.pop(); if (o.yt != null && !o.live) { S.ytOn = o.yt; S.ytPos = S.pos; S.ytPlay = S.playing; } render(true); }
     else if (phone() && S.full && S.tab === "music") { S.full = false; render(true); }
     else if (phone() && S.over === "set" && S.setOpen) { S.setOpen = false; render(true); }
     else if (S.find) { S.find = false; S.pq = ""; render(true); }
@@ -520,7 +555,7 @@
       case "over": if (S.over === b && !phone()) { S.over = null; } else { S.from = phone() && S.over === "set" && b === "ext" ? "set" : null; S.over = b; S.setOpen = false; } S.stack = []; render(true); break;
       case "details": S.season = 1; push({ k: "details", id: b }); break;
       case "play": S.pos = c ? 0 : 35; S.playing = true; if (view().k === "player") S.stack.pop(); push({ k: "player", id: b, s: c ? +c : by[b].seasons ? 1 : 0, e: d ? +d : by[b].seasons ? 2 : 0 }); break;
-      case "yt": { const y = YT[+b]; S.pos = 0; S.playing = true; push({ k: "player", id: y[0], title: y[1], by: y[2], live: y[3] === "LIVE" }); break; }
+      case "yt": { const y = YT[+b]; S.pos = S.ytOn === +b ? S.ytPos : 0; S.epOn = false; S.ytOn = null; S.playing = true; push({ k: "player", id: y[0], title: y[1], by: y[2], yt: +b, live: y[3] === "LIVE" }); break; }
       case "watch": S.playing = true; push({ k: "player", id: M[+b % 10].id, ch: +b }); break;
       case "back": back(); break;
       case "list": S.list.has(b) ? S.list.delete(b) : S.list.add(b); toast(S.list.has(b) ? "Added to My list" : "Removed from My list"); if (view().k === "home") { const h = document.getElementById("hero"); if (h && !phone()) h.innerHTML = heroIn(); } else render(); refocus(go); break;
@@ -545,13 +580,22 @@
       case "mpp": S.songOn = !S.songOn; render(); refocus(go); break;
       case "mfull": S.full = !S.full; render(true); break;
       case "like": S.liked.has(S.song) ? S.liked.delete(S.song) : S.liked.add(S.song); render(); refocus(go); break;
-      case "ptab": S.ptab = b; render(); refocus(go); break;
+      case "ptab": S.ptab = b; S.topic = "All topics"; render(); refocus(go); break;
       case "ptab2": S.ptab2 = rest; render(); refocus(go); break;
-      case "ep": S.ep = +b; S.epOn = true; S.pos = CONT[+b][2]; render(); refocus(go); break;
+      case "ep": S.ep = +b; S.epOn = true; S.ytPlay = false; S.pos = CONT[+b][2]; render(); refocus(go); break;
+      case "topic": S.topic = S.topic === rest ? "All topics" : rest; render(); refocus(go); break;
+      case "follow": S.fol.has(+b) ? S.fol.delete(+b) : S.fol.add(+b); render(); refocus(go); break;
+      case "save": S.saved.has(+b) ? S.saved.delete(+b) : S.saved.add(+b); toast(S.saved.has(+b) ? "Saved: it's under History" : "Removed from saved"); render(); refocus(go); break;
+      case "ypp": S.ytPlay = !S.ytPlay; if (S.ytPlay) S.epOn = false; render(); refocus(go); break;
+      case "yseek": S.ytPos = Math.max(0, Math.min(100, S.ytPos + +b / 9)); render(); refocus(go); break;
+      case "yclose": S.ytOn = null; render(); break;
+      case "vmenu": S.vid = +b; S.menu = "video"; render(); break;
+      case "ysave": S.ysave.has(+b) ? S.ysave.delete(+b) : S.ysave.add(+b); toast(S.ysave.has(+b) ? "Saved to My list" : "Removed from My list"); S.menu = null; render(); break;
+      case "hidev": S.hid.add(+b); S.menu = null; toast("Hidden"); render(); break;
       case "epclose": S.ep = null; S.epOn = false; render(); break;
-      case "ppod": S.epOn = !S.epOn; render(); refocus(go); break;
+      case "ppod": S.epOn = !S.epOn; if (S.epOn) S.ytPlay = false; render(); refocus(go); break;
       case "cc": S.cc = !S.cc; S.ptab2 = "Subtitles"; render(); refocus(go); break;
-      case "ytside": S.ytSide = b; render(); refocus(go); break;
+      case "ytside": S.ytSide = rest; render(); refocus(go); break;
       case "ytchip": S.ytChip = rest; render(); refocus(go); break;
       case "set": S.set = b; S.setOpen = true; render(true); refocus(go); break;
       case "setback": S.setOpen = false; render(true); break;
@@ -573,13 +617,11 @@
       case "dls": S.ml = "Downloads"; S.tab = "mylist"; S.over = null; render(true); break;
       case "star": S.favs.has(+b) ? S.favs.delete(+b) : S.favs.add(+b); toast(S.favs.has(+b) ? "Added to Favourites" : "Removed from Favourites"); render(); break;
       case "sort": S.sort = rest; S.menu = null; render(); break;
-      case "pfl": S.pfl = rest; render(); break;
-      case "ytp": S.ytp = rest; render(); break;
       case "toast": toast(rest); break;
     }
   });
   app.addEventListener("input", e => {
-    if (e.target.id === "pq") { S.pq = e.target.value; document.getElementById("pres").innerHTML = phone() ? phFound() : ytRes(); return; }
+    if (e.target.id === "pq") { S.pq = e.target.value; document.getElementById("pres").innerHTML = phone() ? phFound() : S.tab === "pods" ? podRes() : ytRes(); return; }
     if (e.target.id !== "q") return;
     S.q = e.target.value; const q = S.q.trim().toLowerCase();
     document.getElementById("res").innerHTML = (phone() ? phResults : resultsHtml)(q, q ? M.filter(m => (m.t + " " + m.g).toLowerCase().includes(q)) : []);
