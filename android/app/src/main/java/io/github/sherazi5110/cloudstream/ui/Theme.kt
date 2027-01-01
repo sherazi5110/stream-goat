@@ -117,6 +117,7 @@ object ThemeState {
         motion = runCatching { Motion.valueOf(prefs.getString("theme_motion", null) ?: "NORMAL") }.getOrDefault(Motion.NORMAL)
         customThemes = runCatching { parseCustom(prefs.getString("theme_custom", null)) }.getOrDefault(emptyList())
         logoRainbow = prefs.getString("theme_logo", null) != "accent"
+        AppFont.load()
     }
 
     fun changeLogo(rainbow: Boolean) { logoRainbow = rainbow; prefs.edit().putString("theme_logo", if (rainbow) "rainbow" else "accent").apply() }
@@ -355,9 +356,11 @@ private val Figtree = FontFamily(
     Font(R.font.figtree_bold, FontWeight.Bold),
     Font(R.font.figtree_extrabold, FontWeight.ExtraBold),
 )
+/** What the app is drawn in when no other font is chosen. */
+internal val appOwnFont: FontFamily get() = if (Palette.phone) Figtree else InterText
 /** The app's font, and its heavy one for titles. */
-val Inter: FontFamily get() = if (Palette.phone) Figtree else InterText
-val InterDisplay: FontFamily get() = if (Palette.phone) Figtree else InterTitle
+val Inter: FontFamily get() = AppFont.family() ?: if (Palette.phone) Figtree else InterText
+val InterDisplay: FontFamily get() = AppFont.family() ?: if (Palette.phone) Figtree else InterTitle
 
 private val base = TextStyle(fontFamily = InterText, color = Palette.text)
 
@@ -393,6 +396,13 @@ private val phoneTypography = Typography(
     labelSmall = phoneBase.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp),
 )
 
+/** These texts in another font. Spaced letters would pull Arabic ones apart, so the spacing goes. */
+private fun Typography.inFont(f: FontFamily): Typography {
+    fun TextStyle.f() = copy(fontFamily = f, letterSpacing = 0.sp)
+    return Typography(displayLarge.f(), displayMedium.f(), displaySmall.f(), headlineLarge.f(), headlineMedium.f(), headlineSmall.f(), titleLarge.f(), titleMedium.f(), titleSmall.f(),
+        bodyLarge.f(), bodyMedium.f(), bodySmall.f(), labelLarge.f(), labelMedium.f(), labelSmall.f())
+}
+
 /** The chosen text size (Settings → Appearance → Text size), applied to every screen. */
 object TextSize {
     var scale by androidx.compose.runtime.mutableFloatStateOf(io.github.sherazi5110.cloudstream.Settings.textScale)
@@ -402,7 +412,7 @@ object TextSize {
 fun CloudStreamTheme(content: @Composable () -> Unit) {
     val d = androidx.compose.ui.platform.LocalDensity.current
     androidx.compose.runtime.CompositionLocalProvider(
-        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * TextSize.scale),
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(d.density, d.fontScale * TextSize.scale * AppFont.scale),
         // Urdu (and Arabic) read right to left: the whole app is laid out that way.
         androidx.compose.ui.platform.LocalLayoutDirection provides
             if (io.github.sherazi5110.cloudstream.I18n.rtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
@@ -439,8 +449,13 @@ private fun ThemedContent(content: @Composable () -> Unit) {
             secondaryContainer = Palette.accent.copy(alpha = 0.25f),
             onSecondaryContainer = Palette.text,
         ),
-        typography = if (Palette.phone) androidx.compose.runtime.remember(Palette.muted) { phoneTypography.copy(
-            bodyMedium = phoneTypography.bodyMedium.copy(color = Palette.muted), bodySmall = phoneTypography.bodySmall.copy(color = Palette.muted)) } else typography,
+        typography = run {
+            val font = AppFont.family()
+            androidx.compose.runtime.remember(Palette.muted, Palette.phone, font) {
+                val t = if (Palette.phone) phoneTypography.copy(bodyMedium = phoneTypography.bodyMedium.copy(color = Palette.muted), bodySmall = phoneTypography.bodySmall.copy(color = Palette.muted)) else typography
+                if (font == null) t else t.inFont(font)
+            }
+        },
         content = content,
     )
 }

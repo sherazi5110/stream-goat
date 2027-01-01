@@ -177,7 +177,7 @@ class TvScreensTest {
         setState(PodcastPlayer, "episode", Podcasts.Episode("g", "Case 360", "Notes", 0, 4843, "https://example.invalid/a.mp3", null, null))
         try {
             show { PodcastsScreen() }
-            assertReached(reach(), listOf("Discover", "Following", "History", "Search podcasts", "All", "Case 360", "Forward 30 seconds", "Play", "Close"))
+assertReached(reach(), listOf("Discover", "Following", "History", "Search podcasts", "Case 360", "−15", "+30", "Play", "1×", "Close", "True Crime", "Show all"))
             podcastForTests(open = true); settle()
             focusNode(-1, "Close player")   // the selection moves from the page into the player
             assertReached(reach(startAt = "Close player"), listOf("Close player", "Full-screen subtitles", "Subtitles", "Show notes", "Queue",
@@ -187,7 +187,31 @@ class TvScreensTest {
 
     @Test fun `podcasts with nothing playing - the filters and the topics`() {
         show { PodcastsScreen() }
-        assertReached(reach(), listOf("Discover", "Following", "History", "Search podcasts", "All", "Video podcasts"))
+assertReached(reach(), listOf("Discover", "Following", "History", "Search podcasts", "All topics", "True Crime", "Comedy", "Show all"))
+    }
+
+    @Test fun `podcasts - the remote reaches every list, chooses a topic, saves an episode, and Back leaves the search and the topic first`() {
+        val show = Podcasts.Show(1, "Casefile True Crime", "Casefile Presents", null, null, "True Crime"); val other = Podcasts.Show(2, "The Rest Is History", "Goalhanger", null, null, "History")
+        val eps = (1..4).map { show to Podcasts.Episode("n$it", "Case 36$it", "Notes", 0, 4843, "https://example.invalid/$it.mp3", null, null) }
+        try {
+            Podcasts.clearHistory(); eps.take(3).forEach { (s, e) -> Podcasts.saveProgress(s, e, 900_000, 4_843_000) }
+            podcastPageForTests(listOf(show, other), eps)
+            show { PodcastsScreen() }
+            val all = reach()
+            for (w in listOf("Resume", "Casefile True Crime", "Follow", "Case 361", "Comedy")) assertTrue("the remote can't reach $w: $all", all.any { it.contains(w) })
+            podcastPageForTests(listOf(show, other), eps, topic = "1488"); settle()
+            focusNode(-1, "Search podcasts")
+            assertReached(reach(startAt = "Search podcasts"), listOf("Discover", "Casefile True Crime", "Follow", "True Crime", "Show all"))
+            press(Key.Back); settle()
+            podcastPageForTests(listOf(show, other), eps, page = "history"); settle()
+            focusNode(-1, "Search podcasts")
+            val h = reach(startAt = "Search podcasts")
+            for (w in listOf("Clear history", "Case 361", "Save", "Play")) assertTrue("the remote can't reach $w: $h", h.any { it.contains(w) })
+            podcastPageForTests(listOf(show, other), eps, query = "case"); settle()
+            focusNode(-1, "Close the search")
+            val r = reach(startAt = "Close the search")
+            for (w in listOf("Casefile True Crime", "Case 362", "Case 364")) assertTrue("the remote can't reach $w: $r", r.any { it.contains(w) })
+        } finally { podcastPageForTests(null, null); Podcasts.clearHistory() }
     }
 
     @Test fun `youtube - a stopped video's Retry and Report`() {

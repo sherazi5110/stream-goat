@@ -217,8 +217,6 @@ internal fun YtChannelBar(page: YtChannelPage, wide: Boolean, onBack: () -> Unit
         // A small phone has no room for it beside Search, Posts and Sort; it heads the page right below.
         if (smallPhone && page.canSort) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
         else Text(page.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        // The video that's playing, as on the tab's other pages.
-        if (wide) YtTopPill(Modifier.weight(0.5f, fill = false))
         if (page.id != null) RoundButton(Icons.Filled.Search, "Search this channel", size = 44.dp) { searching = true }
         if (page.head?.hasPosts == true || page.posts.isNotEmpty()) Chip("Posts", page.postsOpen, compact = !wide) {
             page.postsOpen = !page.postsOpen
@@ -227,6 +225,8 @@ internal fun YtChannelBar(page: YtChannelPage, wide: Boolean, onBack: () -> Unit
         }
         if (page.canSort) page.open?.let { tab -> SortChip(page, tab, compact = !wide) }
     }
+    // The video that's playing, as on the tab's other pages.
+    if (wide) YtBar(Modifier.padding(top = 10.dp))
     if (searching) {
         var words by remember { mutableStateOf("") }
         fun go() { words.trim().takeIf { it.isNotEmpty() }?.let { w -> searching = false; App.scope.launch(Dispatchers.Main) { page.search(w) } } }

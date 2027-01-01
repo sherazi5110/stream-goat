@@ -584,7 +584,7 @@ private fun ViewAllTile(title: String, width: androidx.compose.ui.unit.Dp, onCli
 
 /** Next to the extension picker: search only the extension Home shows (Search can then switch to all). */
 @Composable
-private fun HomeSearchButton(compact: Boolean = false) {
+private fun HomeSearchButton() {
     Row(
         Modifier.card(RoundedCornerShape(50)) { Nav.searchHome() }
             .barGlass(RoundedCornerShape(50), elevation = 8)
@@ -592,7 +592,7 @@ private fun HomeSearchButton(compact: Boolean = false) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Filled.Search, "Search here", tint = Palette.text, modifier = Modifier.size(18.dp))
-        if (!compact) Text("Search here", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
+        Text("Search here", style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 6.dp))
     }
 }
 

@@ -340,6 +340,7 @@ class AppWindow(val stage: Stage) : StackPane() {
 
     private fun applyTheme() {
         style = Theme.rootStyle()
+        stylesheets.setAll(listOfNotNull(AppFont.styleSheet()))
         scene?.fill = Color.web(Theme.background)
         styleClass.remove("glass")
         if (Theme.isGlass) styleClass += "glass"
@@ -781,6 +782,8 @@ object Nav {
         window.push(DetailsPage(api, item.url, item.name, item.posterUrl, item.posterHeaders))
 
     fun open(apiName: String, url: String, name: String, poster: String?) {
+        // A YouTube video kept in My list on a phone, here through a backup.
+        if (apiName == "YouTube" && url.startsWith("https://youtu.be/")) { window.watchYt(com.lagradost.cloudstream3.linux.yt.Yt.videoItem(url.substringAfterLast('/'), name, "", poster, 0)); return }
         val api = Engine.provider(apiName)
         if (api == null) {
             Toasts.show("The \"$apiName\" extension isn't loaded")

@@ -2,7 +2,11 @@ package io.github.sherazi5110.cloudstream.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -16,7 +20,11 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
@@ -67,6 +75,56 @@ fun PlayerPill(
             Text(subtitle, style = MaterialTheme.typography.labelSmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
+}
+
+/**
+ * Tablets and TVs: what's playing across the page (a podcast's episode, a YouTube video): its picture, name and channel,
+ * the timeline with how much is left, −15 · Pause · +30, the speed and Close. OK or a tap on the name opens the whole player.
+ */
+@Composable
+internal fun PlayerBar(
+    title: String, subtitle: String, position: Long, duration: Long, playing: Boolean, live: Boolean, art: @Composable (Modifier) -> Unit, speed: Float,
+    onOpen: () -> Unit, onToggle: () -> Unit, onSeek: (Long) -> Unit, onSpeed: (Float) -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier,
+    /** In the row of the tab's own bar, as high as that. */ slim: Boolean = false,
+    /** Over the page: nothing of it shows through. */ solid: Boolean = false,
+) = BoxWithConstraints(modifier.fillMaxWidth()) {
+    // The timeline and the speed where there's room for them; else a thin line under the name.
+    val roomy = maxWidth >= 720.dp; val some = maxWidth >= 480.dp
+    val shape = RoundedCornerShape(50)
+    Row(Modifier.fillMaxWidth().height(if (slim) 54.dp else 68.dp).then(if (solid) Modifier.background(Palette.panel, shape) else Modifier).barGlass(shape).padding(horizontal = if (slim) 5.dp else 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.weight(if (roomy) 0.42f else 1f).card(shape, focusScale = 1.01f) { onOpen() }.padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            art(Modifier)
+            Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (!roomy && some && !live && duration > 0) "${barTime(duration - position)} left · $subtitle" else subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (!roomy && duration > 0) PhoneProgress(position.toFloat() / duration, Modifier.padding(top = 3.dp))
+            }
+        }
+        if (roomy && !live) {
+            YtSeekBar(position, duration, Modifier.weight(0.58f), height = 5) { onSeek(it) }
+            Text(if (duration > 0) barTime(duration - position) + " left" else "", style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1)
+        } else if (roomy) Spacer(Modifier.weight(0.58f))
+        if (!live) BarButton("−15", "Back 15 seconds") { onSeek((position - 15_000).coerceAtLeast(0)) }
+        Box(Modifier.size(if (slim) 44.dp else 50.dp).card(CircleShape, focusScale = 1.08f) { onToggle() }.background(Palette.chosen, CircleShape), contentAlignment = Alignment.Center) {
+            androidx.compose.material3.Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play", tint = Palette.onChosen, modifier = Modifier.size(26.dp))
+        }
+        if (!live) BarButton("+30", "Forward 30 seconds") { onSeek(if (duration > 0) (position + 30_000).coerceAtMost(duration) else position + 30_000) }
+        if (some && !live) BarButton((if (speed % 1f == 0f) speed.toInt().toString() else speed.toString()) + "×", "Speed") {
+            val all = listOf(1f, 1.2f, 1.5f, 1.8f, 2f, 0.8f); onSpeed(all[(all.indexOf(speed) + 1) % all.size])
+        }
+        IconAction(Icons.Filled.Close, "Close") { onClose() }
+    }
+}
+
+@Composable
+private fun BarButton(text: String, says: String, onClick: () -> Unit) = Box(Modifier.height(42.dp).card(CircleShape, focusScale = 1.06f, onClick = onClick)
+    .then(Modifier.semantics { contentDescription = says }).background(Palette.surfaceHigh, CircleShape).padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
+    Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Palette.text, maxLines = 1)
+}
+
+private fun barTime(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return if (s >= 3600) "%d:%02d:%02d".format(s / 3600, s / 60 % 60, s % 60) else "%d:%02d".format(s / 60, s % 60)
 }
 
 /**

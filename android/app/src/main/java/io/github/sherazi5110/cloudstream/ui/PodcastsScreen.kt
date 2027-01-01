@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -93,6 +94,10 @@ private object PodcastUi {
     /** The full player showing only the subtitles, large. */
     var subsFull by mutableStateOf(false)
     var allFeatured by mutableStateOf(false)
+    /** Tablets and TVs: the search box has the top row. */
+    var searching by mutableStateOf(false)
+    var allTopics by mutableStateOf(false)
+    fun endSearch() { searching = false; query = ""; searched = "" }
 }
 
 /**
@@ -110,10 +115,9 @@ private val Line = Color.White.copy(alpha = 0.10f)
 private val Surface2: Color get() = if (Palette.isGlass) Palette.ink(0.36f).copy(alpha = 0.90f) else Palette.surfaceHigh
 
 /**
- * Podcasts, from the design: a filter bar (Discover · Following · History, and search), topic chips, Continue
- * listening, Featured shows, YouTube video podcasts and Latest episodes; on tablets and TVs the player dock on the
- * right (Subtitles · Show notes · Queue, the timeline, −15 / Pause / +30, Speed, Trim silence, Sleep); on phones a
- * mini player at the bottom that opens the player on half the screen, the live subtitles on its top half.
+ * Podcasts. Tablets and TVs: search, Discover · Following · History in one pill; the episode you stopped in, what's next in
+ * line, featured shows and topics in colour; what's playing in a bar (beside the pill on TVs, at the foot of the page on
+ * tablets). Phones: a mini player at the bottom that opens the player on the whole screen.
  */
 @Composable
 fun PodcastsScreen() {
@@ -124,11 +128,19 @@ fun PodcastsScreen() {
     BackHandler(enabled = PodcastUi.open != null || sheetOpen) {
         if (PodcastUi.subsFull) PodcastUi.subsFull = false else if (sheetOpen) PodcastUi.sheet = false else PodcastUi.open = null
     }
+    // Back from a search, then from a topic, before it leaves the tab.
+    BackHandler(enabled = isWide && PodcastUi.open == null && !sheetOpen && (PodcastUi.searching || (PodcastUi.page == "discover" && PodcastUi.topic != null))) {
+        if (PodcastUi.searching) PodcastUi.endSearch() else PodcastUi.topic = null
+    }
     // The page stays under the player (its place, its episodes and the selection survive closing it); the player
     // is a focus overlay, so the remote stays in it.
     Box(Modifier.fillMaxSize()) {
         if (!isWide) PhoneBrowse()
-        else if (wide) Box(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp)) { Browse() }
+        else if (wide) Box(Modifier.fillMaxSize().padding(start = 20.dp, end = 20.dp)) {
+            Browse()
+            // In a finger's reach; a remote would have to go through the whole page to it, so TVs have it at the top.
+            if (!isTv && !sheetOpen) PodcastBar(Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp), solid = true)
+        }
         else Column(Modifier.fillMaxSize()) {
             Box(Modifier.weight(1f)) { Browse() }
             // A phone on its side: the pill at the bottom; tap opens the player on the whole screen (upright: PodcastMini).
@@ -142,48 +154,61 @@ fun PodcastsScreen() {
 
 @Composable
 private fun Browse() {
-    val wide = isWide
-    // Without the dock (phones, also on their side) the page has its own margin.
+    // Without the bar (phones on their side) the page has its own margin.
     val edge = if (docked) 0.dp else 14.dp
     PodcastUi.open?.let { ShowPage(it, edge); return }
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(horizontal = edge, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        item(key = "filters") { FilterBar(wide) }
-        item(key = "chips") { TopicChips() }
+    val atFoot = docked && !isTv && PodcastPlayer.episode != null
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = edge, end = edge, top = 8.dp, bottom = if (atFoot) 96.dp else 16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+        item(key = "top") {
+            if (PodcastUi.searching) WideSearchBar(PodcastUi.query, { PodcastUi.query = it; if (it.isBlank()) PodcastUi.searched = "" }, "Podcasts and episodes", { PodcastUi.searched = PodcastUi.query.trim() }, { PodcastUi.endSearch() })
+            else Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                SectionBar("Search podcasts", { PodcastUi.searching = true }, TABS.map { (k, l) -> l to (PodcastUi.page == k) }) { PodcastUi.page = TABS[it].first; PodcastUi.topic = null }
+                if (isTv) PodcastBar(Modifier.weight(1f), slim = true)
+            }
+        }
+        if (isTv && PodcastUi.searching) item(key = "playing") { PodcastBar() }
         val searched = PodcastUi.searched
         when {
-            searched.isNotBlank() -> item(key = "search|$searched") { SearchResults(searched) }
-            PodcastUi.topic == "video" -> item(key = "video") { VideoPodcasts(null, full = true) }
+            PodcastUi.searching && searched.isBlank() -> item(key = "hint") { Text("Type a name and press Search.", color = Palette.muted, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(start = 4.dp)) }
+            PodcastUi.searching -> item(key = "search|$searched") { WideResults(searched) }
             // Not keyed by Podcasts.version: the list was rebuilt (and the remote's place lost) at every change.
             PodcastUi.page == "following" -> item(key = "following") { Following() }
             PodcastUi.page == "history" -> item(key = "history") { History() }
-            else -> item(key = "discover|${PodcastUi.topic}") { Discover() }
+            else -> {
+                item(key = "discover") { Discover() }
+                if (PodcastUi.topic == null) item(key = "discover2") { MoreToDiscover() }
+            }
         }
     }
 }
 
-/** The upright phone's Podcasts: its title, Podcasts · Music, the page's three lists, and the shows. */
+private val TABS = listOf("discover" to "Discover", "following" to "Following", "history" to "History")
+
+/** The page's main column and a narrower one beside it; one under the other where there's no room for both. */
+@Composable
+private fun TwoColumns(main: @Composable () -> Unit, side: @Composable () -> Unit) = androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+    if (maxWidth >= 820.dp) Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        Column(Modifier.weight(0.67f), verticalArrangement = Arrangement.spacedBy(12.dp)) { main() }
+        Column(Modifier.weight(0.33f), verticalArrangement = Arrangement.spacedBy(12.dp)) { side() }
+    } else Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { side(); main() }
+}
+
+/** The upright phone's Podcasts: Podcasts · Music, search and the page's three lists in one pill, and the shows. */
 @Composable
 private fun PhoneBrowse() {
     val edge = phoneEdge
     PodcastUi.open?.let { ShowPage(it, edge); return }
-    var searching by remember { mutableStateOf(PodcastUi.query.isNotEmpty() || PodcastUi.searched.isNotEmpty()) }
-    fun leaveSearch() { searching = false; PodcastUi.query = ""; PodcastUi.searched = "" }
-    BackHandler(searching && !PodcastUi.sheet) { leaveSearch() }
+    val searching = PodcastUi.searching
+    BackHandler(!PodcastUi.sheet && (searching || (PodcastUi.page == "discover" && PodcastUi.topic != null))) { if (searching) PodcastUi.endSearch() else PodcastUi.topic = null }
     PhonePage(listOf(PodcastUi.page, searching), header = {
-        if (searching) PhoneSearchRow(PodcastUi.query, { PodcastUi.query = it; if (it.isBlank()) PodcastUi.searched = "" }, "Podcasts and episodes", ::leaveSearch,
-            onSearch = { PodcastUi.searched = PodcastUi.query.trim() })
-        else {
-            PhoneTitle(BarSpot.LISTEN.title) { HeadButton(PhoneIcons.Search, "Search podcasts") { searching = true } }
-            PairSegments(BarSpot.LISTEN)
-            PhoneChips(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
-                listOf("discover" to "For you", "following" to "Following", "history" to "History").forEach { (k, l) -> Chip(l, PodcastUi.page == k, compact = true) { PodcastUi.page = k } }
-            }
-        }
+        PhoneTitles(BarSpot.LISTEN)
+        if (searching) PhoneSearchField(PodcastUi.query, { PodcastUi.query = it; if (it.isBlank()) PodcastUi.searched = "" }, "Podcasts and episodes", { PodcastUi.endSearch() }) { PodcastUi.searched = PodcastUi.query.trim() }
+        else PhoneSections("Search podcasts", { PodcastUi.searching = true }, TABS.map { it.second }, TABS.indexOfFirst { it.first == PodcastUi.page }) { PodcastUi.page = TABS[it].first; PodcastUi.topic = null }
     }) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = edge, end = edge, top = 10.dp, bottom = 20.dp + LocalBottomInset.current), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = edge, end = edge, top = 14.dp, bottom = 20.dp + LocalBottomInset.current), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             val searched = PodcastUi.searched
             when {
-                searching && searched.isNotBlank() -> item(key = "search|$searched") { SearchResults(searched) }
+                searching && searched.isNotBlank() -> item(key = "search|$searched") { PhoneResults(searched) }
                 searching -> item(key = "hint") { Text("Type a name and press Search.", color = Palette.muted, style = MaterialTheme.typography.bodyLarge) }
                 PodcastUi.page == "following" -> item(key = "following") { Following() }
                 PodcastUi.page == "history" -> item(key = "history") { History() }
@@ -193,31 +218,67 @@ private fun PhoneBrowse() {
     }
 }
 
-/** What you stopped in the middle of, what's up next, then shows to discover by topic. */
+/** What you stopped in the middle of, what's next in line, the topics, then shows. */
 @Composable
 private fun PhoneDiscover() {
     val going = remember(Podcasts.version, Podcasts.progressVersion) { Podcasts.history().filter { !it.finished && it.position > 30_000 }.take(6) }
-    val queue = PodcastPlayer.queue.toList()
+    val topic = PodcastUi.topic
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        // The one playing is in the player at the bottom already.
-        val first = going.firstOrNull { it.episode.guid != PodcastPlayer.episode?.guid }
-        first?.let { PhoneResume(it) }
-        val rest = going.filter { it !== first }
-        if (queue.isNotEmpty()) {
-            SecHead("Up next")
-            queue.forEach { (s, e) -> EpisodeRow(s, e, showName = true) }
-        }
-        if (rest.isNotEmpty()) {
-            SecHead(if (queue.isEmpty()) "Up next" else "Continue listening")
-            rest.forEach { l -> EpisodeRow(l.show, l.episode, showName = true, position = l.position, length = l.duration) }
-        }
-        SecHead("Discover")
-        PhoneChips(Modifier.bleed(phoneEdge)) {
-            (listOf<Pair<String?, String>>(null to "All", "video" to "Video podcasts") + Podcasts.genres.map { it.first to it.second }).forEach { (id, name) ->
-                Chip(name, PodcastUi.topic == id, compact = true) { PodcastUi.topic = id; PodcastUi.allFeatured = false }
+        if (topic == null) {
+            // The one playing is in the player at the bottom already.
+            val first = going.firstOrNull { it.episode.guid != PodcastPlayer.episode?.guid }
+            first?.let { PhoneResume(it) }
+            val next = (PodcastPlayer.queue.map { (s, e) -> Podcasts.Listen(s, e, 0, e.durationSec * 1000, 0) } + going.filter { it !== first && it.episode.guid != PodcastPlayer.episode?.guid }).distinctBy { it.episode.guid }
+            if (next.isNotEmpty()) {
+                SecHead("Next in line")
+                LazyRow(Modifier.bleed(phoneEdge), contentPadding = PaddingValues(horizontal = phoneEdge), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    items(next, key = { it.episode.guid }) { l -> NextCard(l, Modifier.width(300.dp)) }
+                }
             }
         }
-        if (PodcastUi.topic == "video") VideoPodcasts(null, full = true) else androidx.compose.runtime.key(PodcastUi.topic) { DiscoverShows() }
+        SecHead("Topics")
+        PhoneTopics()
+        if (topic == "video") VideoPodcasts(null, full = true) else androidx.compose.runtime.key(topic) { DiscoverShows() }
+    }
+}
+
+/** The topics in two lines that slide to the screen's edges. */
+@Composable
+private fun PhoneTopics() {
+    val all = topicList()
+    Column(Modifier.bleed(phoneEdge).horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(horizontal = phoneEdge), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (line in 0..1) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            all.forEachIndexed { i, (id, name) -> if (i % 2 == line) TopicTile(id, name, i, Modifier.width(156.dp)) }
+        }
+    }
+}
+
+/** A search on a phone: the episodes and shows with that name, one under the other. */
+@Composable
+private fun PhoneResults(term: String) {
+    val episodes by produceState(sampleEpisodes, term) { if (sampleEpisodes == null) value = runCatching { Podcasts.searchEpisodes(term) }.getOrDefault(emptyList()) }
+    val shows by produceState(sampleShows, term) { if (sampleShows == null) value = runCatching { Podcasts.search(term) }.getOrDefault(emptyList()) }
+    val e = episodes; val s = shows
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        SecHead("Results in podcasts")
+        if (e == null || s == null) Loading()
+        else if (e.isEmpty() && s.isEmpty()) Text("No podcasts with that name. Try another word.", color = Palette.muted)
+        else {
+            val named = s.filter { it.title.contains(term, ignoreCase = true) }.take(3)
+            named.forEach { x -> PhoneResult(x.artwork, x.title, listOfNotNull("Podcast", x.genre).joinToString(" · ")) { PodcastUi.open = x } }
+            e.take(15).forEach { (x, y) -> PhoneResult(y.image ?: x.artwork, y.title, x.title) { play(x, y) } }
+            s.filter { it !in named }.forEach { x -> PhoneResult(x.artwork, x.title, listOfNotNull("Podcast", x.genre).joinToString(" · ")) { PodcastUi.open = x } }
+        }
+        VideoPodcasts(term, full = false)
+    }
+}
+
+@Composable
+private fun PhoneResult(art: String?, title: String, by: String, onClick: () -> Unit) = Row(Modifier.fillMaxWidth().card(RoundedCornerShape(14.dp), focusScale = 1f, onClick = onClick), verticalAlignment = Alignment.CenterVertically) {
+    NetImage(art, Modifier.size(60.dp).clip(RoundedCornerShape(12.dp)))
+    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(by, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -249,64 +310,65 @@ private fun PhoneResume(l: Podcasts.Listen) {
 @Composable
 fun PodcastMini(modifier: Modifier = Modifier) {
     if (isTv || isWide || Nav.tab != Tab.PODCASTS || PodcastUi.sheet) return
-    PodcastPill(modifier.fillMaxWidth().padding(horizontal = 12.dp))
-}
-
-@Composable
-private fun FilterBar(wide: Boolean) {
-    val tabs: @Composable () -> Unit = {
-        Row(Modifier.then(if (wide) Modifier else Modifier.fillMaxWidth()).clip(RoundedCornerShape(50)).background(Palette.surface).border(1.dp, Line, RoundedCornerShape(50)).padding(3.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("discover" to "Discover", "following" to "Following", "history" to "History").forEach { (k, l) ->
-                val on = PodcastUi.page == k && PodcastUi.searched.isBlank()
-                Text(l, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (on) Color(0xFF14181A) else Palette.muted, maxLines = 1, softWrap = false, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    modifier = (if (wide) Modifier else Modifier.weight(l.length + 4f)).clip(RoundedCornerShape(50)).background(if (on) Color.White else Color.Transparent)
-                        .card(RoundedCornerShape(50), focusScale = 1.04f) { PodcastUi.page = k; PodcastUi.searched = ""; PodcastUi.query = ""; PodcastUi.open = null }
-                        .padding(horizontal = if (wide) 14.dp else 4.dp, vertical = if (wide) 6.dp else 9.dp))
+    val e = PodcastPlayer.episode ?: return
+    val shape = RoundedCornerShape(50)
+    CappedText { Row(modifier.fillMaxWidth().padding(horizontal = 12.dp).height(66.dp).barGlass(shape).padding(horizontal = 7.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).card(shape, focusScale = 1f) { PodcastUi.sheet = true }, verticalAlignment = Alignment.CenterVertically) {
+            NetImage(e.image ?: PodcastPlayer.show?.artwork, Modifier.size(52.dp).clip(CircleShape))
+            Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
+                Text(e.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val left = (PodcastPlayer.duration - PodcastPlayer.position).takeIf { PodcastPlayer.duration > 0 }
+                Text(left?.let { "${time(it)} left" } ?: PodcastPlayer.show?.title.orEmpty(), style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-    }
-    val search: @Composable (Modifier) -> Unit = { m ->
-        Row(m.clip(RoundedCornerShape(50)).background(Palette.surface).border(1.dp, Line, RoundedCornerShape(50)).padding(start = 14.dp, end = 6.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Filled.Search, null, tint = Palette.muted, modifier = Modifier.size(16.dp))
-            androidx.compose.foundation.text.BasicTextField(PodcastUi.query, { PodcastUi.query = it; if (it.isBlank()) PodcastUi.searched = "" }, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyMedium.copy(color = Palette.text),
-                cursorBrush = androidx.compose.ui.graphics.SolidColor(Chosen),
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { PodcastUi.searched = PodcastUi.query.trim(); PodcastUi.open = null }),
-                // tvKeyboard: OK on a TV remote opens the keyboard (it didn't open here).
-                modifier = Modifier.weight(1f).padding(horizontal = 8.dp, vertical = 9.dp).remoteStop().dpadLeaves().tvKeyboard(),
-                decorationBox = { inner -> Box { if (PodcastUi.query.isEmpty()) Text("Search podcasts and episodes…", color = Palette.muted.copy(alpha = 0.7f), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis); inner() } })
+        @Composable fun skip(text: String, by: Long) = Box(Modifier.size(42.dp, 48.dp).card(CircleShape, focusScale = 1f) { PodcastPlayer.skip(by) }, contentAlignment = Alignment.Center) { Text(text, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Palette.text, maxLines = 1, softWrap = false) }
+        skip("−15", -15_000)
+        Box(Modifier.padding(horizontal = 3.dp).size(48.dp).card(CircleShape, focusScale = 1f) { PodcastPlayer.toggle() }.background(Palette.chosen, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(if (PodcastPlayer.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (PodcastPlayer.playing) "Pause" else "Play", tint = Palette.onChosen, modifier = Modifier.size(26.dp))
         }
-    }
-    if (wide) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        tabs(); Spacer(Modifier.weight(1f))
-        // Tablets and TVs: what's playing, in a pill beside the search.
-        if (PodcastPlayer.episode != null) PodcastPill(Modifier.weight(1f, fill = false))
-        search(Modifier.width(if (PodcastPlayer.episode != null) 240.dp else 300.dp))
-    } else Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        // Side by side over the whole width, each name on one line however narrow the window.
-        CappedText { tabs() }
-        search(Modifier.fillMaxWidth())
-    }
+        skip("+30", 30_000)
+        // Paused: it can be put away.
+        if (!PodcastPlayer.playing) IconAction(Icons.Filled.Close, "Close") { PodcastPlayer.close() }
+    } }
+}
+
+/** Tablets and TVs: what's playing, across the page. */
+@Composable
+private fun PodcastBar(modifier: Modifier = Modifier, slim: Boolean = false, solid: Boolean = false) {
+    val e = PodcastPlayer.episode ?: return
+    PlayerBar(e.title, PodcastPlayer.show?.title.orEmpty(), PodcastPlayer.position, PodcastPlayer.duration, PodcastPlayer.playing, false,
+        { m -> NetImage(e.image ?: PodcastPlayer.show?.artwork, m.size(if (slim) 44.dp else 52.dp).clip(CircleShape)) }, PodcastPlayer.speed,
+        onOpen = { PodcastUi.sheet = true }, onToggle = { PodcastPlayer.toggle() }, onSeek = { PodcastPlayer.seekTo(it) }, onSpeed = { PodcastPlayer.setRate(it) }, onClose = { PodcastPlayer.close() }, modifier = modifier, slim = slim, solid = solid)
+}
+
+/** A topic's colour; the same one every time. */
+private val TOPIC_COLOURS = listOf(0xFF2D5BE3, 0xFFB3202E, 0xFF8A4B08, 0xFF6D3BD1, 0xFFC2410C, 0xFF0E7490, 0xFF15803D, 0xFFA21C6B, 0xFF4D6B12, 0xFF334E8C).map { Color(it) }
+
+/** Every topic (its id and name), the ones most people look for first. */
+private fun topicList(): List<Pair<String?, String>> {
+    val first = listOf("1488", "1487", "1324", "1512", "1303", "1489", "1321")
+    val names = Podcasts.genres.associate { it.first to it.second.replace(" & ", " and ") }
+    return listOf<Pair<String?, String>>(null to "All topics") + first.map { it to names.getValue(it) } + ("video" to "Video podcasts") + Podcasts.genres.filter { it.first !in first }.map { it.first to names.getValue(it.first) }
 }
 
 @Composable
-private fun TopicChips() {
-    val topics = listOf<Pair<String?, String>>(null to "All", "video" to "Video podcasts") + Podcasts.genres.map { it.first to it.second }
-    // To the screen's edges where the page has a margin of its own.
-    val margin = if (docked) 0.dp else 14.dp
-    LazyRow(Modifier.bleed(margin), contentPadding = PaddingValues(horizontal = margin), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        items(topics, key = { it.first ?: "all" }) { (id, name) ->
-            val on = PodcastUi.topic == id
-            Text(name, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (on) ChosenText else Palette.muted,
-                modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) ChosenDim else Palette.surface)
-                    .border(1.dp, if (on) Chosen.copy(alpha = 0.45f) else Line, RoundedCornerShape(50))
-                    .card(RoundedCornerShape(50), focusScale = 1.04f) { PodcastUi.topic = id; PodcastUi.searched = ""; PodcastUi.page = "discover"; PodcastUi.open = null }
-                    .padding(horizontal = 13.dp, vertical = 6.dp))
-        }
+private fun TopicTile(id: String?, name: String, index: Int, modifier: Modifier) {
+    val on = PodcastUi.topic == id
+    Row(modifier.height(48.dp).card(RoundedCornerShape(14.dp), focusScale = if (isWide) 1.03f else 1f) { PodcastUi.topic = if (on) null else id; PodcastUi.allFeatured = false }
+        .background(TOPIC_COLOURS[index % TOPIC_COLOURS.size], RoundedCornerShape(14.dp)).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (on) Icon(Icons.Filled.Check, "chosen", tint = Color.White, modifier = Modifier.size(18.dp))
     }
+}
+
+/** The topics as coloured tiles, two across; the chosen one is ticked. */
+@Composable
+private fun Topics() {
+    val all = topicList()
+    // The chosen one stays in sight.
+    val shown = if (PodcastUi.allTopics) all else all.take(8).let { l -> if (l.any { it.first == PodcastUi.topic }) l else l.dropLast(1) + all.first { it.first == PodcastUi.topic } }
+    SecHead("Topics", if (PodcastUi.allTopics) "Show fewer" else "Show all ${all.size}") { PodcastUi.allTopics = !PodcastUi.allTopics }
+    Grid(shown, 2) { (id, name) -> TopicTile(id, name, all.indexOfFirst { it.first == id }, Modifier.fillMaxWidth()) }
 }
 
 @Composable
@@ -315,9 +377,9 @@ private fun SecHead(title: String, link: String? = null, onLink: (() -> Unit)? =
         if (link != null) Text(link, style = MaterialTheme.typography.bodyMedium, color = if (onLink != null) Palette.accentText else Palette.muted, maxLines = 1,
             modifier = if (onLink != null) Modifier.card(RoundedCornerShape(50), focusScale = 1f) { onLink() }.padding(horizontal = 8.dp, vertical = 8.dp) else Modifier)
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 15.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
-        if (link != null) Text(link, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold, color = Palette.muted,
+    Row(Modifier.fillMaxWidth().heightIn(min = 30.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        if (link != null) Text(link, style = MaterialTheme.typography.labelLarge, color = if (onLink != null) Palette.accentText else Palette.muted,
             modifier = if (onLink != null) Modifier.card(RoundedCornerShape(6.dp)) { onLink() }.padding(4.dp) else Modifier.padding(4.dp))
     }
 }
@@ -327,13 +389,89 @@ private fun Loading() = Box(Modifier.fillMaxWidth().padding(24.dp), contentAlign
 
 @Composable
 private fun Discover() {
-    val going = remember(Podcasts.version, Podcasts.progressVersion) { Podcasts.history().filter { !it.finished && it.position > 30_000 }.take(4) }
+    val going = remember(Podcasts.version, Podcasts.progressVersion) { Podcasts.history().filter { !it.finished && it.position > 30_000 }.take(6) }
+    val topic = PodcastUi.topic
+    if (topic != null) return TwoColumns({ if (topic == "video") VideoPodcasts(null, full = true) else androidx.compose.runtime.key(topic) { Featured(topic) } }) { Topics() }
+    val first = going.firstOrNull()
+    // What you saved, then what else you're in the middle of.
+    val next = (PodcastPlayer.queue.map { (s, e) -> Podcasts.Listen(s, e, 0, e.durationSec * 1000, 0) } + going.drop(1)).filter { it.episode.guid != first?.episode?.guid }.distinctBy { it.episode.guid }.take(2)
+    TwoColumns({
+        if (first != null) { SecHead("Continue listening"); WideResume(first) }
+        Featured(null)
+    }) {
+        if (next.isNotEmpty()) { SecHead("Next in line"); next.forEach { NextCard(it, Modifier.height(if (next.size == 2) 88.dp else 92.dp)) } }
+        Topics()
+    }
+}
+
+/** The top shows, of one topic or all. */
+@Composable
+private fun Featured(topic: String?) {
+    val featured by produceState(sampleShows, topic) { if (sampleShows == null) value = runCatching { Podcasts.top(topic, 40) }.getOrDefault(emptyList()) }
+    val f = featured
+    SecHead(if (topic == null) "Featured shows" else (Podcasts.genres.firstOrNull { it.first == topic }?.second?.replace(" & ", " and ") ?: "Shows"),
+        if (f != null && f.size > 8) (if (PodcastUi.allFeatured) "Show fewer" else "Browse all") else null) { PodcastUi.allFeatured = !PodcastUi.allFeatured }
+    when {
+        f == null -> Loading()
+        f.isEmpty() -> Text("The list of podcasts didn't load. Check the connection and try again.", color = Palette.muted)
+        else -> Grid(if (PodcastUi.allFeatured) f else f.take(if (topic == null) 4 else 12), 4) { ShowCard(it) }
+    }
+}
+
+/** Under Discover's two columns, across the page: video podcasts, suggestions and the latest episodes. */
+@Composable
+private fun MoreToDiscover() {
+    val forYou by produceState<List<Pair<String, List<Podcasts.Show>>>>(emptyList(), Podcasts.version) { value = runCatching { Podcasts.recommendations() }.getOrDefault(emptyList()) }
+    val sources = remember(Podcasts.version) { Podcasts.subscriptions() }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (going.isNotEmpty() && PodcastUi.topic == null) {
-            SecHead("Continue listening", "In progress (${going.size})")
-            Grid(going, 2) { ResumeCard(it) }
+        VideoPodcasts(null, full = false)
+        forYou.forEach { (title, shows) -> SecHead(title); Grid(shows.take(6), 6) { ShowCard(it) } }
+        LatestEpisodes(sources)
+    }
+}
+
+/** The episode you stopped in, big: its cover, its name, Resume and how long is left. */
+@Composable
+private fun WideResume(l: Podcasts.Listen) {
+    val current = PodcastPlayer.episode?.guid == l.episode.guid
+    val position = if (current) PodcastPlayer.position else l.position
+    val length = if (current && PodcastPlayer.duration > 0) PodcastPlayer.duration else l.duration
+    val shape = RoundedCornerShape(24.dp)
+    Row(Modifier.fillMaxWidth().height(188.dp).clip(shape).background(Color(0xFF5A2410)).padding(18.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+        NetImage(l.episode.image ?: l.show.artwork, Modifier.fillMaxHeight().aspectRatio(1f).clip(RoundedCornerShape(16.dp)))
+        Column(Modifier.weight(1f).fillMaxHeight()) {
+            Text(l.show.title, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFF3CDBB), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(l.episode.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 3.dp))
+            Spacer(Modifier.weight(1f))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val playing = current && PodcastPlayer.playing
+                Row(Modifier.card(RoundedCornerShape(50), focusScale = 1.05f) { play(l.show, l.episode) }.background(Palette.chosen, RoundedCornerShape(50)).padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Palette.onChosen, modifier = Modifier.size(20.dp))
+                    Text(if (playing) "Pause" else "Resume", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = Palette.onChosen, modifier = Modifier.padding(start = 8.dp))
+                }
+                if (length > 0) Column(Modifier.weight(1f).padding(start = 18.dp)) {
+                    Text("${time(length - position)} left", style = MaterialTheme.typography.bodySmall, color = Color(0xFFF3CDBB), maxLines = 1)
+                    PhoneProgress(position.toFloat() / length, Modifier.padding(top = 6.dp), color = Color.White, track = Color.White.copy(alpha = 0.3f))
+                }
+            }
         }
-        DiscoverShows()
+    }
+}
+
+/** An episode in the narrow column: a tap plays it. */
+@Composable
+private fun NextCard(l: Podcasts.Listen, modifier: Modifier = Modifier) {
+    val current = PodcastPlayer.episode?.guid == l.episode.guid
+    val shape = RoundedCornerShape(18.dp)
+    Row(modifier.fillMaxWidth().card(shape, focusScale = 1.02f) { play(l.show, l.episode) }.background(if (current) Surface2 else Palette.surface, shape).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        NetImage(l.episode.image ?: l.show.artwork, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(l.episode.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(if (l.position > 0 && l.duration > 0) "${time(l.duration - l.position)} left" else listOfNotNull(l.show.title, if (l.duration > 0) time(l.duration) else null).joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (l.position > 0 && l.duration > 0) PhoneProgress(l.position.toFloat() / l.duration, Modifier.padding(top = 6.dp))
+        }
+        Icon(if (current && PodcastPlayer.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, null, tint = Palette.text, modifier = Modifier.size(22.dp))
     }
 }
 
@@ -341,7 +479,7 @@ private fun Discover() {
 @Composable
 private fun DiscoverShows() {
     val topic = PodcastUi.topic
-    val featured by produceState<List<Podcasts.Show>?>(null, topic) { value = runCatching { Podcasts.top(topic, 40) }.getOrDefault(emptyList()) }
+    val featured by produceState(sampleShows, topic) { if (sampleShows == null) value = runCatching { Podcasts.top(topic, 40) }.getOrDefault(emptyList()) }
     val forYou by produceState<List<Pair<String, List<Podcasts.Show>>>>(emptyList(), Podcasts.version, topic) {
         value = if (topic != null) emptyList() else runCatching { Podcasts.recommendations() }.getOrDefault(emptyList())
     }
@@ -350,7 +488,7 @@ private fun DiscoverShows() {
         SecHead(if (topic == null) "Featured shows" else (Podcasts.genres.firstOrNull { it.first == topic }?.second ?: "Shows"),
             if (f != null && f.size > 8) (if (PodcastUi.allFeatured) "Show less" else "Browse all") else null) { PodcastUi.allFeatured = !PodcastUi.allFeatured }
         if (f == null) Loading() else Grid(if (PodcastUi.allFeatured) f else f.take(if (columns > 2) 8 else 6), columns) { ShowCard(it) }
-        forYou.forEach { (title, shows) -> SecHead(title); Grid(shows.take(4), columns) { ShowCard(it) } }
+        forYou.forEach { (title, shows) -> SecHead(title); Grid(shows.take(4), 2) { ShowCard(it) } }
         if (topic == null) VideoPodcasts(null, full = false)
         // Latest episodes: from the shows you follow, else from the featured ones.
         val sources = remember(Podcasts.version, f) { Podcasts.subscriptions().ifEmpty { f.orEmpty().take(6) } }
@@ -361,8 +499,8 @@ private fun DiscoverShows() {
 @Composable
 private fun LatestEpisodes(shows: List<Podcasts.Show>) {
     if (shows.isEmpty()) return
-    val latest by produceState<List<Pair<Podcasts.Show, Podcasts.Episode>>?>(null, shows) {
-        value = kotlinx.coroutines.coroutineScope {
+    val latest by produceState(sampleEpisodes, shows) {
+        if (sampleEpisodes == null) value = kotlinx.coroutines.coroutineScope {
             shows.take(12).map { s -> async { runCatching { Podcasts.episodes(s).take(2).map { s to it } }.getOrDefault(emptyList()) } }.awaitAll()
         }.flatten().sortedByDescending { it.second.date }.take(20)
     }
@@ -384,21 +522,68 @@ private fun VideoPodcasts(term: String?, full: Boolean) {
     val v = videos
     if (v != null && v.isEmpty()) { if (full) EmptyState("No video podcasts found", "YouTube sent nothing for this."); return }
     SecHead(if (term == null) "Video podcasts on YouTube" else "On YouTube")
-    if (v == null) Loading() else Grid(if (full) v else v.take(4), columns) { VideoCard(it) }
+    if (v == null) Loading() else Grid(if (full) v else v.take(if (isWide) 5 else 4), if (isWide && !full) 5 else if (isWide) 3 else columns) { VideoCard(it) }
+}
+
+/** Episodes and shows with that name, as small cards side by side, then YouTube's. */
+@Composable
+private fun WideResults(term: String) {
+    val episodes by produceState(sampleEpisodes, term) { if (sampleEpisodes == null) value = runCatching { Podcasts.searchEpisodes(term) }.getOrDefault(emptyList()) }
+    val shows by produceState(sampleShows, term) { if (sampleShows == null) value = runCatching { Podcasts.search(term) }.getOrDefault(emptyList()) }
+    val e = episodes; val s = shows
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SecHead("Results in podcasts")
+        if (e == null || s == null) Loading()
+        else if (e.isEmpty() && s.isEmpty()) Text("No podcasts with that name. Try another word.", color = Palette.muted)
+        else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val across = if (maxWidth >= 820.dp) 3 else 2
+            // The shows that are called that first, the episodes, then the other shows.
+            val named = s.filter { it.title.contains(term, ignoreCase = true) }.take(3)
+            val all: List<@Composable () -> Unit> = named.map { x -> @Composable { ShowResult(x) } } + e.take(12).map { (x, y) -> @Composable { SmallResult(y.image ?: x.artwork, y.title, x.title) { play(x, y) } } } +
+                s.filter { it !in named }.map { x -> @Composable { ShowResult(x) } }
+            Grid(all, across) { it() }
+        }
+        VideoPodcasts(term, full = false)
+    }
 }
 
 @Composable
-private fun SearchResults(term: String) {
-    val results by produceState<List<Podcasts.Show>?>(null, term) { value = runCatching { Podcasts.search(term) }.getOrDefault(emptyList()) }
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        val r = results
-        SecHead("Podcasts", r?.let { "${it.size} found" })
-        when {
-            r == null -> Loading()
-            r.isEmpty() -> Text("No podcasts with that name. Try another word.", color = Palette.muted)
-            else -> Grid(r, columns) { ShowCard(it) }
+private fun ShowResult(s: Podcasts.Show) = SmallResult(s.artwork, s.title, listOfNotNull("Podcast", s.genre).joinToString(" · ")) { PodcastUi.open = s }
+
+@Composable
+private fun SmallResult(art: String?, title: String, by: String, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(Modifier.fillMaxWidth().height(80.dp).card(shape, focusScale = 1.02f, onClick = onClick).background(Palette.surface, shape).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        NetImage(art, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(by, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        VideoPodcasts(term, full = false)
+    }
+}
+
+/** A show you follow, in the narrow column. */
+@Composable
+private fun FollowedCard(s: Podcasts.Show) {
+    val shape = RoundedCornerShape(18.dp)
+    Row(Modifier.fillMaxWidth().background(Palette.surface, shape).padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        NetImage(s.artwork, Modifier.size(76.dp).card(RoundedCornerShape(14.dp), focusScale = 1.03f) { PodcastUi.open = s }.clip(RoundedCornerShape(14.dp)))
+        Column(Modifier.weight(1f).padding(start = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(s.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            FollowPill(s, quiet = true)
+        }
+    }
+}
+
+/** Follow, or Following (again to stop). */
+@Composable
+private fun FollowPill(s: Podcasts.Show, modifier: Modifier = Modifier, /** In a list of followed shows: not every one of them white. */ quiet: Boolean = false) {
+    val on = remember(Podcasts.version, s.id) { Podcasts.subscribed(s) }
+    val white = on && !quiet
+    Row(modifier.height(38.dp).card(RoundedCornerShape(50), focusScale = 1.04f) { Podcasts.toggleSubscription(s) }.background(if (white) Palette.chosen else Palette.surfaceHigh, RoundedCornerShape(50)).padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center) {
+        if (on && quiet) Icon(Icons.Filled.Check, null, tint = Palette.text, modifier = Modifier.size(16.dp))
+        Text(if (on) "Following" else "Follow", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold, color = if (white) Palette.onChosen else Palette.text, maxLines = 1, modifier = if (on && quiet) Modifier.padding(start = 7.dp) else Modifier)
     }
 }
 
@@ -406,9 +591,10 @@ private fun SearchResults(term: String) {
 private fun Following() {
     val subs = remember(Podcasts.version) { Podcasts.subscriptions() }
     if (subs.isEmpty()) { EmptyState("You don't follow any podcasts yet", "Open a podcast and tap Follow: its new episodes show here."); return }
+    if (isWide) return TwoColumns({ LatestEpisodes(subs) }) { SecHead("Shows you follow", "${subs.size}"); subs.forEach { FollowedCard(it) } }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        SecHead("Following", "${subs.size} shows")
-        Grid(subs, columns) { ShowCard(it) }
+        SecHead("Shows you follow")
+        Grid(subs, 2) { s -> ShowCard(s, quiet = true) }
         LatestEpisodes(subs)
     }
 }
@@ -416,10 +602,22 @@ private fun Following() {
 @Composable
 private fun History() {
     val list = remember(Podcasts.version) { Podcasts.history() }
-    if (list.isEmpty()) { EmptyState("Nothing listened to yet", "Episodes you play show here, with where you stopped."); return }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SecHead("History", "Clear") { Confirm.ask("Clear listening history?", "Where you stopped in each episode is forgotten too.", "Clear") { Podcasts.clearHistory() } }
-        list.forEach { l -> EpisodeRow(l.show, l.episode, showName = true) }
+    val saved = PodcastPlayer.queue
+    if (list.isEmpty() && saved.isEmpty()) { EmptyState("Nothing listened to yet", "Episodes you play show here, with where you stopped."); return }
+    if (isWide) return TwoColumns({
+        SecHead("History", if (list.isEmpty()) null else "Clear history") { Confirm.ask("Clear listening history?", "Where you stopped in each episode is forgotten too.", "Clear") { Podcasts.clearHistory() } }
+        list.forEach { l -> EpisodeRow(l.show, l.episode, showName = true, position = l.position, length = l.duration) }
+    }) {
+        SecHead("Saved episodes")
+        if (saved.isEmpty()) Text("Press Save on an episode to keep it here. Saved episodes play one after another.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted)
+        saved.forEach { (s, e) -> NextCard(Podcasts.Listen(s, e, 0, e.durationSec * 1000, 0)) }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (list.isNotEmpty()) {
+            SecHead("History", "Clear history") { Confirm.ask("Clear listening history?", "Where you stopped in each episode is forgotten too.", "Clear") { Podcasts.clearHistory() } }
+            list.forEach { l -> EpisodeRow(l.show, l.episode, showName = false, position = l.position, length = l.duration) }
+        }
+        if (saved.isNotEmpty()) { SecHead("Saved episodes"); saved.forEach { (s, e) -> EpisodeRow(s, e, showName = false) } }
     }
 }
 
@@ -441,28 +639,20 @@ private fun <T> Grid(items: List<T>, columns: Int, cell: @Composable (T) -> Unit
 // ---------------------------------------------------------------- cards and rows
 
 @Composable
-private fun ShowCard(s: Podcasts.Show) {
-    if (!isWide) return Column(Modifier.fillMaxWidth().card(RoundedCornerShape(16.dp), focusScale = 1.02f) { PodcastUi.open = s }.padding(bottom = 4.dp)) {
-        NetImage(s.artwork, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)))
-        Text(s.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
-        Text(s.author.ifBlank { s.genre.orEmpty() }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
-    }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.surface).border(1.dp, Line, RoundedCornerShape(14.dp))
-        .card(RoundedCornerShape(14.dp)) { PodcastUi.open = s }.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(10.dp)).border(1.dp, Color.White.copy(alpha = 0.1f), RoundedCornerShape(10.dp))) {
-            NetImage(s.artwork, Modifier.fillMaxSize())
-            Badge("AUDIO", Modifier.padding(8.dp))
+private fun ShowCard(s: Podcasts.Show, quiet: Boolean = false) {
+    Column(Modifier.fillMaxWidth()) {
+        Column(Modifier.fillMaxWidth().card(RoundedCornerShape(16.dp), focusScale = 1.03f) { PodcastUi.open = s }) {
+            NetImage(s.artwork, Modifier.fillMaxWidth().aspectRatio(1f).clip(RoundedCornerShape(16.dp)))
+            Text(s.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
+            Text(s.author.ifBlank { s.genre.orEmpty() }, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, bottom = 2.dp))
         }
-        Column {
-            Text(s.title, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(listOfNotNull(s.author.takeIf { it.isNotBlank() }, s.genre).joinToString(" · "), fontSize = 11.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
+        FollowPill(s, Modifier.fillMaxWidth().padding(top = 8.dp), quiet)
     }
 }
 
 @Composable
 private fun VideoCard(v: io.github.sherazi5110.cloudstream.yt.Yt.Item) {
-    if (!isWide) return Column(Modifier.fillMaxWidth().card(RoundedCornerShape(14.dp), focusScale = 1.02f) { PodcastPlayer.pause(); Nav.open(Screen.YtWatch(v)) }.padding(bottom = 4.dp)) {
+    Column(Modifier.fillMaxWidth().card(RoundedCornerShape(14.dp), focusScale = 1.02f) { PodcastPlayer.pause(); Nav.open(Screen.YtWatch(v)) }.padding(bottom = 4.dp)) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(14.dp))) {
             NetImage(v.thumbnail, Modifier.fillMaxSize())
             if (v.durationMs > 0) Text(time(v.durationMs), style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, color = Color.White,
@@ -470,45 +660,6 @@ private fun VideoCard(v: io.github.sherazi5110.cloudstream.yt.Yt.Item) {
         }
         Text(v.title, style = MaterialTheme.typography.titleSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 2.dp))
         Text(v.subtitle.substringBefore('•').trim(), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp))
-    }
-    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(Palette.surface).border(1.dp, Line, RoundedCornerShape(14.dp))
-        .card(RoundedCornerShape(14.dp)) { PodcastPlayer.pause(); Nav.open(Screen.YtWatch(v)) }.padding(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
-            NetImage(v.thumbnail, Modifier.fillMaxSize())
-            Badge("VIDEO + AUDIO", Modifier.padding(8.dp))
-            if (v.durationMs > 0) Text(time(v.durationMs), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = Color.White,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(6.dp).background(Color.Black.copy(alpha = 0.7f), RoundedCornerShape(4.dp)).padding(horizontal = 5.dp, vertical = 1.dp))
-        }
-        Column {
-            Text(v.title, fontSize = 12.5.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(v.subtitle.substringBefore('•').trim(), fontSize = 11.sp, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-    }
-}
-
-@Composable
-private fun Badge(text: String, modifier: Modifier = Modifier) = Text(text, fontSize = 9.5.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 0.5.sp,
-    color = Color.White, modifier = modifier.background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(5.dp)).border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(5.dp))
-        .padding(horizontal = 6.dp, vertical = 2.dp))
-
-@Composable
-private fun ResumeCard(l: Podcasts.Listen) {
-    val active = PodcastPlayer.episode?.guid == l.episode.guid
-    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (active) Surface2 else Palette.surface)
-        .border(1.dp, if (active) Chosen.copy(alpha = 0.5f) else Line, RoundedCornerShape(14.dp))
-        .card(RoundedCornerShape(14.dp), focusScale = 1.02f) { play(l.show, l.episode) }.padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-        NetImage(l.episode.image ?: l.show.artwork, Modifier.size(54.dp).clip(RoundedCornerShape(11.dp)))
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(l.show.title.uppercase(), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = ChosenText, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(l.episode.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(Modifier.weight(1f).height(3.5.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.16f))) {
-                    if (l.duration > 0) Box(Modifier.fillMaxWidth((l.position.toFloat() / l.duration).coerceIn(0f, 1f)).fillMaxHeight().background(Chosen))
-                }
-                if (l.duration > 0) Text("${time(l.duration - l.position)} left", fontSize = 11.sp, color = Palette.muted)
-            }
-        }
     }
 }
 
@@ -520,49 +671,62 @@ private fun play(s: Podcasts.Show, e: Podcasts.Episode) {
 private fun EpisodeRow(s: Podcasts.Show, e: Podcasts.Episode, showName: Boolean, /** Where you stopped, and the episode's length. */ position: Long = 0, length: Long = 0) {
     val current = PodcastPlayer.episode?.guid == e.guid
     val queued = PodcastPlayer.queue.any { it.second.guid == e.guid }
-    if (!isWide) return Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    if (!isWide) return Row(Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(20.dp)).padding(start = 9.dp, top = 9.dp, bottom = 9.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).card(RoundedCornerShape(14.dp), focusScale = 1f) { play(s, e) }, verticalAlignment = Alignment.CenterVertically) {
-            NetImage(e.image ?: s.artwork, Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)))
-            Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                Text(e.title, style = MaterialTheme.typography.titleSmall, color = if (current) Palette.accentText else Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                val date = if (e.date > 0) java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(e.date)) else null
+            NetImage(e.image ?: s.artwork, Modifier.size(if (smallPhone) 54.dp else 62.dp).clip(RoundedCornerShape(12.dp)))
+            Column(Modifier.weight(1f).padding(start = 12.dp, end = 2.dp, bottom = 4.dp)) {
+                Text(e.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = if (current) Palette.accentText else Palette.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 val left = if (length > position && position > 0) "${time(length - position)} left" else if (e.durationSec > 0) time(e.durationSec * 1000) else null
-                Text(listOfNotNull(if (showName) s.title else date, left ?: date.takeIf { showName }).joinToString(" · "), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+                Text(listOfNotNull(day(e.date), left).ifEmpty { listOf(s.title) }.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
                 if (length > 0 && position > 0) PhoneProgress(position.toFloat() / length, Modifier.padding(top = 7.dp))
             }
         }
-        IconAction(if (queued) Icons.Filled.Check else PhoneIcons.Plus, if (queued) "Remove from Up next" else "Play next", tint = if (queued) Palette.accentText else Palette.muted) {
-            if (queued) PodcastPlayer.dequeue(e) else { PodcastPlayer.enqueue(s, e); io.github.sherazi5110.cloudstream.App.toast("Added to Up next") } }
-        IconAction(if (current && PodcastPlayer.playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (current && PodcastPlayer.playing) "Pause" else "Play", tint = Palette.text) { play(s, e) }
+        IconAction(if (queued) PhoneIcons.Bookmarked else PhoneIcons.Bookmark, if (queued) "Remove from saved" else "Save", tint = if (queued) Palette.accentText else Palette.text) {
+            if (queued) PodcastPlayer.dequeue(e) else { PodcastPlayer.enqueue(s, e); io.github.sherazi5110.cloudstream.App.toast("Saved: it's under History, and plays next") } }
+        val playing = current && PodcastPlayer.playing
+        Box(Modifier.size(44.dp).card(CircleShape, focusScale = 1f) { play(s, e) }.background(Palette.chosen, CircleShape), contentAlignment = Alignment.Center) {
+            Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play", tint = Palette.onChosen, modifier = Modifier.size(24.dp))
+        }
     }
     // The episode and its buttons side by side (ActionRow): the remote's ▶ reaches Save and Play (inside the row's own
     // selection it couldn't).
-    ActionRow(onClick = { play(s, e) }, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(13.dp))
-        .border(1.dp, if (current) Chosen.copy(alpha = 0.5f) else Line, RoundedCornerShape(13.dp)),
-        shape = RoundedCornerShape(13.dp), background = if (current) Surface2 else Palette.surface, focusScale = 1.01f,
-        padding = PaddingValues(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
+    val shape = RoundedCornerShape(18.dp)
+    ActionRow(onClick = { play(s, e) }, modifier = Modifier.fillMaxWidth(), shape = shape, background = if (current) Surface2 else Palette.surface, focusScale = 1.01f,
+        padding = PaddingValues(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 6.dp),
         actions = {
-            SmallPill(if (queued) "Saved" else "Save", false) { if (queued) PodcastPlayer.dequeue(e) else { PodcastPlayer.enqueue(s, e); io.github.sherazi5110.cloudstream.App.toast("Saved to Queue") } }
-            Spacer(Modifier.width(8.dp))
-            SmallPill(if (current && PodcastPlayer.playing) "Pause" else "Play", true) { play(s, e) }
-            Spacer(Modifier.width(8.dp))
+            Row(Modifier.height(40.dp).card(RoundedCornerShape(50), focusScale = 1.05f) { if (queued) PodcastPlayer.dequeue(e) else { PodcastPlayer.enqueue(s, e); io.github.sherazi5110.cloudstream.App.toast("Saved: it's under History, and plays next") } }
+                .background(Palette.surfaceHigh, RoundedCornerShape(50)).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (queued) Icon(Icons.Filled.Check, null, tint = Palette.text, modifier = Modifier.size(16.dp))
+                Text(if (queued) "Saved" else "Save", style = MaterialTheme.typography.labelLarge, color = Palette.text, maxLines = 1, modifier = Modifier.padding(start = if (queued) 6.dp else 0.dp))
+            }
+            Spacer(Modifier.width(10.dp))
+            val playing = current && PodcastPlayer.playing
+            Box(Modifier.size(46.dp).card(CircleShape, focusScale = 1.08f) { play(s, e) }.background(Palette.chosen, CircleShape), contentAlignment = Alignment.Center) {
+                Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Pause" else "Play", tint = Palette.onChosen, modifier = Modifier.size(24.dp))
+            }
+            Spacer(Modifier.width(10.dp))
         }) {
-        NetImage(e.image ?: s.artwork, Modifier.size(44.dp).clip(RoundedCornerShape(11.dp)))
-        Column(Modifier.weight(1f).padding(horizontal = 11.dp)) {
-            val date = if (e.date > 0) java.text.DateFormat.getDateInstance(java.text.DateFormat.MEDIUM).format(java.util.Date(e.date)) else null
-            Text(listOfNotNull(if (showName) s.title else null, date, "AUDIO").joinToString(" • "), fontSize = 11.sp, color = Palette.muted, fontWeight = FontWeight.SemiBold,
-                maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(e.title, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        NetImage(e.image ?: s.artwork, Modifier.size(60.dp).clip(RoundedCornerShape(12.dp)))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+            Text(e.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = if (current) Palette.accentText else Palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val left = if (length > position && position > 0) "${time(length - position)} left" else if (e.durationSec > 0) time(e.durationSec * 1000) else null
+            Text(listOfNotNull(if (showName) s.title else null, day(e.date), left).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (length > 0 && position > 0) PhoneProgress(position.toFloat() / length, Modifier.padding(top = 7.dp))
         }
-        if (e.durationSec > 0) Text(time(e.durationSec * 1000), fontSize = 11.sp, color = Palette.muted)
     }
 }
 
-@Composable
-private fun SmallPill(text: String, primary: Boolean, onClick: () -> Unit) = Text(text, fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
-    color = if (primary) Palette.onAccent else Palette.text, modifier = Modifier.clip(RoundedCornerShape(50)).background(if (primary) Chosen else Surface2)
-        .border(1.dp, if (primary) Chosen else Line, RoundedCornerShape(50)).card(RoundedCornerShape(50), focusScale = 1.06f) { onClick() }
-        .padding(horizontal = 10.dp, vertical = 5.dp))
+/** "Today", "Yesterday", "Dec 12", or with the year when it's another one. */
+private fun day(at: Long): String? {
+    if (at <= 0) return null
+    val then = java.util.Calendar.getInstance().apply { timeInMillis = at }; val now = java.util.Calendar.getInstance()
+    fun same(c: java.util.Calendar) = c.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR) && c.get(java.util.Calendar.DAY_OF_YEAR) == then.get(java.util.Calendar.DAY_OF_YEAR)
+    if (same(now)) return "Today"
+    if (same((now.clone() as java.util.Calendar).apply { add(java.util.Calendar.DAY_OF_YEAR, -1) })) return "Yesterday"
+    // Under a year old: the month says enough.
+    val near = now.timeInMillis - at < 330L * 24 * 3600_000
+    return java.text.SimpleDateFormat(if (near) "MMM d" else "MMM d, yyyy", java.util.Locale.getDefault()).format(java.util.Date(at))
+}
 
 @Composable
 private fun ShowPage(s: Podcasts.Show, edge: androidx.compose.ui.unit.Dp) {
@@ -570,15 +734,15 @@ private fun ShowPage(s: Podcasts.Show, edge: androidx.compose.ui.unit.Dp) {
     val episodes by produceState<List<Podcasts.Episode>?>(null, s.id) { value = runCatching { Podcasts.episodes(s) }.getOrDefault(emptyList()) }
     var shown by remember(s.id) { mutableStateOf(40) }
     val phone = !isWide
-    LazyColumn(Modifier.fillMaxSize().then(if (phone) Modifier.topSafe() else Modifier), contentPadding = PaddingValues(start = edge, end = edge, top = 4.dp, bottom = 4.dp + LocalBottomInset.current),
+    LazyColumn(Modifier.fillMaxSize().then(if (phone) Modifier.topSafe() else Modifier), contentPadding = PaddingValues(start = edge, end = edge, top = 4.dp, bottom = (if (docked && !isTv && PodcastPlayer.episode != null) 96.dp else 4.dp) + LocalBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(if (phone) 14.dp else 8.dp)) {
         item {
             if (phone) Row(Modifier.bleed(edge - 8.dp).fillMaxWidth().padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) { PhoneBack { PodcastUi.open = null } }
             else Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("‹ Podcasts", color = Palette.muted, fontWeight = FontWeight.SemiBold, modifier = Modifier.card(RoundedCornerShape(8.dp)) { PodcastUi.open = null }.padding(6.dp))
-                // Tablets and TVs: what's playing stays at hand on a show's page too.
-                if (docked && PodcastPlayer.episode != null) { Spacer(Modifier.weight(1f)); PodcastPill() }
             }
+            // What's playing stays at hand on a show's page too (tablets: at the foot).
+            if (isTv) PodcastBar(Modifier.padding(top = 10.dp))
             Row(Modifier.padding(top = 6.dp).clip(RoundedCornerShape(18.dp))
                 .background(androidx.compose.ui.graphics.Brush.linearGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.pane(0.9f), Palette.accent, 0.22f), Palette.pane(0.92f))))
                 .border(1.dp, Line, RoundedCornerShape(18.dp)).padding(16.dp)) {
@@ -873,3 +1037,10 @@ private fun EpisodeHeading(centered: Boolean) {
 
 /** Screenshot tests: the player open, or the pill. */
 internal fun podcastForTests(open: Boolean) { PodcastUi.sheet = open }
+private var sampleShows: List<Podcasts.Show>? = null
+private var sampleEpisodes: List<Pair<Podcasts.Show, Podcasts.Episode>>? = null
+/** Tests without internet: these shows and episodes, on [page], with [topic] chosen or [query] searched. */
+internal fun podcastPageForTests(shows: List<Podcasts.Show>?, episodes: List<Pair<Podcasts.Show, Podcasts.Episode>>?, page: String = "discover", topic: String? = null, query: String = "") {
+    sampleShows = shows; sampleEpisodes = episodes
+    PodcastUi.page = page; PodcastUi.topic = topic; PodcastUi.query = query; PodcastUi.searched = query; PodcastUi.searching = query.isNotEmpty(); PodcastUi.open = null; PodcastUi.sheet = false
+}

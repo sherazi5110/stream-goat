@@ -385,6 +385,39 @@ private fun ProfilesSection() {
     }
 }
 
+/** The app's font: each one is shown in itself. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FontChoice() {
+    val scope = rememberCoroutineScope()
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri: android.net.Uri? ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { AppFont.add(uri) } }
+                .onSuccess { AppFont.useOwn() }.onFailure { App.toast(it.message ?: "Couldn't read that font") }
+        }
+    }
+    fun choose() = runCatching { pick.launch(arrayOf("*/*")) }.onFailure { App.toast("This device has no file chooser") }
+    Heading("Font")
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        AppFont.Choice.entries.forEach { c ->
+            val on = AppFont.choice == c; val empty = c == AppFont.Choice.OWN && AppFont.ownName == null
+            val shape = RoundedCornerShape(14.dp)
+            Column(Modifier.card(shape) { if (empty) choose() else AppFont.choose(c) }.background(if (on) Palette.accent.copy(alpha = 0.22f) else Palette.surfaceHigh, shape)
+                .then(if (on) Modifier.border(2.dp, Palette.accent, shape) else Modifier).width(150.dp).padding(12.dp)) {
+                Text(if (empty) "+" else "Aa \u0627\u0628\u062c 12", fontFamily = AppFont.family(c) ?: appOwnFont, fontSize = 20.sp, lineHeight = 28.sp, maxLines = 1, color = Palette.text)
+                Text(if (c == AppFont.Choice.OWN) AppFont.ownName ?: "Your own font" else c.label, style = MaterialTheme.typography.labelMedium, fontFamily = appOwnFont, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
+    if (AppFont.ownName != null) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PillButton("Choose another file", null, primary = false, compact = true) { choose() }
+        PillButton("Remove it", null, primary = false, compact = true) { AppFont.removeOwn() }
+    }
+    Hint("Every font is sized to fit the app, so buttons and lists stay as they are. Your own: a .ttf or .otf file. Letters a font doesn't have come from the device.")
+}
+
 @Composable
 private fun AppearanceSection() {
     var intro by remember { mutableStateOf(Settings.startupAnimation) }
@@ -410,6 +443,7 @@ private fun AppearanceSection() {
     ChoiceChips(io.github.sherazi5110.cloudstream.I18n.languages.keys.toList(), { io.github.sherazi5110.cloudstream.I18n.languages.getValue(it) },
         { it == Settings.appLanguage }) { io.github.sherazi5110.cloudstream.I18n.change(it) }
     Hint("The app's own words. Titles, plots and extension names come from the extensions.")
+    FontChoice()
     ThemeSettings()
     Heading("Logo")
     // The goat: a rainbow, or the accent colour.
@@ -767,6 +801,10 @@ internal fun MusicChoices() {
 /** Settings → YouTube. */
 @Composable
 internal fun YouTubeSettings() {
+    io.github.sherazi5110.cloudstream.yt.YtHidden.ids.size.takeIf { it > 0 }?.let { n ->
+        Heading("Hidden videos")
+        PillButton("Show the hidden videos again ($n)", null, primary = false, compact = true) { io.github.sherazi5110.cloudstream.yt.YtHidden.showAgain() }
+    }
     var yt by remember { mutableStateOf(Settings.showYouTube) }
     SwitchRow("YouTube tab", "Off hides the tab.", yt) {
         yt = it; Settings.showYouTube = it

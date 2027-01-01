@@ -213,6 +213,8 @@ object Yt {
     suspend fun shorts() = one(content.shortsObserve)
     suspend fun subscriptions() = one(content.subscriptionsObserve)
     suspend fun history() = one(content.historyObserve)
+    /** Forgets what the account has watched, at YouTube. */
+    suspend fun clearHistory() = withContext(Dispatchers.IO) { content.clearHistory() }
     suspend fun playlists() = one(content.playlistsObserve)
     /** A playlist's (or channel section's) videos; failing that, by its reload key (as MeeTube does). */
     suspend fun open(item: Item): Row = withContext(Dispatchers.IO) {

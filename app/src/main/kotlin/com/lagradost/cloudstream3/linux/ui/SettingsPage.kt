@@ -285,6 +285,27 @@ class SettingsPage : StackPane(), Refreshable {
         }
     }.toTypedArray())
 
+    /** The fonts, each one shown in itself. */
+    private fun fontChoice() = FlowPane(10.0, 10.0).apply {
+        AppFont.Choice.entries.forEach { c ->
+            val empty = c == AppFont.Choice.OWN && AppFont.ownName == null
+            val family = AppFont.family(c) ?: "Inter"
+            children += vbox(6.0, label(if (empty) "+" else "Aa \u0627\u0628\u062c 12").apply { style = "-fx-font-family: \"$family\"; -fx-font-size: 20px;" },
+                label(if (c == AppFont.Choice.OWN) AppFont.ownName ?: c.label else c.label, "bold").apply { style = "-fx-font-family: \"Inter\";" }).apply {
+                id = "font-${c.name.lowercase()}"
+                styleClass += "preset-card"; minWidth = 150.0; maxWidth = 150.0
+                if (AppFont.choice == c) styleClass += "selected"
+                style = "-fx-background-color: -cs-surface-2;"
+                onClick { if (empty) chooseFont() else { AppFont.choose(c); open("appearance") } }
+            }
+        }
+    }
+
+    private fun chooseFont() {
+        val file = FileChooser().apply { title = "Choose a font"; extensionFilters += FileChooser.ExtensionFilter("Fonts", "*.ttf", "*.otf", "*.TTF", "*.OTF") }.showOpenDialog(scene.window) ?: return
+        runCatching { AppFont.add(file) }.onSuccess { open("appearance") }.onFailure { Toasts.show(it.message ?: "Couldn't read that font") }
+    }
+
     private fun appearance(): List<Node> {
         val presets = FlowPane(10.0, 10.0).apply {
             ThemePreset.entries.forEach { p ->
@@ -365,6 +386,9 @@ class SettingsPage : StackPane(), Refreshable {
                 row("Accent colour", "Buttons, highlights and the player's progress bar. Enter a hex colour for your own.", accents),
                 row("Logo", "The circle behind the goat (and its inner ears): the artwork's rainbow, or your accent colour. " +
                     "The start animation and the offline goat follow it too.", logoChoice()),
+                row("Font", "Every font is sized to fit the app, so buttons and lists stay as they are. Your own: a .ttf or .otf file. Letters a font doesn't have come from the computer.",
+                    if (AppFont.ownName == null) Region() else hbox(8.0, button("Choose another file", null, "btn-ghost", "btn-small") { chooseFont() }, button("Remove", Icons.DELETE, "btn-danger", "btn-small") { AppFont.removeOwn(); open("appearance") })),
+                fontChoice().pad(0.0, 0.0, 12.0, 0.0),
             ),
             section("Home & details",
                 row("Featured slider", "Rotate the big banner on Home through the first catalog's top titles.",

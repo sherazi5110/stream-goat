@@ -66,6 +66,13 @@ import io.github.sherazi5110.cloudstream.yt.Yt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import io.github.sherazi5110.cloudstream.Library
+import io.github.sherazi5110.cloudstream.yt.YtHidden
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.layout.width
+
+/** My list's source name for YouTube videos. */
+internal const val YT_LIST = "YouTube"
 
 /** What the YouTube tab shows: one of its sections, a search, a channel or a playlist. */
 private sealed interface YtPage {
@@ -150,7 +157,7 @@ private object YtTab {
     /** "Can't find anything to watch?" and other rows that aren't videos. */
     private fun keep(r: Yt.Row) = r.items.any { it.isVideo || it.isChannel || it.isPlaylist } && !r.title.startsWith("Can't find")
 
-    fun needsSignIn(p: YtPage) = p is YtPage.Section && p.name in setOf("Subscriptions", "History", "Playlists") && !Yt.signedIn
+    fun needsSignIn(p: YtPage) = p is YtPage.Section && p.name in setOf("Subscriptions", "History", "Playlists") && !Yt.signedIn && !ytOfflineForTests
 
     fun load(scope: CoroutineScope, p: YtPage, f: YtFeed) {
         if (f.loading || f.done || needsSignIn(p)) return
@@ -196,8 +203,9 @@ private object YtTab {
     }
 
     private fun add(f: YtFeed, list: List<Yt.Item>): Int {
+        val hidden = YtHidden.ids
         val have = f.items.mapNotNullTo(HashSet()) { it.videoId ?: it.playlistId ?: it.channelId }
-        val fresh = list.filter { !it.shorts && (it.videoId ?: it.playlistId ?: it.channelId)?.let(have::add) == true }
+        val fresh = list.filter { !it.shorts && it.videoId !in hidden && (it.videoId ?: it.playlistId ?: it.channelId)?.let(have::add) == true }
         f.items += fresh
         return fresh.size
     }
@@ -254,7 +262,7 @@ fun YouTubeScreen() {
         // A channel has a page of its own, with its own bar.
         if (page is YtPage.Channel) { ChannelPage(page, scope, wide) { signingIn = true }; return@Column }
         val searching = YtTab.searching || page is YtPage.Search
-        if (searching) SearchBar() else WideTop(page) { signingIn = true }
+        if (searching) { SearchBar(); YtBar() } else WideTop(page) { signingIn = true }
         if (page is YtPage.Playlist) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             // The remote has its own Back.
             if (!isTv) RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", size = 44.dp) { if (YtTab.stack.size > 1) YtTab.stack.removeAt(YtTab.stack.lastIndex) else YtTab.section("Home") }
@@ -288,7 +296,6 @@ private fun PhoneYouTube(page: YtPage, scope: CoroutineScope, onSignIn: () -> Un
     var more by remember { mutableStateOf(false) }
     PhonePage(listOf(feed, searching), header = {
         when {
-            searching -> PhoneSearchRow(YtTab.query, { YtTab.query = it }, "Search YouTube", { YtTab.endSearch() }, onSearch = { YtTab.search() })
             page is YtPage.Playlist -> Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = phoneEdge, top = 10.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PhoneBack { if (YtTab.stack.size > 1) YtTab.stack.removeAt(YtTab.stack.lastIndex) else YtTab.section("Home") }
                 Text(page.item.title, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -298,12 +305,11 @@ private fun PhoneYouTube(page: YtPage, scope: CoroutineScope, onSignIn: () -> Un
             }
             else -> {
                 PhoneTitle("YouTube") {
-                    HeadButton(PhoneIcons.Search, "Search YouTube") { YtTab.searching = true }
+                    HeadButton(PhoneIcons.Refresh, "Refresh") { YtTab.refresh() }
                     Box {
-                        HeadButton(PhoneIcons.More, "More") { more = true }
+                        HeadButton(PhoneIcons.More, "YouTube menu") { more = true }
                         DropdownMenu(more, { more = false }) {
                             if (Yt.signedIn) Yt.accountName?.let { Text(it, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) }
-                            DropdownMenuItem(text = { Text("Refresh") }, onClick = { more = false; YtTab.refresh() })
                             DropdownMenuItem(text = { Text("YouTube settings") }, onClick = { more = false; ProfileUi.guarded { Nav.open(Screen.SettingsPage(Section.YOUTUBE.name)) } })
                             if (Yt.signedIn) DropdownMenuItem(text = { Text("Sign out") }, onClick = { more = false; signOut() })
                             else DropdownMenuItem(text = { Text("Sign in") }, onClick = { more = false; onSignIn() })
@@ -311,22 +317,147 @@ private fun PhoneYouTube(page: YtPage, scope: CoroutineScope, onSignIn: () -> Un
                     }
                 }
                 val names = YtTab.sections.map { it.first }
-                Segments(YtTab.sections.map { it.second }, names.indexOf((page as? YtPage.Section)?.name)) { YtTab.section(names[it]) }
-                if (onHome) PhoneChips(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+                if (searching) PhoneSearchField(YtTab.query, { YtTab.query = it }, "Search YouTube", { YtTab.endSearch() }) { YtTab.search() }
+                else PhoneSections("Search YouTube", { YtTab.searching = true }, YtTab.sections.map { it.second }, names.indexOf((page as? YtPage.Section)?.name)) { YtTab.section(names[it]) }
+                if (onHome && !searching) PhoneChips(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
                     Chip("All", YtTab.homeChip == null, compact = true) { YtTab.homeChip = null }
                     YtTab.homeChips.forEach { (label, p) -> Chip(label, YtTab.homeChip == p, compact = true) { YtTab.homeChip = p } }
                 }
             }
         }
     }) {
-        Box(Modifier.fillMaxSize().padding(horizontal = phoneEdge)) {
-            when {
-                searching && page !is YtPage.Search -> Text("Type a name and press Search.", style = MaterialTheme.typography.bodyLarge, color = Palette.muted, modifier = Modifier.padding(top = 12.dp))
-                YtTab.needsSignIn(page) -> SignInFirst(page, onSignIn)
-                else -> Feed(feed, scope, wide = false)
+        val inset = Modifier.padding(horizontal = phoneEdge)
+        when {
+            searching && page !is YtPage.Search -> Text("Type a name and press Search.", style = MaterialTheme.typography.bodyLarge, color = Palette.muted, modifier = inset.padding(top = 14.dp))
+            YtTab.needsSignIn(page) -> Box(inset) { SignInFirst(page, onSignIn) }
+            else -> PhoneFeed(feed, scope)
+        }
+    }
+}
+
+/**
+ * A page of videos on a phone. For you: a large one, YouTube's shelves to slide through, the channels you watch, then the
+ * rest large. Following: those channels, then what's new. History and a search: small pictures beside the names.
+ */
+@Composable
+private fun PhoneFeed(page: YtPage, scope: CoroutineScope) {
+    val account = Yt.accountVersion
+    if (YtTab.loadedFor != account) { YtTab.loadedFor = account; YtTab.reloadAll() }
+    val feed = remember(page, account, YtTab.refreshes) { YtTab.feeds.getOrPut(page) { YtFeed() } }
+    LaunchedEffect(page, account, YtTab.refreshes) { if (feed.items.isEmpty()) YtTab.load(App.scope, page, feed) }
+    val state = feed.list
+    val nearEnd by remember(feed) { derivedStateOf { (state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0) >= state.layoutInfo.totalItemsCount - 5 } }
+    LaunchedEffect(nearEnd, feed.items.size) { if (nearEnd && feed.items.isNotEmpty()) YtTab.load(App.scope, page, feed) }
+    val edge = phoneEdge; val inset = Modifier.padding(horizontal = edge)
+    if (feed.items.isEmpty()) {
+        when {
+            feed.loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Spinner() }
+            feed.error != null -> Box(inset) { EmptyState("Couldn't load YouTube", feed.error!!, button = "Try again") { YtTab.load(App.scope, page, feed) } }
+            feed.done -> Box(inset) { EmptyState("Nothing here", "YouTube sent nothing for this page.") }
+        }
+        return
+    }
+    val hidden = YtHidden.ids
+    fun shown(l: List<Yt.Item>) = l.filter { it.videoId == null || it.videoId !in hidden }
+    val name = (page as? YtPage.Section)?.name
+    val home = name == "Home"; val small = name == "History" || page is YtPage.Search
+    // Copies: the lists can change while the page draws.
+    val all = shown(feed.items.toList())
+    val shelves = if (small || name == "Subscriptions" || page is YtPage.Playlist) emptyList() else feed.shelves.map { it.copy(items = shown(it.items)) }.filter { it.items.size >= 2 }
+    val lead = if (shelves.isEmpty()) null else all.firstOrNull { it.isVideo }
+    val inShelves = remember(shelves, lead) { (shelves.flatMap { r -> r.items } + listOfNotNull(lead)).mapNotNullTo(HashSet()) { it.id } }
+    val rest = if (shelves.isEmpty()) all else all.filter { it.id !in inShelves }
+    val watched = if (home || name == "Subscriptions") YtTab.watched else emptyList()
+    LaunchedEffect(watched) { if (!ytOfflineForTests) YtTab.loadHeads(watched) }
+    LazyColumn(Modifier.fillMaxSize(), state = state, contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp + LocalBottomInset.current), verticalArrangement = Arrangement.spacedBy(if (small) 14.dp else 18.dp)) {
+        fun channels() { if (watched.isNotEmpty()) item(key = "channels") {
+            PhoneHeading("Channels you watch", inset.padding(bottom = 12.dp))
+            LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) { itemsIndexed2(watched) { c -> ChannelCircle(c) { open(scope, c) } } }
+        } }
+        when {
+            name == "Subscriptions" -> { channels(); item(key = "head") { PhoneHeading("New videos", inset) } }
+            name == "History" -> item(key = "head") { PhoneHeading("Watched recently", inset) {
+                Text("Clear history", style = MaterialTheme.typography.bodyMedium, color = Palette.accentText, modifier = Modifier.card(RoundedCornerShape(50), focusScale = 1f) {
+                    Confirm.ask("Clear your YouTube history?", "What you watched is forgotten in your YouTube account, on every device.", "Clear") {
+                        scope.launch { App.toast(if (runCatching { Yt.clearHistory() }.isSuccess) "History cleared" else "Couldn't clear the history"); YtTab.feeds.remove(YtPage.Section("History")); YtTab.refresh() } }
+                }.padding(8.dp)) } }
+            page is YtPage.Search -> item(key = "head") { PhoneHeading("Results in YouTube", inset) }
+        }
+        lead?.let { v -> item(key = "lead|${v.id}") { Box(inset) { VideoCard(v, false) { open(scope, v) } } } }
+        shelves.forEachIndexed { i, shelf ->
+            item(key = "shelf$i|${shelf.title}") {
+                PhoneHeading(shelf.title, inset.padding(bottom = 12.dp))
+                LazyRow(contentPadding = PaddingValues(horizontal = edge), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    itemsIndexed2(shelf.items.filter { it !== lead }) { v -> if (v.isChannel) ChannelCircle(v) { open(scope, v) } else ShelfVideo(v) { open(scope, v) } }
+                }
+            }
+            if (i == 0) channels()
+        }
+        if (shelves.isEmpty() && home) channels()
+        if (shelves.isNotEmpty() && rest.isNotEmpty()) item(key = "more") { PhoneHeading("More for you", inset) }
+        items(rest.size, key = { i -> "v$i|" + rest[i].id }) { i ->
+            val v = rest[i]
+            Box(inset) { when { v.isChannel -> ChannelPill(v, Modifier.fillMaxWidth()) { open(scope, v) }; small -> SmallVideo(v) { open(scope, v) }; else -> VideoCard(v, false) { open(scope, v) } } }
+        }
+        if (feed.loading) item(key = "loading") { Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) { Spinner() } }
+        val moreError = feed.error
+        if (moreError != null && !feed.loading) item(key = "error") {
+            Row(inset.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                Text("Couldn't load more: $moreError", style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).padding(end = 12.dp))
+                PillButton("Try again", Icons.Filled.Refresh, primary = false, compact = true) { YtTab.load(App.scope, page, feed) }
             }
         }
     }
+}
+
+private val Yt.Item.id: String get() = videoId ?: playlistId ?: channelId ?: ""
+
+/** A channel as a round picture, its name and how many follow it. */
+@Composable
+private fun ChannelCircle(item: Yt.Item, onClick: () -> Unit) {
+    val head = item.channelId?.let { YtTab.heads[it] }
+    val photo = head?.photo ?: item.thumbnail?.takeIf { item.raw.videoId == null }?.let { if (it.startsWith("//")) "https:$it" else it }
+    Column(Modifier.width(80.dp).card(RoundedCornerShape(16.dp), focusScale = 1f, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(76.dp).clip(CircleShape).background(Palette.surfaceHigh), contentAlignment = Alignment.Center) {
+            Text(item.title.trim().take(1).uppercase(), style = MaterialTheme.typography.titleLarge, color = Palette.text)
+            if (photo != null) NetImage(photo, Modifier.fillMaxSize())
+        }
+        Text(item.title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        // "6.35M subscribers": the number is enough here.
+        Text(head?.numbers?.firstOrNull()?.substringBefore(' ').orEmpty(), style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1)
+    }
+}
+
+/** A video in a shelf to slide through. */
+@Composable
+private fun ShelfVideo(item: Yt.Item, onClick: () -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Column(Modifier.width(252.dp).card(RoundedCornerShape(16.dp), focusScale = 1f, onLongClick = { menu = true }, onClick = onClick)) {
+        Picture(item, false, RoundedCornerShape(16.dp), Modifier.fillMaxWidth())
+        Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 4.dp, end = 4.dp))
+        Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 6.dp))
+    }
+    if (menu) VideoOptions(item, channelOf(item)) { menu = false }
+}
+
+/** History, search: the picture beside the name. */
+@Composable
+private fun SmallVideo(item: Yt.Item, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.weight(1f).card(RoundedCornerShape(14.dp), focusScale = 1f, onClick = onClick), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Picture(item, false, RoundedCornerShape(12.dp), Modifier.width(if (smallPhone) 120.dp else 148.dp))
+            Column(Modifier.weight(1f)) {
+                Text(item.title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                if (item.subtitle.isNotBlank()) Text(item.subtitle, style = MaterialTheme.typography.bodySmall, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp))
+            }
+        }
+        if (item.videoId != null) VideoMenu(item, channelOf(item))
+    }
+}
+
+/** Opens the channel a video is from; null when it isn't known. */
+private fun channelOf(item: Yt.Item): (() -> Unit)? = item.channelId?.takeIf { !item.isChannel }?.let { id ->
+    { YtTab.go(YtPage.Channel(item.copy(videoId = null, playlistId = null, type = com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_CHANNEL, channelId = id, title = item.subtitle.substringBefore('•').trim()))) }
 }
 
 private fun signOut() { App.scope.launch(Dispatchers.Main) { Yt.signOut(); YtTab.reloadAll(); YtTab.section("Home") } }
@@ -338,34 +469,43 @@ private fun WideTop(page: YtPage, onSignIn: () -> Unit) {
     androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxWidth()) {
         // Too narrow for both beside each other (a phone on its side): the sections scroll along with the chips.
         val roomy = maxWidth >= 880.dp
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            if (roomy) Sections(page)
-            LazyRow(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // A video playing takes the place beside the sections; the chips go on their own line then.
+        val bar = ytBarOn
+        val chips: @Composable (Modifier) -> Unit = { m ->
+            LazyRow(m, horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (!roomy) item(key = "sections") { Sections(page) }
                 if (onHome) {
                     item(key = "all") { PillTab("All", YtTab.homeChip == null, filled = true) { YtTab.homeChip = null } }
                     YtTab.homeChips.forEachIndexed { i, (label, p) -> item(key = "$i|$label") { PillTab(label, YtTab.homeChip == p, filled = true) { YtTab.homeChip = p } } }
                 }
             }
-            // The video that's playing.
-            YtTopPill(Modifier.weight(0.6f, fill = false))
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (roomy) Sections(page)
+            if (roomy && bar) YtBar(Modifier.weight(1f)) else chips(Modifier.weight(1f))
             // The page showing (Home: new recommendations) loads again. Choosing the section you're on does it too.
             RoundButton(Icons.Filled.Refresh, "Refresh", size = 46.dp) { YtTab.refresh() }
             Account(onSignIn)
         }
+        if (bar && !roomy) YtBar() else if (bar && onHome) chips(Modifier.fillMaxWidth())
+        }
     }
 }
 
-/** One pill: the search button and the tab's four sections. */
+/** One pill: the search button and a tab's sections (YouTube, Podcasts). */
 @Composable
-private fun Sections(page: YtPage) {
+internal fun SectionBar(search: String, onSearch: () -> Unit, sections: List<Pair<String, Boolean>>, onPick: (Int) -> Unit) {
     Row(Modifier.height(50.dp).barGlass(RoundedCornerShape(50)).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.size(42.dp).card(CircleShape, focusScale = 1.08f) { YtTab.searching = true }, contentAlignment = Alignment.Center) {
-            Icon(Icons.Filled.Search, "Search YouTube", tint = Palette.text, modifier = Modifier.size(21.dp))
+        Box(Modifier.size(42.dp).card(CircleShape, focusScale = 1.08f) { onSearch() }, contentAlignment = Alignment.Center) {
+            Icon(Icons.Filled.Search, search, tint = Palette.text, modifier = Modifier.size(21.dp))
         }
-        YtTab.sections.forEach { (name, label) -> PillTab(label, (page as? YtPage.Section)?.name == name) { YtTab.section(name) } }
+        sections.forEachIndexed { i, (label, on) -> PillTab(label, on) { onPick(i) } }
     }
 }
+
+@Composable
+private fun Sections(page: YtPage) = SectionBar("Search YouTube", { YtTab.searching = true }, YtTab.sections.map { (name, label) -> label to ((page as? YtPage.Section)?.name == name) }) { YtTab.section(YtTab.sections[it].first) }
 
 /** Your account: its playlists, YouTube's settings, signing in and out. */
 @Composable
@@ -384,23 +524,26 @@ private fun Account(onSignIn: () -> Unit) {
 
 /** The search box across the whole page; the cross (or Back) closes it. */
 @Composable
-private fun SearchBar() {
+private fun SearchBar() = WideSearchBar(YtTab.query, { YtTab.query = it }, "Search YouTube", { YtTab.search() }, { YtTab.endSearch() })
+
+@Composable
+internal fun WideSearchBar(query: String, onQuery: (String) -> Unit, hint: String, onSearch: () -> Unit, onClose: () -> Unit) {
     val focus = remember { androidx.compose.ui.focus.FocusRequester() }
     val fm = androidx.compose.ui.platform.LocalFocusManager.current
     val drawn = androidx.compose.ui.platform.LocalInspectionMode.current
-    val fresh = YtTab.query.isEmpty()
+    val fresh = query.isEmpty()
     LaunchedEffect(Unit) { if (fresh && !drawn) { androidx.compose.runtime.withFrameNanos { }; runCatching { focus.requestFocus() } } }
     Row(Modifier.fillMaxWidth().height(56.dp).barGlass(RoundedCornerShape(50)).padding(start = 6.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        OutlinedTextField(YtTab.query, { YtTab.query = it }, singleLine = true, placeholder = { Text("Search YouTube", maxLines = 1) },
+        OutlinedTextField(query, onQuery, singleLine = true, placeholder = { Text(hint, maxLines = 1) },
             leadingIcon = { Icon(Icons.Filled.Search, null) }, shape = RoundedCornerShape(50),
             keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
-            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { YtTab.search() }),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { onSearch() }),
             colors = OutlinedTextFieldDefaults.colors(unfocusedContainerColor = Color.Transparent, focusedContainerColor = Color.Transparent,
                 unfocusedBorderColor = Color.Transparent, focusedBorderColor = if (isTv) Palette.accent.copy(alpha = 0.7f) else Color.Transparent),
             // With nothing typed there's no text for the caret to go through: ▶ goes to the cross.
-            modifier = Modifier.onPreviewKeyEvent { e -> YtTab.query.isEmpty() && e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) }
+            modifier = Modifier.onPreviewKeyEvent { e -> query.isEmpty() && e.type == KeyEventType.KeyDown && e.key == Key.DirectionRight && fm.moveFocus(androidx.compose.ui.focus.FocusDirection.Right) }
                 .tvKeyboard().weight(1f).focusRequester(focus).dpadLeaves())
-        Box(Modifier.size(44.dp).card(CircleShape) { YtTab.endSearch() }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(44.dp).card(CircleShape) { onClose() }, contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.Close, "Close the search", tint = Palette.text, modifier = Modifier.size(20.dp))
         }
     }
@@ -632,9 +775,7 @@ private fun Picture(item: Yt.Item, tall: Boolean, shape: androidx.compose.ui.gra
 @Composable
 internal fun VideoCard(item: Yt.Item, tall: Boolean, modifier: Modifier = Modifier.fillMaxWidth(), /** On the channel's own page: its name isn't repeated. */ ofChannel: String? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(16.dp)
-    val toChannel: (() -> Unit)? = item.channelId?.takeIf { ofChannel == null && !item.isChannel }?.let { id ->
-        { YtTab.go(YtPage.Channel(item.copy(videoId = null, playlistId = null, type = com.liskovsoft.mediaserviceinterfaces.data.MediaItem.TYPE_CHANNEL, channelId = id, title = item.subtitle.substringBefore('•').trim()))) }
-    }
+    val toChannel = if (ofChannel == null) channelOf(item) else null
     Column(modifier.card(shape, focusScale = if (Palette.phone) 1f else 1.04f, onLongClick = toChannel, onClick = onClick)) {
         Picture(item, tall, shape, Modifier.fillMaxWidth())
         Row(Modifier.padding(top = 10.dp, start = 2.dp, end = 2.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -642,6 +783,7 @@ internal fun VideoCard(item: Yt.Item, tall: Boolean, modifier: Modifier = Modifi
                 val initial = item.subtitle.trim().firstOrNull()?.uppercase() ?: "▶"
                 Box(Modifier.size(32.dp).background(Palette.accentBrush, CircleShape), contentAlignment = Alignment.Center) {
                     Text(initial, style = MaterialTheme.typography.labelLarge, color = Palette.onAccent, fontWeight = FontWeight.Bold)
+                    item.channelId?.let { YtTab.heads[it]?.photo }?.let { NetImage(it, Modifier.fillMaxSize().clip(CircleShape)) }
                 }
             }
             Column(Modifier.weight(1f)) {
@@ -654,22 +796,34 @@ internal fun VideoCard(item: Yt.Item, tall: Boolean, modifier: Modifier = Modifi
     }
 }
 
-/** ⋮ on a phone's video: its channel, and sending the link to someone. */
+/** ⋮ on a phone's video. */
 @Composable
 private fun VideoMenu(item: Yt.Item, toChannel: (() -> Unit)?) {
     var open by remember { mutableStateOf(false) }
+    Icon(PhoneIcons.More, "More", tint = Palette.muted, modifier = Modifier.size(36.dp).card(CircleShape) { open = true }.padding(8.dp))
+    if (open) VideoOptions(item, toChannel) { open = false }
+}
+
+/** What can be done with a video: keep it in My list, send it to someone, see its channel, not see it again. */
+@Composable
+private fun VideoOptions(item: Yt.Item, toChannel: (() -> Unit)?, onClose: () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    Box {
-        Icon(PhoneIcons.More, "More", tint = Palette.muted, modifier = Modifier.size(36.dp).card(CircleShape) { open = true }.padding(8.dp))
-        DropdownMenu(open, { open = false }) {
-            toChannel?.let { DropdownMenuItem(text = { Text("Go to channel") }, onClick = { open = false; it() }) }
-            item.videoId?.let { id -> DropdownMenuItem(text = { Text("Share") }, onClick = {
-                open = false
-                runCatching { context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
-                    .putExtra(android.content.Intent.EXTRA_TEXT, "https://youtu.be/$id"), null)) }
-            }) }
-        }
-    }
+    val id = item.videoId
+    PhoneSheet(item.title, onClose, listOfNotNull(
+        id?.let {
+            val url = "https://youtu.be/$id"; val kept = remember { Library.isBookmarked(YT_LIST, url) }
+            Triple(if (kept) PhoneIcons.Bookmarked else PhoneIcons.Bookmark, if (kept) "Remove from My list" else "Save to My list") {
+                val now = Library.toggleBookmark(io.github.sherazi5110.cloudstream.Bookmark(YT_LIST, url, item.title, "https://i.ytimg.com/vi/$id/hqdefault.jpg", null, System.currentTimeMillis()))
+                App.toast(if (now) "Saved: it's in Library, My list" else "Removed from My list")
+            }
+        },
+        id?.let { Triple(PhoneIcons.Share, "Share") {
+            runCatching { context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(android.content.Intent.EXTRA_TEXT, "https://youtu.be/$id"), null)) }; Unit
+        } },
+        toChannel?.let { Triple(PhoneIcons.Person, "Go to channel", it) },
+        id?.let { Triple(PhoneIcons.Hide, "Hide this video") { YtHidden.hide(item); App.toast("Hidden. Settings, YouTube shows it again") } },
+    ))
 }
 
 /** Sign in like YouTube's TV app: a code to enter at youtube.com/activate on any phone or computer. */
@@ -737,4 +891,11 @@ internal fun ytResultsForTests(query: String, items: List<Yt.Item>) {
     YtTab.query = query; YtTab.searching = true
     YtTab.feeds[p] = YtFeed().apply { this.items += items; done = true }
     YtTab.stack += p
+}
+
+/** Pictures and tests: a section (History, Subscriptions) with these videos, as if signed in. */
+internal fun ytSectionForTests(name: String, items: List<Yt.Item>) {
+    val p = YtPage.Section(name)
+    YtTab.stack.clear(); YtTab.stack += p
+    YtTab.feeds[p] = YtFeed().apply { this.items += items; done = true }
 }

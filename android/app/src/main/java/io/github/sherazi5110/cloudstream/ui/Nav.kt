@@ -99,7 +99,9 @@ object Nav {
     /** Which screen of which tab is showing: [FocusKeeper] remembers the selected item of each one you leave. */
     private fun place(): String = "${tab.name}:${stack.size}"
 
-    fun open(screen: Screen) {
+    fun open(to: Screen) {
+        // A YouTube video kept in My list plays as one.
+        val screen = if (to is Screen.Details && to.apiName == YT_LIST && to.url.startsWith("https://youtu.be/")) to.url.substringAfterLast('/').let { Screen.YtWatch(io.github.sherazi5110.cloudstream.yt.Yt.videoItem(it, to.name, "", to.posterUrl, 0)) } else to
         // Opening the same title twice in a row (double tap) shouldn't stack it.
         if (stack.lastOrNull() != screen) {
             FocusKeeper.leaving(place())

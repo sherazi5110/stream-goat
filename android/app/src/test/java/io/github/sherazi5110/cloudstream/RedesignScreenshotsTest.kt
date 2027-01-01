@@ -108,6 +108,9 @@ abstract class RedesignShots(device: DeviceConfig, private val tv: Boolean) {
         io.github.sherazi5110.cloudstream.ui.podcastForTests(open)
     }
 
+    /** The next test class would find the video still playing. */
+    @org.junit.After fun forgetVideo() = set(io.github.sherazi5110.cloudstream.ui.YtSession, "item", null)
+
     protected fun setupYoutubePill() {
         setupYoutube()
         val yt = io.github.sherazi5110.cloudstream.ui.YtSession

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -88,6 +89,12 @@ internal object PhoneIcons {
     val Bin by icon("bin", "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5")
     val Sort by icon("sort", "M4 7h16M7 12h10M10 17h4")
     val More by icon("more", "M12 5v.01M12 12v.01M12 19v.01", 3f)
+    val Bookmark by icon("bookmark", "M7 4h10v16l-5-4.5L7 20z")
+    val Bookmarked by lazy { ImageVector.Builder("bookmarked", 24.dp, 24.dp, 24f, 24f).addPath(addPathNodes("M7 4h10v16l-5-4.5L7 20z"), fill = SolidColor(Color.Black), stroke = SolidColor(Color.Black),
+        strokeLineWidth = 2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round).build() }
+    val Share by icon("share", "M12 15V4M8 7.5l4-4 4 4M5 12v8h14v-8")
+    val Hide by icon("hide", "M3 12c2.5-4 5.5-6 9-6s6.500 2 9 6c-2.500 4-5.500 6-9 6s-6.500-2-9-6zM4 4l16 16")
+    val Person by icon("person", "M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0 -8zM5 20c0-4 3-6 7-6s7 2 7 6")
     val Stadium by icon("leagues", "M7 4h10v5a5 5 0 0 1 -10 0zM7 6H4v1a3 3 0 0 0 3 3M17 6h3v1a3 3 0 0 1 -3 3M12 14v4M8 20h8")
 }
 
@@ -136,6 +143,75 @@ internal fun PhoneTitle(title: String, back: Boolean = false, profile: Boolean =
     }
 }
 
+/** The top of two pages that share a button (Podcasts, Music): both names large, the other one a tap away. */
+@Composable
+internal fun PhoneTitles(spot: BarSpot, actions: @Composable RowScope.() -> Unit = {}) {
+    val tabs = spot.shown
+    if (tabs.size < 2) return PhoneTitle(spot.title, actions = actions)
+    Row(Modifier.fillMaxWidth().padding(start = phoneEdge, end = phoneEdge - 4.dp, top = 10.dp, bottom = 8.dp).heightIn(min = 52.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        CappedText(1.1f) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                tabs.forEach { t ->
+                    val on = t == Nav.tab
+                    Text(t.label, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (on) Palette.text else Palette.muted,
+                        modifier = Modifier.weight(1f, fill = false).card(RoundedCornerShape(8.dp), focusScale = 1f) { Nav.select(t) }.semantics { role = Role.Tab; selected = on }.heightIn(min = 44.dp).wrapContentHeight())
+                }
+            }
+        }
+        actions()
+        ProfileButton(44.dp)
+    }
+}
+
+/** Search and a page's sections in one pill over the whole width; the open one in white. */
+@Composable
+internal fun PhoneSections(search: String, onSearch: () -> Unit, labels: List<String>, selected: Int, onPick: (Int) -> Unit) = CappedText {
+    val shape = RoundedCornerShape(50)
+    Row(Modifier.fillMaxWidth().padding(horizontal = phoneEdge).height(52.dp).background(Palette.surface, shape).padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(if (labels.size > 3) 40.dp else 46.dp, 44.dp).card(shape, focusScale = 1f) { onSearch() }, contentAlignment = Alignment.Center) { Icon(PhoneIcons.Search, search, tint = Palette.text, modifier = Modifier.size(21.dp)) }
+        labels.forEachIndexed { i, label ->
+            val on = i == selected
+            Box(Modifier.weight(io.github.sherazi5110.cloudstream.I18n.tr(label).length + 3.5f).fillMaxSize().card(shape, focusScale = 1f) { onPick(i) }.semantics { role = Role.Tab; this.selected = on }
+                .background(if (on) Palette.chosen else Color.Transparent, shape), contentAlignment = Alignment.Center) {
+                Text(label, style = if (labels.size > 3) MaterialTheme.typography.labelMedium else MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center, color = if (on) Palette.onChosen else Palette.text)
+            }
+        }
+    }
+}
+
+/** In place of [PhoneSections] while searching: the field, and × out of it. */
+@Composable
+internal fun PhoneSearchField(value: String, onValue: (String) -> Unit, hint: String, onClose: () -> Unit, onSearch: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    val drawn = androidx.compose.ui.platform.LocalInspectionMode.current; val empty = remember { value.isEmpty() }
+    Row(Modifier.fillMaxWidth().padding(start = phoneEdge, end = phoneEdge - 8.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+        PhoneField(value, onValue, hint, Modifier.weight(1f), focus, onSearch, clear = false)
+        Box(Modifier.padding(start = 4.dp).size(44.dp).card(CircleShape, focusScale = 1f) { onClose() }, contentAlignment = Alignment.Center) { Icon(PhoneClear, "Close search", tint = Palette.text, modifier = Modifier.size(22.dp)) }
+    }
+    LaunchedEffect(Unit) { if (empty && !drawn) runCatching { focus.requestFocus() } }
+}
+
+/** What can be done with something, from the bottom of the screen: its name, then a line for each. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun PhoneSheet(title: String, onClose: () -> Unit, actions: List<Triple<ImageVector, String, () -> Unit>>) =
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = Palette.surface.copy(alpha = 1f), dragHandle = null, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)) {
+        PhoneSheetBody(title, actions.map { (i, l, a) -> Triple(i, l) { onClose(); a() } })
+    }
+
+@Composable
+internal fun PhoneSheetBody(title: String, actions: List<Triple<ImageVector, String, () -> Unit>>) = Column(Modifier.fillMaxWidth().padding(horizontal = phoneEdge).padding(top = 22.dp, bottom = 18.dp)) {
+    Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 10.dp))
+    actions.forEach { (icon, label, act) ->
+        Row(Modifier.fillMaxWidth().card(RoundedCornerShape(14.dp), focusScale = 1f) { act() }.heightIn(min = 54.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(icon, null, tint = Palette.text, modifier = Modifier.size(23.dp))
+            Text(label, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 16.dp))
+        }
+    }
+}
+
 @Composable
 internal fun PhoneBack(onClick: () -> Unit) {
     Box(Modifier.size(44.dp).card(CircleShape, onClick = onClick), contentAlignment = Alignment.Center) {
@@ -178,7 +254,7 @@ internal fun Segments(labels: List<String>, selected: Int, modifier: Modifier = 
 @Composable
 internal fun PhoneField(
     value: String, onValue: (String) -> Unit, hint: String, modifier: Modifier = Modifier, focus: FocusRequester? = null,
-    onSearch: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null,
+    onSearch: (() -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, clear: Boolean = true,
 ) {
     val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     Row(modifier.fillMaxWidth().heightIn(min = 48.dp).background(Palette.surface, RoundedCornerShape(24.dp)).padding(start = 16.dp, end = 6.dp),
@@ -191,7 +267,7 @@ internal fun PhoneField(
                 if (value.isEmpty()) Text(hint, style = MaterialTheme.typography.bodyLarge, color = Palette.muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 inner()
             } })
-        if (value.isNotEmpty()) IconAction(PhoneClear, "Clear", tint = Palette.muted) { onValue("") }
+        if (value.isNotEmpty() && clear) IconAction(PhoneClear, "Clear", tint = Palette.muted) { onValue("") }
         else trailing?.invoke()
     }
 }

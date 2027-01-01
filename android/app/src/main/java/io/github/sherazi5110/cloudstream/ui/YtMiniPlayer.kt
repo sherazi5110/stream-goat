@@ -29,26 +29,34 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 
-/** Tablets and TVs: the video playing away from its watch page, in a pill at the top of the YouTube section. */
+/** A video is playing away from its watch page. */
+internal val ytBarOn: Boolean get() = YtSession.item != null && Nav.top !is Screen.YtWatch
+
+/** Tablets and TVs: that video, in the row of the tab's own bar (search, For you…). */
 @Composable
-fun YtTopPill(modifier: Modifier = Modifier) {
+fun YtBar(modifier: Modifier = Modifier) {
+    if (!ytBarOn) return
     val item = YtSession.item ?: return
-    if (Nav.top is Screen.YtWatch) return
-    val title = YtSession.meta?.title ?: item.title
-    val by = YtSession.meta?.author ?: item.subtitle.substringBefore('•').trim()
-    val art = item.videoId?.let { "https://i.ytimg.com/vi/$it/mqdefault.jpg" } ?: item.thumbnail
-    PlayerPill(art, title, by, if (YtSession.duration > 0) YtSession.position.toFloat() / YtSession.duration else 0f, YtSession.playing,
-        onOpen = { Nav.open(Screen.YtWatch(item)) }, onToggle = { YtSession.toggle() }, onClose = { YtSession.close() }, modifier = modifier, maxWidth = 380.dp)
+    val drawn = androidx.compose.ui.platform.LocalInspectionMode.current
+    PlayerBar(YtSession.meta?.title ?: item.title, YtSession.meta?.author ?: item.subtitle.substringBefore('•').trim(),
+        YtSession.position, YtSession.duration, YtSession.playing, item.live, { m ->
+            // The video itself goes on in it (Audio mode: its picture).
+            Box(m.padding(start = 4.dp).width(75.dp).height(42.dp).clip(RoundedCornerShape(14.dp)).background(Color.Black)) {
+                if (drawn || YtSession.audioOnly) NetImage(item.videoId?.let { "https://i.ytimg.com/vi/$it/mqdefault.jpg" } ?: item.thumbnail, Modifier.fillMaxSize())
+                else AndroidView({ c -> PlayerView(c).apply { useController = false; resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT; isFocusable = false; player = YtSession.player } }, Modifier.fillMaxSize(), onRelease = { it.player = null })
+            }
+        }, YtSession.speed, onOpen = { Nav.open(Screen.YtWatch(item)) }, onToggle = { YtSession.toggle() }, onSeek = { YtSession.player.seekTo(it.coerceAtLeast(0)) },
+        onSpeed = { YtSession.speed = it; YtSession.player.setPlaybackSpeed(it) }, onClose = { YtSession.close() }, modifier = modifier, slim = true)
 }
 
 /**
  * Phones: the YouTube video carrying on away from its watch page, in a bar above the tabs (the video, its title,
- * play/pause, close). Tablets and TVs have [YtTopPill]. Hidden on the watch page itself and in the main player.
+ * play/pause, close). Tablets and TVs have [YtBar]. Hidden on the watch page itself and in the main player.
  */
 @Composable
 fun YtMiniPlayer(modifier: Modifier = Modifier) {
     // TVs: no mini player (leaving the watch page stops the video there).
-    // TVs and tablets: the pill at the top of the YouTube section instead (YtTopPill).
+    // TVs and tablets: the bar at the top of the YouTube section instead (YtBar).
     if (isTv || isWide) return
     val item = YtSession.item ?: return
     if (Nav.top is Screen.YtWatch || Nav.top is Screen.Player || Nav.top is Screen.WebPlayer) return

@@ -303,8 +303,7 @@ private fun PhoneFront(openMood: (String) -> Unit) {
     var signIn by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     PhonePage(MusicUi.page, header = {
-        PhoneTitle(BarSpot.LISTEN.title) {
-            HeadButton(PhoneIcons.Search, "Search songs") { MusicUi.searching = true }
+        PhoneTitles(BarSpot.LISTEN) {
             Box {
                 HeadButton(PhoneIcons.More, "More") { more = true }
                 androidx.compose.material3.DropdownMenu(more, { more = false }) {
@@ -318,10 +317,9 @@ private fun PhoneFront(openMood: (String) -> Unit) {
                 }
             }
         }
-        PairSegments(BarSpot.LISTEN)
-        PhoneChips(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
-            listOf("home" to "Home", "explore" to "Explore", "library" to "Library").forEach { (id, label) -> Chip(label, MusicUi.page == id) { MusicUi.page = id } }
-        }
+        val pages = listOf("home" to "Home", "explore" to "Explore", "library" to "Library")
+        PhoneSections("Search songs", { MusicUi.searching = true }, pages.map { it.second }, pages.indexOfFirst { it.first == MusicUi.page }) { MusicUi.page = pages[it].first }
+        Box(Modifier.height(6.dp))
     }) {
         when (MusicUi.page) {
             "explore" -> ExplorePage(openMood)

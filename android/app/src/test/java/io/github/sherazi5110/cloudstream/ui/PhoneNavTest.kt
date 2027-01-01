@@ -104,6 +104,28 @@ class PhoneNavTest {
         tap("YouTube"); tap("Search YouTube"); back(); assertEquals(Tab.YOUTUBE, Nav.tab); assertTrue(shows("Following"))
     }
 
+    @Test fun `podcasts' lists, topics and Back`() {
+        rule.runOnUiThread { Nav.select(Tab.PODCASTS) }; settle()
+        tap("True Crime"); back(); assertEquals("Back leaves the topic first", Tab.PODCASTS, Nav.tab)
+        tap("Following"); tap("History"); tap("Discover"); assertTrue(shows("Topics"))
+        tap("Music"); assertEquals(Tab.MUSIC, Nav.tab); tap("Search songs"); back(); assertEquals(Tab.MUSIC, Nav.tab)
+    }
+
+    @Test fun `a YouTube video is saved to My list, opens from there as a video, and can be hidden`() {
+        fun videos() = (0 until 3).map { io.github.sherazi5110.cloudstream.yt.Yt.videoItem("vid$it", "Video number $it", "Goat TV • 1K views", null, 246_000) }
+        rule.runOnUiThread { Nav.select(Tab.YOUTUBE); ytSectionForTests("History", videos()) }; settle()
+        assertTrue(shows("Watched recently")); assertTrue(shows("Video number 2"))
+        tap("More"); tap("Save to My list")
+        val kept = io.github.sherazi5110.cloudstream.Library.bookmarks().single { it.apiName == YT_LIST }
+        assertEquals("https://youtu.be/vid2", kept.url)
+        tap("More"); assertTrue(shows("Remove from My list")); tap("Hide this video")
+        assertTrue("still there after Hide", !shows("Video number 2")); assertTrue(shows("Video number 1"))
+        rule.runOnUiThread { io.github.sherazi5110.cloudstream.yt.YtHidden.showAgain() }; settle(); assertTrue(shows("Video number 2"))
+        rule.runOnUiThread { Nav.open(Screen.Details(kept.apiName, kept.url, kept.name, kept.posterUrl)) }
+        assertEquals("vid2", (Nav.stack.last() as Screen.YtWatch).item.videoId)
+        rule.runOnUiThread { Nav.stack.clear(); io.github.sherazi5110.cloudstream.Library.toggleBookmark(kept) }
+    }
+
     @Test fun `going round every page many times keeps working`() {
         repeat(5) { for (n in listOf("Live", "Listen", "YouTube", "Library", "Home")) tap(n) }
         assertEquals(Tab.HOME, Nav.tab); assertTrue(Nav.stack.isEmpty())

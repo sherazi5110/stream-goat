@@ -191,7 +191,7 @@ object Lyrics {
         ((h.toLongOrNull() ?: 0) * 3600 + m.toLong() * 60 + s.toLong()) * 1000 + (part.padEnd(3, '0').take(3).toLongOrNull() ?: 0)
 
     /** Formatting out, spaces tidy; rows stay rows. */
-    private fun words(s: String) = s.replace(Regex("<[^>\\n]*>|\\{[^}\\n]*\\}"), "").replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'")
+    private fun words(s: String) = s.replace(Regex("<[^>\\n]*>|\\{[^\\}\\n]*\\}"), "").replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&#39;", "'")
         .replace("&quot;", "\"").replace("&amp;", "&").lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
 
     private fun cues(text: String): List<Line> {
