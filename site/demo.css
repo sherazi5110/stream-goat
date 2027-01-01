@@ -22,7 +22,7 @@
 .app .brand { display: flex; align-items: center; gap: 9px; padding: 0 12px 0 2px; font-weight: 800; font-size: 17px; white-space: nowrap; }
 .app .brand i { color: var(--acc); font-style: normal; }
 .app .goat { width: 40px; height: 40px; border-radius: 50%; background: #05060a; display: grid; place-items: center; overflow: hidden; }
-.app .goat img { width: 30px; height: 30px; }
+.app .goat img { width: 44px; height: 44px; max-width: none; }
 .app .tb { padding: 9px 13px; border-radius: 999px; font-weight: 600; font-size: 13.5px; white-space: nowrap; color: rgba(255,255,255,.92); }
 .app .tb.on, .app .pt.on, .app .chip.on, .app .pb, .app .seg2 .on.acc { background: var(--grad); color: var(--on); border-color: transparent !important; }
 .app .right { margin-left: auto; display: flex; align-items: center; gap: 9px; }
