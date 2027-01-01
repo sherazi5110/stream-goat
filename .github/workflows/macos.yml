@@ -224,12 +224,3 @@ jobs:
           files: |
             build/macos/*.dmg
             build/update/*
-
-      - name: Only this version on the test build
-        # An app that looked for its installer there took the first in the list: an old version's.
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/picture-keys') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'picture-keys')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          VERSION=$(grep -o 'VERSION = "[^"]*"' app/src/main/kotlin/com/lagradost/cloudstream3/linux/ui/AppWindow.kt | cut -d'"' -f2)
-          ./packaging/update/clean-test-build.sh '^streamgoat-(macos-${{ matrix.arch }}-.*[.]dmg|update-${{ matrix.update }}[.]zip)$' "^streamgoat-macos-${{ matrix.arch }}-${VERSION//./[.]}[.]dmg$"

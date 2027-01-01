@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What the desktop app's update check reads, made in the GitHub builds (see UpdateTool.java and Boot.java).
 #   ci.sh cert         before building: builds the signing key's certificate into the app
-#   ci.sh make <os>    after building: build/update/streamgoat-update-<os>.properties
+#   ci.sh make <os>    after building: build/update/streamgoat-update-<os>.properties (and .zip, on test builds)
 # Uses the Android signing secrets (ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS,
 # ANDROID_KEY_PASSWORD); without them it does nothing and that build has none.
 set -euo pipefail
@@ -22,8 +22,9 @@ case "$1" in
     version=$(grep -o 'VERSION = "[^"]*"' app/src/main/kotlin/com/lagradost/cloudstream3/linux/ui/AppWindow.kt | cut -d'"' -f2)
     java packaging/update/UpdateTool.java make app/build/install/cloudstream-linux/lib build/update "$2" "$version" \
       "${GITHUB_SHA:0:12}" "$(native "$ks")" "$ANDROID_KEYSTORE_PASSWORD" "$ANDROID_KEY_ALIAS" "$ANDROID_KEY_PASSWORD"
-    # Only the version: the app downloads the whole new version, not its jars.
-    rm -f build/update/*.zip
+    # From 14.0.7 on the app downloads the whole new version, and reads only the .properties. Test builds keep the jars
+    # for the test copies out there that still look for them (they'd take an older build's otherwise).
+    if [[ "${GITHUB_REF:-}" == refs/tags/* ]]; then rm -f build/update/*.zip; fi
     ls -la build/update
     ;;
 esac

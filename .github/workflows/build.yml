@@ -121,13 +121,6 @@ jobs:
             app/build/distributions/*.tar
             build/update/*
 
-      - name: Only this version on the test build
-        if: (github.event_name == 'push' && github.ref == 'refs/heads/picture-keys') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'picture-keys')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          deb=$(basename build/*.deb)
-          ./packaging/update/clean-test-build.sh '^streamgoat-(linux_.*_amd64[.]deb|update-linux[.]zip)$' "^${deb//./[.]}$"
 
   android:
     # The Android app (android/, its own Gradle build): one .apk per CPU type plus a universal one.
@@ -203,11 +196,14 @@ jobs:
           path: build/apk/*.apk
 
       - name: No small updates any more
-        # The apps download the whole APK. The test build's old patches would fit nothing.
+        # The apps download the whole APK. The test build's old patches fit nothing: taken off, as with each build before.
         if: (github.event_name == 'push' && github.ref == 'refs/heads/picture-keys') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'picture-keys')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: ./packaging/update/clean-test-build.sh '^streamgoat-android-.*[.]patch$' '^$'
+        run: |
+          for a in $(gh release view test-build -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name | select(endswith(".patch"))'); do
+            gh release delete-asset test-build "$a" -R "$GITHUB_REPOSITORY" -y || true
+          done
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
