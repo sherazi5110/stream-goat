@@ -143,19 +143,20 @@ internal fun PhoneTitle(title: String, back: Boolean = false, profile: Boolean =
     }
 }
 
-/** The top of two pages that share a button (Podcasts, Music): both names large, the other one a tap away. */
+/** The top of two pages that share a button (Live TV and Sports, Podcasts and Music): both names large, the other one a tap away. */
 @Composable
 internal fun PhoneTitles(spot: BarSpot, actions: @Composable RowScope.() -> Unit = {}) {
     val tabs = spot.shown
     if (tabs.size < 2) return PhoneTitle(spot.title, actions = actions)
     Row(Modifier.fillMaxWidth().padding(start = phoneEdge, end = phoneEdge - 4.dp, top = 10.dp, bottom = 8.dp).heightIn(min = 52.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        CappedText(1.1f) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        CappedText(if (smallPhone) 1f else 1.1f) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(if (smallPhone) 11.dp else 14.dp)) {
                 tabs.forEach { t ->
                     val on = t == Nav.tab
-                    Text(t.label, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (on) Palette.text else Palette.muted,
-                        modifier = Modifier.weight(1f, fill = false).card(RoundedCornerShape(8.dp), focusScale = 1f) { Nav.select(t) }.semantics { role = Role.Tab; selected = on }.heightIn(min = 44.dp).wrapContentHeight())
+                    // Small phones: "TV", so both names fit beside the buttons.
+                    Text(if (t == Tab.LIVE && androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 385) "TV" else t.label, style = MaterialTheme.typography.headlineSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (on) Palette.text else Palette.muted,
+                        modifier = (if (t == tabs.last()) Modifier.weight(1f, fill = false) else Modifier).card(RoundedCornerShape(8.dp), focusScale = 1f) { Nav.select(t) }.semantics { role = Role.Tab; selected = on }.heightIn(min = 44.dp).wrapContentHeight())
                 }
             }
         }

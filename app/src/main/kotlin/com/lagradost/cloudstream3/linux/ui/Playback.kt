@@ -68,7 +68,9 @@ class LoadingScreen(
     refreshed: Boolean = false,
 ) : StackPane(), Disposable {
     private val sources = SourceCollector(api, playable, refreshed)
-    private var armed = Settings.autoPlay && !chooseManually
+    private var armed = !chooseManually && Settings.playStart.let { it == "BEST" || it == "LANGUAGE" && Settings.audioLanguage.isNotBlank() }
+    /** Starts by itself only with a source in your language; without one the list opens. */
+    private val languageOnly = Settings.playStart == "LANGUAGE"
     private var handedOver = false
     private val status = label("Looking for sources…", "loading-status")
     private val count = label("0 SOURCES", "loading-count").apply { minWidth = Region.USE_PREF_SIZE }
@@ -122,7 +124,7 @@ class LoadingScreen(
         children.addAll(art, shade, center)
         sources.onUpdate { onUpdate() }
         sources.start()
-        if (chooseManually) javafx.application.Platform.runLater { showList() }
+        if (chooseManually || Settings.playStart == "CHOOSE" || !armed) javafx.application.Platform.runLater { if (!handedOver) showList() }
     }
 
     private fun onUpdate() {
@@ -178,7 +180,13 @@ class LoadingScreen(
 
     private fun autoPlayNow() {
         if (!armed) return
-        sources.ranked().firstOrNull()?.let { play(it) }
+        val list = sources.ranked()
+        if (languageOnly && list.isNotEmpty()) {
+            list.firstOrNull { Engine.inYourLanguage(it) }?.let { return play(it) }
+            Toasts.show("None says it's in your language: pick one")
+            return showList()
+        }
+        list.firstOrNull()?.let { play(it) }
     }
 
     private fun play(link: ExtractorLink) {

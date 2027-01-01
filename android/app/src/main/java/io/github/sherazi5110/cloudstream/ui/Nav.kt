@@ -14,9 +14,11 @@ enum class Tab(val label: String) { HOME("Home"), LIVE("Live TV"), SPORTS("Sport
 /** Screens opened on top of a tab. */
 sealed interface Screen {
     data class Details(val apiName: String, val url: String, val name: String, val posterUrl: String?) : Screen
-    /** Finds sources for [playable], then plays it. [chooseSource] opens the list instead of auto-playing. */
+    /** Finds sources for [playable]. [chooseSource]: you pick one on the sources screen; else the best one starts. */
     data class Player(
         val api: MainAPI, val response: LoadResponse, val playable: Playable, val chooseSource: Boolean = false,
+        /** Starts by itself only with a source in your language; without one the sources open. */
+        val languageOnly: Boolean = false,
         /** Live TV: the channel list being watched, for CH+ / CH−. */
         val channels: List<io.github.sherazi5110.cloudstream.LiveTv.Channel>? = null,
         val channel: io.github.sherazi5110.cloudstream.LiveTv.Channel? = null,

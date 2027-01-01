@@ -136,7 +136,7 @@ fun Context.findActivity(): Activity? = when (this) {
 
 @Composable
 fun PlayerScreen(screen: Screen.Player) {
-    val c = remember(screen) { PlayerController(screen.api, screen.response, screen.playable, screen.chooseSource, live = screen.channel != null) }
+    val c = remember(screen) { PlayerController(screen.api, screen.response, screen.playable, screen.chooseSource, live = screen.channel != null).apply { languageOnly = screen.languageOnly } }
     val scope = rememberCoroutineScope()
     // CH+ / CH− (and page up/down) move through the Live TV list.
     val zap: (Int) -> Boolean = { step ->
@@ -148,8 +148,8 @@ fun PlayerScreen(screen: Screen.Player) {
     val view = LocalView.current
     var controls by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
-    // "Let me choose the source" (Settings → Player): the list opens at once and fills in as sources are found.
-    var sheet by remember(screen) { mutableStateOf(if (screen.chooseSource || (!Settings.autoPlay && screen.channel == null)) Sheet.SOURCES else null) }
+    // Play: the sources open at once and fill in as they're found (SourceScreen).
+    var sheet by remember(screen) { mutableStateOf(if (screen.chooseSource) Sheet.SOURCES else null) }
     var poke by remember { mutableIntStateOf(0) } // any interaction restarts the hide timer
     var pinch by remember { mutableFloatStateOf(1f) }
     // The speed before a hold for 2× (null: no hold, or it was already 2× or faster).
@@ -304,11 +304,25 @@ fun PlayerScreen(screen: Screen.Player) {
     // The channel list or menu closed: the picture takes the remote again (↑/↓ change channel, ← the list…).
     LaunchedEffect(liveList, liveMenu) { if (liveChannel != null && !liveList && !liveMenu && !controls && sheet == null) { delay(50); runCatching { rootFocus.requestFocus() } } }
 
+    // Before the video plays, the sources fill the screen; over a playing one they're a panel.
+    val choosing = sheet == Sheet.SOURCES && !c.started && liveChannel == null
+    fun toSources() { c.stopStarting(); sheet = Sheet.SOURCES }
+    LaunchedEffect(c.noneInLanguage) {
+        if (c.noneInLanguage) { sheet = Sheet.SOURCES; io.github.sherazi5110.cloudstream.App.toast("None says it's in your language: pick one, or look in more places") }
+    }
+    // The clock and battery stay in sight while choosing.
+    LaunchedEffect(choosing) {
+        val bars = activity?.window?.let { WindowCompat.getInsetsController(it, view) } ?: return@LaunchedEffect
+        if (choosing) bars.show(WindowInsetsCompat.Type.systemBars()) else bars.hide(WindowInsetsCompat.Type.systemBars())
+    }
+
     BackHandler {
         when {
             liveMenu -> liveMenu = false
             liveList -> liveList = false
             sheet == Sheet.SOURCES && !c.started && c.current == null -> Nav.back()
+            // While the source you picked is starting: back to the sources.
+            sheet == null && !c.started && (screen.chooseSource || c.noneInLanguage) -> toSources()
             sheet != null -> sheet = null
             countdownLeft > 0 -> countdownCancelled = true
             isTv && controls && c.started -> controls = false
@@ -405,7 +419,8 @@ fun PlayerScreen(screen: Screen.Player) {
         }
 
         if (!c.started) {
-            LoadingOverlay(c, onChoose = { c.stopAutoPlay(); sheet = Sheet.SOURCES })
+            if (!choosing) LoadingOverlay(c, onChoose = { if (liveChannel == null) toSources() else { c.stopAutoPlay(); sheet = Sheet.SOURCES } },
+                onCancel = { if ((screen.chooseSource || c.noneInLanguage) && liveChannel == null) toSources() else Nav.back() })
         } else {
             // On a TV too: a remote sends no pointer events, but a mouse (an air mouse) then works as on a phone:
             // click for the controls, double-click ±10 s, hold and drag for volume and brightness, the wheel for volume.
@@ -496,7 +511,8 @@ fun PlayerScreen(screen: Screen.Player) {
 
         sheet?.let { s ->
             // Closed without picking (nothing playing or starting): back to the title page, not the loading screen.
-            if (s == Sheet.SOURCES) SourcesPanel(c, onClose = { if (!c.started && c.current == null) Nav.back() else sheet = null }, onExternal = { askExternal = true })
+            if (choosing) SourceScreen(c, onPick = { c.play(it); sheet = null }, onBack = { Nav.back() })
+            else if (s == Sheet.SOURCES) SourcesPanel(c, onClose = { if (!c.started && c.current == null) Nav.back() else sheet = null }, onExternal = { askExternal = true })
             else if (s == Sheet.SUB_STYLE) SubtitleStylePanel(c) { sheet = null }
             else if (s == Sheet.SUB_SYNC || s == Sheet.AUDIO_SYNC) SyncPanel(c, audio = s == Sheet.AUDIO_SYNC) { sheet = null }
             else SheetPanel(s, c, Modifier.align(Alignment.CenterEnd), onOpen = { sheet = it }) { sheet = null }
@@ -825,7 +841,7 @@ private fun BarButton(icon: ImageVector, label: String, modifier: Modifier = Mod
 
 /** Before playback: artwork, how many sources were found, and Play now / Choose source / Cancel. */
 @Composable
-private fun LoadingOverlay(c: PlayerController, onChoose: () -> Unit) {
+private fun LoadingOverlay(c: PlayerController, onChoose: () -> Unit, onCancel: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         NetImage(c.response.backgroundPosterUrl ?: c.response.posterUrl, Modifier.fillMaxSize(), c.response.posterHeaders)
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.72f)))
@@ -861,7 +877,7 @@ private fun LoadingOverlay(c: PlayerController, onChoose: () -> Unit) {
                     }
                 }
                 if (c.links.isNotEmpty()) PillButton("Choose source", Icons.AutoMirrored.Filled.List, primary = false) { onChoose() }
-                PillButton("Cancel", null, primary = false) { Nav.back() }
+                PillButton("Cancel", null, primary = false) { onCancel() }
             }
         }
     }

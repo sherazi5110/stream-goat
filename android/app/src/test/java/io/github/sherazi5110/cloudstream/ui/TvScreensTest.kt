@@ -185,6 +185,77 @@ assertReached(reach(), listOf("Discover", "Following", "History", "Search podcas
         } finally { podcastForTests(open = false); setState(PodcastPlayer, "episode", null) }
     }
 
+    @Test fun `the sources after Play - the remote starts on the last one played and reaches the sources, the other places and their sources`() {
+        var picked: String? = null; val looked = mutableListOf<List<String>>(); var again = 0; var back = 0
+        show { SourceScreen(io.github.sherazi5110.cloudstream.SampleSources.state(), { looked += it.map { p -> p.name } }, { again++ }, { picked = it.name }, { back++ }) }
+        rule.mainClock.advanceTimeBy(300); settle()
+        assertTrue("starts on the last one: ${focused()}", focused()?.contains("Last played") == true)
+        press(Key.DirectionCenter); assertTrue("$picked", picked == "MovieBox 1080p English")
+        assertReached(reach(maxNodes = 90), listOf("Back", "Look again", "All", "CloudStreams", "Filter", "MovieBox 4K", "Show all 12", "Search all extensions", "Eclipsia", "ToonBox", "Search all add-ons", "OpenAddon", "Nuvio plugins", "CloudStreams 4K"))
+        fun ok(label: String) { assertTrue("no $label", focusNode(-1, focusable(label))); press(Key.DirectionCenter) }
+        ok("Search all extensions"); assertTrue("$looked", looked.last().size == 5)
+        ok("AnimePark"); assertTrue("$looked", looked.last() == listOf("AnimePark"))
+        ok("Look again"); assertTrue(again == 1)
+    }
+
+    @Test fun `the sources after Play - the remote waits on Look again and goes to the first source when it comes`() {
+        var s by androidx.compose.runtime.mutableStateOf(io.github.sherazi5110.cloudstream.SampleSources.state(searching = true, others = false).let {
+            SourceState(it.response, it.playable, true, it.from, emptyList(), it.extensionOf, true, null, it.places, emptyMap(), null) })
+        show { SourceScreen(s, {}, {}, {}, {}) }
+        rule.mainClock.advanceTimeBy(300); settle()
+        assertTrue("waits: ${focused()}", focused()?.contains("Look again") == true)
+        s = io.github.sherazi5110.cloudstream.SampleSources.state(others = false).let { SourceState(it.response, it.playable, true, it.from, it.links, it.extensionOf, false, null, it.places, emptyMap(), null) }
+        settle(); rule.mainClock.advanceTimeBy(300); settle()
+        assertTrue("goes to the first: ${focused()}", focused()?.contains("MovieBox 4K") == true)
+    }
+
+    @Test fun `languages in Settings - first and second choice are picked, and change places`() {
+        var v by androidx.compose.runtime.mutableStateOf("")
+        show { androidx.compose.foundation.layout.Column { PreferredLanguages("Language", v, "Any") { v = it } } }
+        fun ok(label: String, nth: Int = 0) { rule.onAllNodes(androidx.compose.ui.test.hasText(label))[nth].performClick(); settle() }
+        ok("Hindi"); assertTrue(v, v == "hi")
+        ok("English", 1); assertTrue(v, v == "hi,en")
+        ok("English"); assertTrue("they change places: $v", v == "en,hi")
+        ok("None"); assertTrue(v, v == "en")
+        assertReached(reach(maxNodes = 60), listOf("Any", "English", "Hindi", "None"))
+        ok("Any"); assertTrue(v, v == "")
+    }
+
+    /** A made-up extension with these sources, and Play pressed on its film. */
+    private fun pressPlay(start: String, vararg names: String): () -> String {
+        val S = io.github.sherazi5110.cloudstream.Settings
+        S.playStart = start; S.audioLanguage = "hi,en"; S.preferredQuality = 1080
+        val api = object : com.lagradost.cloudstream3.MainAPI() {
+            override var name = "Made up ${start} ${names.size}"; override var mainUrl = "https://example.com"
+            override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (com.lagradost.cloudstream3.SubtitleFile) -> Unit, callback: (com.lagradost.cloudstream3.utils.ExtractorLink) -> Unit): Boolean {
+                names.forEach { n -> callback(com.lagradost.cloudstream3.utils.newExtractorLink(n, n, "https://127.0.0.1:9/$n.mp4") { quality = 1080 }) }
+                return true
+            }
+        }
+        val film = kotlinx.coroutines.runBlocking { with(api) { newMovieLoadResponse("Film", "https://example.com/f$start", com.lagradost.cloudstream3.TvType.Movie, "f$start${names.size}") } }
+        rule.runOnUiThread { Nav.stack.clear(); Playback.play(api, film, io.github.sherazi5110.cloudstream.Engine.playables(film).first()) }
+        val screen = Nav.stack.last() as Screen.Player
+        show { PlayerScreen(screen) }
+        repeat(25) { Thread.sleep(40); settle() }
+        return { rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { n -> n.config.filter { it.key.name in listOf("Text", "ContentDescription") }.map { it.value.toString() } }.joinToString() }
+    }
+
+    @Test fun `Play opens the sources, your language on top`() {
+        val seen = pressPlay("CHOOSE", "Server Tamil", "Server English", "Server Hindi")()
+        assertTrue(seen, "Look again" in seen && seen.indexOf("Server Hindi") in 0 until seen.indexOf("Server English") && seen.indexOf("Server English") < seen.indexOf("Server Tamil"))
+    }
+
+    @Test fun `Start in my language - nothing in it, and the sources open`() {
+        val seen = pressPlay("LANGUAGE", "Server Tamil", "Server Telugu")()
+        assertTrue(seen, "Look again" in seen && "Server Tamil" in seen)
+    }
+
+    @Test fun `Start in my language - one in it starts by itself`() {
+        val seen = pressPlay("LANGUAGE", "Server Tamil", "Server Hindi")()
+        assertTrue(seen, "Look again" !in seen)
+    }
+
     @Test fun `a profile's picture - the remote reaches the people, the colours and the patterns, and each press changes it`() {
         var avatar by androidx.compose.runtime.mutableStateOf("person:p01")
         show { androidx.compose.foundation.layout.Column(Modifier.androidxVerticalScroll()) { AvatarChooser(avatar) { avatar = it } } }

@@ -192,11 +192,20 @@ class SettingsPage : StackPane(), Refreshable {
         setOnAction { options.getOrNull(selectionModel.selectedIndex)?.let(onChange) }
     }
 
-    private fun textSetting(value: String, prompt: String, save: (String) -> Unit) = TextField(value).apply {
-        promptText = prompt
-        prefWidth = 300.0
-        focusedProperty().addListener { _, _, focused -> if (!focused) save(text.trim()) }
-        setOnAction { save(text.trim()); Toasts.show("Saved") }
+    private val languageCodes = listOf("en", "hi", "ur", "ar", "es", "fr", "de", "it", "pt", "tr", "ru", "ja", "ko", "zh", "ta", "te", "ml", "kn", "bn", "pa", "mr", "gu",
+        "hr", "sr", "bs", "mk", "sl", "sq", "pl", "cs", "sk", "hu", "ro", "bg", "el", "nl", "sv", "no", "da", "fi", "uk", "fa", "he", "id", "ms", "vi", "th")
+
+    /** Your first and second language of a "hi,en" setting, each in its own list; further ones typed earlier are kept. */
+    private fun languageRows(what: String, about: String, none: String, get: () -> String, set: (String) -> Unit): Array<Node> {
+        fun name(c: String) = com.lagradost.cloudstream3.linux.Preferred.languages(c).firstOrNull() ?: c
+        val now = get().split(',').map { it.trim() }.filter { it.isNotBlank() }.distinctBy(::name)
+        val picked = arrayOf(now.getOrNull(0), now.getOrNull(1))
+        fun save() = set((listOfNotNull(picked[0], picked[1]) + now.drop(2)).distinctBy(::name).joinToString(","))
+        fun list(i: Int): ComboBox<String> {
+            val own = picked[i]?.let { p -> languageCodes.firstOrNull { name(it) == name(p) } ?: p }
+            return combo((listOf<String?>(null) + languageCodes + own).distinct(), own, { it?.let(::name) ?: if (i == 0) none else "None" }) { picked[i] = it; save() }
+        }
+        return arrayOf(row("$what: first choice", about, list(0)), row("$what: second choice", "When there's nothing in the first one.", list(1)))
     }
 
     private fun openFolder(file: File) {
@@ -501,11 +510,17 @@ class SettingsPage : StackPane(), Refreshable {
                 row("HDR colour fix", "HDR10, Dolby Vision and HLG video is shown in normal (SDR) colour here, which on its own looks grey and washed out; this corrects contrast and colour. Auto: sources marked HDR or Dolby Vision.",
                     combo(com.lagradost.cloudstream3.linux.Picture.modes.map { it.first }, Settings.hdrFix, { com.lagradost.cloudstream3.linux.Picture.modeName(it) }) { Settings.hdrFix = it }),
             ),
+            section("Language, quality and subtitles",
+                *languageRows("Language", "Sources in it are at the top, and its audio track is picked when a source has several.", "Any", { Settings.audioLanguage }) { Settings.audioLanguage = it },
+                row("Quality on top", "This quality comes first in the sources, then lower ones, then higher ones. On a low-end PC, 1080p or 720p saves the most power.",
+                    combo(qualities, Settings.preferredQuality, { if (it == 0) "Best available" else if (it == 2160) "4K" else "${it}p" }) { Settings.preferredQuality = it }),
+                row("Subtitles when a video starts", null,
+                    combo(listOf("OFF", "LANGUAGE", "VIDEO"), Settings.subtitleStart, { when (it) { "OFF" -> "Off"; "LANGUAGE" -> "In my language"; else -> "As the video has them" } }) { Settings.subtitleStart = it }),
+                *languageRows("Subtitles", "Used with “In my language”.", "None", { Settings.subtitleLanguage }) { Settings.subtitleLanguage = it },
+            ),
             section("Sources",
-                row("Auto-play best source", "Start the best source automatically instead of picking from the list.",
-                    Switch(Settings.autoPlay) { Settings.autoPlay = it }),
-                row("Preferred quality", "Sources up to this quality are ranked first. On a low-end PC, 1080p or 720p saves the most power.",
-                    combo(qualities, Settings.preferredQuality, { if (it == 0) "Best available" else "${it}p" }) { Settings.preferredQuality = it }),
+                row("When you press Play", "“Start in my language” starts a source whose name says your language (above), and lists the sources when there's none.",
+                    combo(listOf("BEST", "LANGUAGE", "CHOOSE"), Settings.playStart, { when (it) { "BEST" -> "Start the best source"; "LANGUAGE" -> "Start in my language"; else -> "Let me choose" } }) { Settings.playStart = it }),
                 row("Source search limit", "How long an extension may keep looking. Sources found earlier are usable right away.",
                     combo(listOf(20, 40, 60, 120), Settings.sourcesTimeoutSeconds, { "$it seconds" }) { Settings.sourcesTimeoutSeconds = it }),
             ),
@@ -516,10 +531,6 @@ class SettingsPage : StackPane(), Refreshable {
                     Switch(Settings.skipButtons) { Settings.skipButtons = it }),
                 row("Skip intros automatically (anime)", "Jumps over intros and recaps without asking.",
                     Switch(Settings.autoSkip) { Settings.autoSkip = it }),
-                row("Subtitle languages", "Language codes to turn on automatically, e.g. en or ar,en. Empty = subtitles off by default.",
-                    textSetting(Settings.subtitleLanguage, "en") { Settings.subtitleLanguage = it }),
-                row("Audio languages", "Picked automatically when a stream has several, e.g. ja for original anime audio, or en. Empty = the stream's default.",
-                    textSetting(Settings.audioLanguage, "en") { Settings.audioLanguage = it }),
             ),
             subtitleStyle(),
         )

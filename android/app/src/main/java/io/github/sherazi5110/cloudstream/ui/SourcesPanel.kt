@@ -64,6 +64,9 @@ object SourceFilters {
         "Turkish" to listOf("turkish", "tur"), "Russian" to listOf("russian", "rus"), "Indonesian" to listOf("indonesian"),
         "Thai" to listOf("thai"), "Vietnamese" to listOf("vietnamese"), "Polish" to listOf("polish", "polski"),
     )
+    private val flags = listOf("IN" to "Hindi", "GB" to "English", "US" to "English", "PK" to "Urdu", "JP" to "Japanese", "KR" to "Korean", "CN" to "Chinese",
+        "ES" to "Spanish", "MX" to "Spanish", "FR" to "French", "DE" to "German", "IT" to "Italian", "PT" to "Portuguese", "BR" to "Portuguese", "SA" to "Arabic", "TR" to "Turkish",
+        "RU" to "Russian", "ID" to "Indonesian", "TH" to "Thai", "VN" to "Vietnamese", "PL" to "Polish").map { (c, l) -> c.map { String(Character.toChars(0x1F1E6 + (it - 'A'))) }.joinToString("") to l }
     private val wordsOf = Regex("[\\p{L}\\p{N}]+")
     private val qualityInName = Regex("(?i)\\b(4k|2160p|1440p|1080p|720p|576p|480p|360p)\\b")
 
@@ -72,6 +75,8 @@ object SourceFilters {
         val words = wordsOf.findAll(name.lowercase()).map { it.value }.toSet()
         val out = mutableListOf<String>()
         languages.forEach { (lang, keys) -> if (keys.any { it in words }) out += lang }
+        // Add-ons often say the languages with flags: "🇮🇳 / 🇬🇧".
+        if ('\uD83C' in name) flags.forEach { (flag, lang) -> if (lang !in out && flag in name) out += lang }
         if ("dual" in words) out += "Dual audio"
         if ("multi" in words) out += "Multi audio"
         quality(name, quality)?.let { out += it }
@@ -80,7 +85,7 @@ object SourceFilters {
 
     fun quality(name: String, quality: Int): String? = when {
         quality >= 2160 -> "4K"
-        quality > 0 -> "${quality}p"
+        quality > 0 && quality != 400 -> "${quality}p"   // 400: CloudStream's "unknown"
         else -> qualityInName.find(name)?.value?.lowercase()?.let { if (it == "4k" || it == "2160p") "4K" else it }
     }
 
@@ -137,7 +142,7 @@ private fun OtherExtensions(c: PlayerController) {
 
 /** For a torrent with a debrid service signed in: "⚡ Cached" (plays at once), "Not ready" (downloading there first) or the service's name. */
 @Composable
-private fun debridTag(l: ExtractorLink): String? {
+internal fun debridTag(l: ExtractorLink): String? {
     val d = io.github.sherazi5110.cloudstream.Debrid
     @Suppress("UNUSED_VARIABLE") val redraw = d.cacheVersion
     if (!d.active || !io.github.sherazi5110.cloudstream.Torrents.isTorrent(l)) return null

@@ -306,13 +306,13 @@ private fun sportColors(group: String): List<Color> = when (group) {
 private val sportEmoji = mapOf("All" to "🏟️", "Football" to "⚽", "Cricket" to "🏏", "Basketball" to "🏀", "American football" to "🏈", "Tennis" to "🎾",
     "Ice hockey" to "🏒", "MMA" to "🥊", "Baseball" to "⚾", "F1" to "🏎️", "Golf" to "⛳")
 
-/** The phone's Sports: title, TV · Sports, the sports and your leagues as chips. */
+/** The phone's Sports: Live TV and Sports side by side, the sports and your leagues as chips. */
 @Composable
 private fun PhoneSportsHead(searching: Boolean, onSearching: (Boolean) -> Unit, scope: kotlinx.coroutines.CoroutineScope) {
     val s = SportsState
     var more by remember { mutableStateOf(false) }
     if (searching) PhoneSearchRow(s.query, { s.query = it }, "Search leagues and teams", { onSearching(false); s.query = "" })
-    else PhoneTitle(BarSpot.LIVE.title) {
+    else PhoneTitles(BarSpot.LIVE) {
         HeadButton(PhoneIcons.Search, "Search leagues and teams") { onSearching(true) }
         Box {
             HeadButton(PhoneIcons.More, "More") { more = true }
@@ -323,7 +323,6 @@ private fun PhoneSportsHead(searching: Boolean, onSearching: (Boolean) -> Unit, 
             }
         }
     }
-    PairSegments(BarSpot.LIVE)
     val live = remember(s.matches) { s.matches.filter { it.live }.groupingBy { it.group }.eachCount() }
     PhoneChips(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
         (listOf("All") + Sports.groups).forEach { g ->

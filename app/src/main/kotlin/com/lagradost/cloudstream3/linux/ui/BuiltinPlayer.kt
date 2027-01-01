@@ -13,6 +13,7 @@ import com.lagradost.cloudstream3.linux.Library
 import com.lagradost.cloudstream3.linux.OnlineSubtitles
 import com.lagradost.cloudstream3.linux.Picture
 import com.lagradost.cloudstream3.linux.Playable
+import com.lagradost.cloudstream3.linux.Preferred
 import com.lagradost.cloudstream3.linux.Settings
 import com.lagradost.cloudstream3.linux.SubtitleTranslator
 import com.lagradost.cloudstream3.linux.StreamProxy
@@ -434,7 +435,7 @@ class BuiltinPlayer(
         addedSubtitles.clear()
         slaveNames.clear()
         slaveFiles.clear()
-        audioPicked = false
+        audioPicked = false; subtitleStartDone = false
         subtitlesFor = null
         // The player for this source (Settings, the player menu, or the other one after a failure).
         val kind = kindFor(link)
@@ -553,7 +554,7 @@ class BuiltinPlayer(
             playButton.graphic = icon(Icons.PAUSE, 22.0)
             setVolume(volume.value.toInt(), show = false)
             applyEqualizer(Settings.playerEqualizer)
-            pickAudioLanguage()
+            pickAudioLanguage(); pickStartSubtitles()
             scheduleHide()
             prepareDebrid()
             trakr?.playing(percent())
@@ -939,23 +940,34 @@ class BuiltinPlayer(
         engine.setEqualizer(eq)
     }
 
-    /** Selects the first audio track in a preferred language (Settings → Playback). */
+    /** Selects the first audio track in a preferred language (Settings → Player). */
     private fun pickAudioLanguage() {
-        val wanted = Settings.audioLanguage
-        if (audioPicked || wanted.isBlank()) return
+        val wanted = Preferred.languages(Settings.audioLanguage)
+        if (audioPicked || wanted.isEmpty()) return
         val tracks = engine.audioTracks().filter { it.id() >= 0 }
         if (tracks.size < 2) return
-        val match = tracks.firstOrNull { t ->
-            val d = t.description().lowercase()
-            wanted.split(',').map { it.trim().lowercase() }.filter { it.isNotEmpty() }.any { w ->
-                val name = OnlineSubtitles.languageName(w).lowercase()
-                d.contains("[$w]") || d.contains(name) || runCatching { d.contains(java.util.Locale(w).isO3Language) }.getOrDefault(false)
-            }
-        } ?: return
+        // Your first language, and only without it your second…
+        val match = Preferred.pick(tracks, wanted) { it.description() } ?: return
         audioPicked = true
         if (match.id() != engine.audioTrack()) {
             engine.setAudioTrack(match.id())
             flash("Audio: ${cleanTrack(match.description())}")
+        }
+    }
+
+    private var subtitleStartDone = false
+    /** Subtitles when a video starts (Settings → Player): off, or the video's own in your first language, else your second… Once per source. */
+    private fun pickStartSubtitles() {
+        if (subtitleStartDone) return
+        when (Settings.subtitleStart) {
+            "OFF" -> { subtitleStartDone = true; if (engine.subtitleTrack() >= 0) engine.setSubtitleTrack(-1) }
+            "LANGUAGE" -> {
+                val own = engine.subtitleTracks().filter { it.id() >= 0 }.let { it.take((it.size - slaveNames.size).coerceAtLeast(0)) }
+                val t = Preferred.pick(own, Preferred.languages(Settings.subtitleLanguage)) { it.description() } ?: return
+                subtitleStartDone = true
+                if (t.id() != engine.subtitleTrack()) engine.setSubtitleTrack(t.id())
+            }
+            else -> subtitleStartDone = true
         }
     }
 
@@ -1152,12 +1164,14 @@ class BuiltinPlayer(
         val list = sources.subtitles.filter { it.url !in addedSubtitles }.take(20)
         if (list.isEmpty()) return
         list.forEach { addedSubtitles += it.url }
-        val wanted = Settings.subtitleLanguage
+        val wanted = if (Settings.subtitleStart == "LANGUAGE") Settings.subtitleLanguage else ""
+        val order = Preferred.languages(wanted)
         ui.launch {
-            for (sub in list) {
+            // Your first language comes first, so it's the one turned on.
+            for (sub in list.sortedBy { s -> order.indexOfFirst { Preferred.speaks(s.lang, it) }.let { if (it < 0) order.size else it } }) {
                 val file = runCatching { downloadSubtitle(sub) }.getOrNull() ?: continue
                 if (finished) return@launch
-                val select = wanted.isNotBlank() && engine.subtitleTrack() < 0 && OnlineSubtitles.matches(sub.lang, wanted)
+                val select = wanted.isNotBlank() && engine.subtitleTrack() < 0 && (OnlineSubtitles.matches(sub.lang, wanted) || order.any { Preferred.speaks(sub.lang, it) })
                 addSubtitleFile(file, sub.lang, select)
             }
         }

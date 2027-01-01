@@ -202,7 +202,7 @@ private fun progressOf(p: LiveTv.Programme, now: Long) = ((now - p.start).toFloa
 @Composable
 private fun LiveFrame(content: @Composable () -> Unit) {
     if (isWide) content()
-    else PhonePage("none", header = { PhoneTitle(BarSpot.LIVE.title); PairSegments(BarSpot.LIVE) }) { Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalBottomInset.current), contentAlignment = Alignment.TopCenter) { content() } }
+    else PhonePage("none", header = { PhoneTitles(BarSpot.LIVE) }) { Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalBottomInset.current), contentAlignment = Alignment.TopCenter) { content() } }
 }
 
 @Composable
@@ -487,13 +487,13 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
     } }
     val chipRow: @Composable () -> Unit = { chipRowOf(true) }
 
-    // ---- the phone's page: title, TV · Sports, chips, and a line while channels are being checked ----
+    // ---- the phone's page: Live TV and Sports side by side, chips, and a line while channels are being checked ----
     var searching by remember { mutableStateOf(query.isNotEmpty()) }
     var more by remember { mutableStateOf(false) }
     if (!wide) BackHandler(searching) { searching = false; query = "" }
     val phoneHead: @Composable androidx.compose.foundation.layout.ColumnScope.(List<String>) -> Unit = { names ->
         if (searching) PhoneSearchRow(query, { query = it }, "Channels and programmes", { searching = false; query = "" })
-        else PhoneTitle(BarSpot.LIVE.title) {
+        else PhoneTitles(BarSpot.LIVE) {
             HeadButton(PhoneIcons.Search, "Search channels") { searching = true }
             Box {
                 HeadButton(PhoneIcons.More, "More") { more = true }
@@ -510,7 +510,6 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                 }
             }
         }
-        PairSegments(BarSpot.LIVE)
         LazyRow(Modifier.padding(top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = phoneEdge)) {
             if (countries.size >= 2) item(key = "|country") { countryPicker() }
             items(names, key = { it }) { g -> Chip(g.removePrefix("★ "), g == filter, compact = true, icon = if (g.startsWith("★ ")) Icons.Filled.Star else null) { filter = g } }

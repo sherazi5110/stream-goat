@@ -36,7 +36,7 @@ class PhoneNavTest {
     @After fun tearDown() { FocusKeeper.reset(); tvForTests = null; ytOfflineForTests = false; Nav.stack.clear(); Nav.tab = Tab.HOME }
 
     // Pages with a spinner never go idle: the clock is moved on by hand.
-    private fun settle() = repeat(4) { rule.mainClock.advanceTimeBy(400); shadowOf(Looper.getMainLooper()).idle() }
+    private fun settle() = repeat(4) { androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications(); rule.mainClock.advanceTimeBy(400); shadowOf(Looper.getMainLooper()).idle() }
     private fun tap(text: String) {
         val desc = rule.onAllNodesWithContentDescription(text); val words = rule.onAllNodesWithText(text)
         when {
@@ -59,7 +59,7 @@ class PhoneNavTest {
     @Test fun `Live and Listen switch between their two pages and reopen the last one`() {
         tap("Live"); tap("Sports"); assertEquals(Tab.SPORTS, Nav.tab)
         tap("Library"); tap("Live"); assertEquals(Tab.SPORTS, Nav.tab)
-        tap("TV"); assertEquals(Tab.LIVE, Nav.tab)
+        tap("Live TV"); assertEquals(Tab.LIVE, Nav.tab)
         tap("Listen"); tap("Music"); assertEquals(Tab.MUSIC, Nav.tab)
         tap("Home"); tap("Listen"); assertEquals(Tab.MUSIC, Nav.tab)
         tap("Podcasts"); assertEquals(Tab.PODCASTS, Nav.tab)

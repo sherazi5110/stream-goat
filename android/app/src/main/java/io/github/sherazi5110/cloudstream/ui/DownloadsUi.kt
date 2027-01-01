@@ -459,8 +459,8 @@ fun DownloadChooserDialog() {
                 val waiting = pending
                 if (waiting != null) {
                     // Settings' audio language first marked, as the download would pick it on its own.
-                    val wanted = io.github.sherazi5110.cloudstream.Settings.audioLanguage.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }
-                    val usual = audios.indexOfFirst { a -> wanted.any { a.key.contains(it) || a.label.lowercase().contains(it) } }.takeIf { it >= 0 } ?: 0
+                    val wanted = io.github.sherazi5110.cloudstream.Preferred.languages(io.github.sherazi5110.cloudstream.Settings.audioLanguage)
+                    val usual = audios.indexOf(io.github.sherazi5110.cloudstream.Preferred.pick(audios, wanted) { it.key + " " + it.label }).takeIf { it >= 0 } ?: 0
                     items(audios.size) { i ->
                         val a = audios[i]
                         ChooserRow("♪", a.label, if (i == usual) "Your audio language (Settings)" .takeIf { wanted.isNotEmpty() } ?: "The stream's first audio" else null, i == usual) {

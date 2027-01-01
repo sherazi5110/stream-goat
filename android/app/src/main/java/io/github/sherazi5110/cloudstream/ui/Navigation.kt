@@ -182,14 +182,6 @@ internal enum class BarSpot(val label: String, val icon: ImageVector, vararg val
     val opens: Tab? get() = shown.let { t -> t.firstOrNull { it == Nav.tab } ?: t.firstOrNull { it.name == Nav.lastOf(this) } ?: t.firstOrNull() }
 }
 
-/** The two pages of Live (TV · Sports) or Listen (Podcasts · Music), when the profile sees both. */
-@Composable
-internal fun PairSegments(spot: BarSpot) {
-    val tabs = spot.shown
-    if (tabs.size < 2) return
-    Segments(tabs.map { if (it == Tab.LIVE) "TV" else it.label }, tabs.indexOf(Nav.tab)) { Nav.select(tabs[it]) }
-}
-
 /**
  * The phone's floating bar: Home · Live · Listen · YouTube · Library. The open one grows into a white pill with its
  * name. Settings and Extensions are in the profile picture's menu.

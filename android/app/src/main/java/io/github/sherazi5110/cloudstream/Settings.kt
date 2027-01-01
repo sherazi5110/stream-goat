@@ -111,7 +111,12 @@ object Settings {
         get() = string("auto_skip", "false").toBoolean()
         set(v) = put("auto_skip", v)
 
-    /** Subtitle languages to turn on automatically, e.g. "en" or "ar,en"; empty = off by default. */
+    /** Subtitles when a video starts: OFF, LANGUAGE (yours, [subtitleLanguage]) or VIDEO (as the video has them). */
+    var subtitleStart: String
+        get() = string("subtitle_start", "").takeIf { it in listOf("OFF", "LANGUAGE", "VIDEO") } ?: if (subtitleLanguage.isBlank()) "VIDEO" else "LANGUAGE"
+        set(v) = put("subtitle_start", v)
+
+    /** Subtitle languages to turn on automatically, e.g. "en" or "ar,en", in order. */
     var subtitleLanguage: String
         get() = string("subtitle_language", "")
         set(v) = put("subtitle_language", v)
@@ -180,10 +185,10 @@ object Settings {
         get() = string("subtitle_online", "true").toBoolean()
         set(v) = put("subtitle_online", v)
 
-    /** Start the best source automatically once sources have been found. */
-    var autoPlay: Boolean
-        get() = string("auto_play", "true").toBoolean()
-        set(v) = put("auto_play", v)
+    /** What Play does: CHOOSE (as it comes) opens the sources; LANGUAGE starts the best one in your language, and opens the sources when there's none; BEST always starts. */
+    var playStart: String
+        get() = when (string("auto_play", "false")) { "true" -> "BEST"; "language" -> "LANGUAGE"; else -> "CHOOSE" }
+        set(v) = put("auto_play", when (v) { "BEST" -> "true"; "LANGUAGE" -> "language"; else -> "false" })
 
     /** Preferred maximum quality in pixels; higher sources are ranked below it. 0 = best available. */
     var preferredQuality: Int

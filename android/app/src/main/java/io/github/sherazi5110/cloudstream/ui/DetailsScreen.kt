@@ -217,7 +217,6 @@ private fun Details(api: MainAPI, r: LoadResponse) {
             if (wide) PlayButton(Playback.resumeLabel(api, r, target), Modifier.focusRequester(playFocus)) {
                 target?.let { Playback.play(api, r, it) } ?: io.github.sherazi5110.cloudstream.App.toast("Nothing to play yet")
             }
-            ActionButton(Icons.AutoMirrored.Filled.List, "Sources") { target?.let { Playback.play(api, r, it, chooseSource = true) } }
             trailerUrl?.let { url ->
                 ActionButton(Icons.Filled.PlayCircle, "Trailer") {
                     runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }

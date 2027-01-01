@@ -459,8 +459,8 @@ object Downloads {
                 ?.let { l -> Regex("URI=\"([^\"]+)\"").find(l)?.groupValues?.get(1)?.let { return resolveUrl(base, it) } }
         }
         if (options.isEmpty()) return null
-        val wanted = runCatching { Settings.audioLanguage }.getOrDefault("").split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }
-        return (wanted.firstNotNullOfOrNull { w -> options.firstOrNull { it.lang.contains(w) } }
+        val wanted = Preferred.languages(runCatching { Settings.audioLanguage }.getOrDefault(""))
+        return (Preferred.pick(options, wanted) { it.lang }
             ?: options.firstOrNull { it.default } ?: options.first()).uri
     }
 

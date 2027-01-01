@@ -129,7 +129,7 @@ internal val settingsIndex: List<Pair<String, Section>> = listOf(
     Section.PROFILES to "Who's watching|Profiles|Start|Kids|Adult content|PIN|Lock",
     Section.HIDDEN to "Hidden titles|Restore hidden",
     Section.APPEARANCE to "Theme|Themes|Background|Wallpaper|Accent colour|Second colour|Effects|Poster size|App language|Language|Logo|Layout|Text size|Home|Hero slider|Tabs|Memory use|Pictures|Dark mode|Tablet layout",
-    Section.PLAYER to "When you press Play|Autoplay|Play next episode|Player engine|VLC|ExoPlayer|ExoPlayer add-ons|Buffering|Playback|Skip intro|Skip buttons|Preferred quality|HDR|Wait for sources|Audio language|Subtitles|Subtitle language|Online subtitles|OpenSubtitles|Subtitle style|Subtitle size|Subtitle height|Subtitle colour|Sound|Volume boost|Equalizer|Picture|Rotation|Picture size|Zoom|Fit Fill Stretch",
+    Section.PLAYER to "When you press Play|Autoplay|Language, quality and subtitles|Preferred language|Quality on top|Play next episode|Player engine|VLC|ExoPlayer|ExoPlayer add-ons|Buffering|Playback|Skip intro|Skip buttons|Preferred quality|Finding sources|HDR|Wait for sources|Audio language|Subtitles|Subtitle language|Online subtitles|OpenSubtitles|Subtitle style|Subtitle size|Subtitle height|Subtitle colour|Sound|Volume boost|Equalizer|Picture|Rotation|Picture size|Zoom|Fit Fill Stretch",
     Section.LIVETV to "Live TV layout|Add a source|M3U playlist|Xtream Codes|TV guide|EPG|Free channels by country|Live TV options",
     Section.MUSIC to "Charts|Music country|Music languages|Background play|Keep music playing|Music quality|Audio quality|Autoplay|Track transition|Fade|Lyrics animation|Lyrics transition|Playback speed|Music equalizer|Music volume boost|Sleep timer|Music setup",
     Section.YOUTUBE to "YouTube look|Phone or TV look|Quality on Wi-Fi|Quality on mobile data|YouTube playing|YouTube speed|YouTube sign in",
@@ -544,10 +544,38 @@ private fun AppearanceSection() {
 @Composable
 private fun PlayerSection() {
     Heading("When you press Play")
-    var autoPlay by remember { mutableStateOf(Settings.autoPlay) }
-    ChoiceChips(listOf(true, false), { if (it) "Start the best source automatically" else "Let me choose the source" }, { it == autoPlay }) {
-        autoPlay = it; Settings.autoPlay = it
+    var playStart by remember { mutableStateOf(Settings.playStart) }
+    ChoiceChips(listOf("CHOOSE", "LANGUAGE", "BEST"), { when (it) { "BEST" -> "Start the best source"; "LANGUAGE" -> "Start in my language"; else -> "Let me choose the source" } }, { it == playStart }) {
+        playStart = it; Settings.playStart = it
     }
+    var audio by remember { mutableStateOf(Settings.audioLanguage) }
+    Hint(when (playStart) {
+        "BEST" -> "The first source in the order below starts by itself; Sources in the player lists the others."
+        "LANGUAGE" -> if (audio.isBlank()) "Choose your language below: until then the sources open." else
+            "A source in your language starts by itself. When none says it's in your language, the sources open."
+        else -> "The sources open: pick one, or look in your other extensions and add-ons."
+    } + " The next episode goes on by itself with the same source.")
+    Heading("Language, quality and subtitles")
+    PreferredLanguages("Language", audio, "Any") { audio = it; Settings.audioLanguage = it }
+    Hint("Sources in your first language are at the top, then your second. In a source with several audio tracks your first language is picked, else your second.")
+    var quality by remember { mutableStateOf(Settings.preferredQuality) }
+    Text("Quality on top", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+    ChoiceChips(listOf(0, 2160, 1440, 1080, 720, 480), { when (it) { 0 -> "Best"; 2160 -> "4K"; else -> "${it}p" } }, { it == quality }) { quality = it; Settings.preferredQuality = it }
+    Hint(if (quality == 0) "The highest quality comes first." else "${if (quality == 2160) "4K" else "${quality}p"} comes first, then lower qualities" + (if (quality == 2160) "." else ", then higher ones."))
+    var subStart by remember { mutableStateOf(Settings.subtitleStart) }
+    var subs by remember { mutableStateOf(Settings.subtitleLanguage) }
+    Text("Subtitles when a video starts", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+    ChoiceChips(listOf("OFF", "LANGUAGE", "VIDEO"), { when (it) { "OFF" -> "Off"; "LANGUAGE" -> "In my language"; else -> "As the video has them" } }, { it == subStart }) {
+        subStart = it; Settings.subtitleStart = it
+        // Something to begin with: the device's language.
+        if (it == "LANGUAGE" && subs.isBlank()) { subs = java.util.Locale.getDefault().language.ifBlank { "en" }; Settings.subtitleLanguage = subs }
+    }
+    if (subStart == "LANGUAGE") {
+        PreferredLanguages("Subtitles", subs, "None") { subs = it; Settings.subtitleLanguage = it }
+        var online by remember { mutableStateOf(Settings.subtitleOnline) }
+        SwitchRow("Find them online when the source has none", "Searches OpenSubtitles for your languages, in the same order.", online) { online = it; Settings.subtitleOnline = it }
+    }
+    Hint("What you pick while watching a series is kept for its next episodes.")
     Heading("Player engine")
     Hint("Which player plays each kind of source. ExoPlayer is the official CloudStream app's player (extensions are made for it); " +
         "VLC plays almost anything. If one can't play a source, the other is tried before another source. You can also switch while watching (the player's engine button).")
@@ -599,8 +627,6 @@ private fun PlayerSection() {
     Hint("On slow internet, load more ahead (3 or 5 minutes) and start a little later: the video pauses less. On an old or " +
         "low-memory device keep the memory small; the time ahead is cut to what fits (a 4K stream takes about 3 MB a second). " +
         "If a video keeps stopping to load, the player suggests a lower quality or another source.")
-    Hint(if (autoPlay) "The best source (closest to your preferred quality) starts by itself; Sources in the player lists the others."
-        else "The sources list opens, with a search box and language and quality filters: pick the one you want.")
     Heading("Playback")
     var next by remember { mutableStateOf(Settings.autoPlayNext) }
     SwitchRow("Play the next episode automatically", "Counts down from the credits; Cancel stays on this episode", next) { next = it; Settings.autoPlayNext = it }
@@ -608,9 +634,7 @@ private fun PlayerSection() {
     SwitchRow("Skip intro buttons (anime)", "Intro, recap and credits times from AniSkip", skipBtns) { skipBtns = it; Settings.skipButtons = it }
     var autoSkip by remember { mutableStateOf(Settings.autoSkip) }
     SwitchRow("Skip intros automatically (anime)", null, autoSkip) { autoSkip = it; Settings.autoSkip = it }
-    Heading("Preferred quality")
-    var quality by remember { mutableStateOf(Settings.preferredQuality) }
-    ChoiceChips(listOf(0, 2160, 1080, 720, 480), { if (it == 0) "Best" else "${it}p" }, { it == quality }) { quality = it; Settings.preferredQuality = it }
+    Heading("Finding sources")
     var prepare by remember { mutableStateOf(Settings.prepareSources) }
     SwitchRow("Find sources before you press Play", "When a title's page opens, its sources are looked up in the background, so Play starts sooner. Found sources are kept for 20 minutes.", prepare) { prepare = it; Settings.prepareSources = it }
     Heading("HDR")
@@ -623,24 +647,6 @@ private fun PlayerSection() {
     Heading("Wait for sources")
     var timeout by remember { mutableStateOf(Settings.sourcesTimeoutSeconds) }
     ChoiceChips(listOf(30, 60, 90, 120), { "$it s" }, { it == timeout }) { timeout = it; Settings.sourcesTimeoutSeconds = it }
-    Heading("Audio language")
-    var audio by remember { mutableStateOf(Settings.audioLanguage) }
-    LanguageChips(audio) { audio = it; Settings.audioLanguage = it }
-    OutlinedTextField(audio, { audio = it; Settings.audioLanguage = it }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp),
-        label = { Text("Or type codes, in order, e.g. hi,en") })
-    Hint("Sources whose names say this language (\"Hindi\", \"Dual audio [Hindi + English]\") come first, and in a source with several " +
-        "audio tracks this one is picked. Leave empty for the stream's default.")
-    Heading("Subtitles")
-    var subs by remember { mutableStateOf(Settings.subtitleLanguage) }
-    LanguageChips(subs) { subs = it; Settings.subtitleLanguage = it }
-    OutlinedTextField(subs, { subs = it; Settings.subtitleLanguage = it.trim() }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp),
-        label = { Text("Or type codes, in order, e.g. en or ar,en") })
-    Hint("In your order: the first language found is turned on (in the video, else the source's subtitles), otherwise the next one. " +
-        "Online subtitles (OpenSubtitles, no account) are also in the player's Subtitles menu.")
-    var online by remember { mutableStateOf(Settings.subtitleOnline) }
-    SwitchRow("Find them online when the source has none", "Searches OpenSubtitles for your languages, in the same order.", online) {
-        online = it; Settings.subtitleOnline = it
-    }
     Heading("Sound")
     var level by remember { mutableStateOf(Settings.levelAudio) }
     SwitchRow("Even out loud and quiet sounds", "Quieter music and explosions, clearer voices: good on TVs and at night. Also in the player's Audio menu.", level) {
@@ -1211,26 +1217,43 @@ private fun TorrentSettings() {
     }
 }
 
-/** Common languages as chips that add or remove their code in a "hi,en" setting (order kept). */
+private val languageCodes = listOf("en", "hi", "ur", "ar", "es", "fr", "de", "it", "pt", "tr", "ru", "ja", "ko", "zh", "ta", "te", "ml", "kn", "bn", "pa", "mr", "gu",
+    "hr", "sr", "bs", "mk", "sl", "sq", "pl", "cs", "sk", "hu", "ro", "bg", "el", "nl", "sv", "no", "da", "fi", "uk", "fa", "he", "id", "ms", "vi", "th")
+
+/** Your first and second language of a "hi,en" setting, each picked from a row; more, or rarer ones, can be typed. */
 @Composable
-private fun LanguageChips(value: String, onChange: (String) -> Unit) {
-    // distinct: a code typed twice ("hi,en,hi" while reordering) would repeat a chip's key and close the app.
-    val chosen = value.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
-    // The chosen ones first, in your order (numbered), then the rest.
-    val all = listOf("en", "hi", "ur", "ar", "es", "fr", "de", "it", "pt", "tr", "ru", "hr", "sr", "bs", "mk", "sl", "sq", "pl", "cs",
-        "sk", "hu", "ro", "bg", "el", "nl", "sv", "no", "da", "fi", "uk", "fa", "he", "ta", "te", "ml", "bn", "pa", "ja", "ko", "zh",
-        "id", "ms", "vi", "th")
-    val codes = chosen.filter { it in all } + all.filterNot { it in chosen }
-    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
-        items(codes.size, key = { codes[it] }) { i ->
-            val code = codes[i]
-            val on = code in chosen || io.github.sherazi5110.cloudstream.Engine.languageName(code).lowercase() in chosen
-            val rank = chosen.indexOf(code).takeIf { it >= 0 }?.let { "${it + 1}. " } ?: ""
-            Chip(rank + io.github.sherazi5110.cloudstream.Engine.languageName(code), on) {
-                onChange((if (on) chosen.filterNot { it == code } else chosen + code).joinToString(","))
+internal fun PreferredLanguages(what: String, value: String, none: String, onChange: (String) -> Unit) {
+    val name = { code: String -> io.github.sherazi5110.cloudstream.Engine.languageName(code) }
+    val chosen = value.split(',').map { it.trim() }.filter { it.isNotBlank() }.distinctBy { name(it) }
+    @Composable
+    fun row(title: String, place: Int) {
+        val now = chosen.getOrNull(place)
+        // The one chosen when the page opened is near the start; the row doesn't jump as you pick.
+        val codes = remember { (listOfNotNull(now?.takeIf { it in languageCodes }) + languageCodes).distinct() }
+        val offered = codes.filter { c -> place == 0 || name(c) != name(chosen[0]) }
+        Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
+            item(key = "none") { Chip(if (place == 0) none else "None", now == null) { onChange(chosen.take(place).joinToString(",")) } }
+            // One that was typed.
+            if (now != null && offered.none { name(it) == name(now) }) item(key = "own") { Chip(name(now), true) { } }
+            items(offered.size, key = { offered[it] }) { i ->
+                val code = offered[i]
+                Chip(name(code), now != null && name(now) == name(code)) {
+                    // Picking the second as the first: they change places rather than being there twice.
+                    val list = chosen.toMutableList()
+                    val before = list.indexOfFirst { name(it) == name(code) }
+                    if (before >= 0 && place < list.size) list[before] = list[place]
+                    if (place < list.size) list[place] = code else list += code
+                    onChange(list.distinctBy { name(it) }.joinToString(","))
+                }
             }
         }
     }
+    row("$what: first choice", 0)
+    if (chosen.isNotEmpty()) row("$what: second choice", 1)
+    if (chosen.size > 2) Hint("Then: " + chosen.drop(2).joinToString(", ") { name(it) })
+    if (chosen.isNotEmpty()) OutlinedTextField(value, { onChange(it) }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 4.dp),
+        label = { Text("More languages: type codes in order, e.g. hi,en,ta") })
 }
 
 
