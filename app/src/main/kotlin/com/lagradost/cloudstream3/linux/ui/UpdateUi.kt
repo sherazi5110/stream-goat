@@ -11,39 +11,31 @@ import javafx.scene.layout.VBox
 import kotlinx.coroutines.launch
 
 /**
- * One update, step by step in the same place: Update → downloading (a bar) → Restart now. Used by the pop-up at start
- * and by Settings → Updates and backup. The browser is only for copies nothing here can replace.
+ * One update, step by step in the same place: Update → downloading (a bar) → the installer opens. Used by the pop-up at
+ * start and by Settings → Updates and backup.
  */
 class UpdateSteps(private val release: Updates.Release, private val later: (() -> Unit)? = null) : HBox(10.0) {
     private val status = label("", "muted", "small").apply { isWrapText = true; maxWidth = 320.0 }
 
     init {
         alignment = Pos.CENTER_RIGHT
-        if (Updates.ready == release.version) installed() else offer()
+        offer()
     }
 
-    private fun mb(bytes: Long) = "%.1f MB".format(bytes / 1048576.0)
+    private fun mb(bytes: Long) = "%.0f MB".format(bytes / 1048576.0)
 
     private fun show(vararg nodes: Node?) = children.setAll(nodes.filterNotNull())
 
     private fun laterButton() = later?.let { button("Later", null, "btn-ghost", "btn-small", action = it) }
 
     private fun offer() {
-        val patch = release.patch
         val installer = release.installer
-        status.text = when {
-            patch != null -> "Small update, ${mb(patch.size)}"
-            installer != null -> "Full version, ${mb(installer.size)}"
-            else -> "Get it from the download page"
-        }
-        show(status, laterButton(), when {
-            patch != null -> button("Update", Icons.DOWNLOAD, "btn-accent", "btn-small") { work("Installing…") { Updates.install(patch, it); ::installed } }
-            installer != null -> button("Update", Icons.DOWNLOAD, "btn-accent", "btn-small") { full(installer) }
-            else -> button("Download page", Icons.OPEN, "btn-accent", "btn-small") { openUrl(release.url); later?.invoke() }
-        })
+        status.text = if (installer != null) "Full version, ${mb(installer.size)}" else "Get it from the download page"
+        show(status, laterButton(), if (installer != null) button("Update", Icons.DOWNLOAD, "btn-accent", "btn-small") { full(installer) }
+            else button("Download page", Icons.OPEN, "btn-accent", "btn-small") { openUrl(release.url); later?.invoke() })
     }
 
-    private fun full(installer: Updates.Installer) = work("Opening the installer…") { Updates.openInstaller(installer, it); ::installerOpen }
+    private fun full(installer: Updates.Installer) = work("Opening…") { Updates.openInstaller(installer, it); { done(installer) } }
 
     /** Runs [run] with a progress bar; what it returns shows the next step. */
     private fun work(last: String, run: suspend ((Double) -> Unit) -> (() -> Unit)) {
@@ -57,14 +49,11 @@ class UpdateSteps(private val release: Updates.Release, private val later: (() -
         }
     }
 
-    private fun installed() {
-        status.text = if (Updates.canRestart) "Installed. Restart to use it." else "Installed. It's used the next time you open the app."
-        show(status, laterButton(), button(if (Updates.canRestart) "Restart now" else "Close now", Icons.REFRESH, "btn-accent", "btn-small") { Updates.restart() })
-    }
-
-    private fun installerOpen() {
+    private fun done(installer: Updates.Installer) {
         status.text = when {
-            Os.isMac -> "Drag Stream Goat into Applications in the window that opened, then open it again."
+            installer.name.endsWith(".flatpak") -> "${installer.name} is in Downloads: open it to install, then open Stream Goat again."
+            !installer.opens -> "${installer.name} is in Downloads: unpack it in place of this copy. Your settings stay."
+            Os.isMac -> "Drag Stream Goat into Applications in the window that opened and choose Replace, then open it again."
             Os.isWindows -> "Follow the installer that opened. Stream Goat closes so it can be replaced."
             else -> "Install the package that opened, then open Stream Goat again."
         }
@@ -73,11 +62,7 @@ class UpdateSteps(private val release: Updates.Release, private val later: (() -
 
     private fun failed(e: Throwable) {
         status.text = "Couldn't update: ${e.message ?: e}"
-        val installer = release.installer
-        show(status, laterButton(), when {
-            release.patch != null && installer != null -> button("Get the full version (${mb(installer.size)})", Icons.DOWNLOAD, "btn-ghost", "btn-small") { full(installer) }
-            else -> button("Download page", Icons.OPEN, "btn-ghost", "btn-small") { openUrl(release.url); later?.invoke() }
-        }, button("Try again", Icons.REFRESH, "btn-accent", "btn-small") { offer() })
+        show(status, laterButton(), button("Download page", Icons.OPEN, "btn-ghost", "btn-small") { openUrl(release.url); later?.invoke() }, button("Try again", Icons.REFRESH, "btn-accent", "btn-small") { offer() })
     }
 
     companion object {

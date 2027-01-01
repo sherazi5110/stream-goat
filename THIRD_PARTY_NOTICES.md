@@ -37,6 +37,11 @@ The bundled J2V8 library (V8 for Android, used to read YouTube's player code) is
 (see `upstream/SharedModules/j2v8/LICENSE.txt`). On Mac, Windows and Linux the same scripts run in QuickJS
 (https://github.com/quickjs-ng/quickjs, MIT) through quickjs-kt (https://github.com/dokar3/quickjs-kt, Apache-2.0).
 
+Nuvio plugins, which people add themselves, run in the same two engines. What they find there follows the plugin runtime
+of NuvioTV (https://github.com/NuvioMedia/NuvioTV, GPL-3.0). It includes
+[crypto-js](https://github.com/brix/crypto-js) 4.2.0, MIT, (c) 2009-2013 Jeff Mott, (c) 2013-2016 Evan Vosberg
+(`app/src/main/resources/js/nuvio/crypto-js.js`).
+
 Synced lyrics come from LRCLIB (https://lrclib.net).
 
 ## Fonts (desktop app)

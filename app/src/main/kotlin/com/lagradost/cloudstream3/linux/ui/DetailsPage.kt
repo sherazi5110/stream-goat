@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package com.lagradost.cloudstream3.linux.ui
 
 import com.lagradost.cloudstream3.EpisodeResponse
@@ -110,7 +111,7 @@ class DetailsPage(
         }
     }
 
-    private fun topBar(): Node = hbox(12.0, button(null, Icons.BACK, "btn-ghost") { Nav.window.back() }.tooltip("Back (Esc)"), spacer(), label(api.name, "tag"))
+    private fun topBar(): Node = hbox(12.0, spacer(), label(api.name, "tag"))
 
     private fun posterNode(url: String?, headers: Map<String, String>?): Node {
         val view = ImageView()

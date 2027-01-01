@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package io.github.sherazi5110.cloudstream.ui
 
 import androidx.compose.foundation.background
@@ -214,9 +215,9 @@ internal fun YtChannelBar(page: YtChannelPage, wide: Boolean, onBack: () -> Unit
     Row(Modifier.fillMaxWidth().padding(top = 4.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         // The remote has its own Back.
         if (!isTv) RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", size = 44.dp) { onBack() }
-        Text(page.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-        // The video that's playing, as on the tab's other pages.
-        if (wide) YtTopPill(Modifier.weight(0.5f, fill = false))
+        // A small phone has no room for it beside Search, Posts and Sort; it heads the page right below.
+        if (smallPhone && page.canSort) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+        else Text(page.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
         if (page.id != null) RoundButton(Icons.Filled.Search, "Search this channel", size = 44.dp) { searching = true }
         if (page.head?.hasPosts == true || page.posts.isNotEmpty()) Chip("Posts", page.postsOpen, compact = !wide) {
             page.postsOpen = !page.postsOpen
@@ -225,6 +226,8 @@ internal fun YtChannelBar(page: YtChannelPage, wide: Boolean, onBack: () -> Unit
         }
         if (page.canSort) page.open?.let { tab -> SortChip(page, tab, compact = !wide) }
     }
+    // The video that's playing, as on the tab's other pages.
+    if (wide) YtBar(Modifier.padding(top = 10.dp))
     if (searching) {
         var words by remember { mutableStateOf("") }
         fun go() { words.trim().takeIf { it.isNotEmpty() }?.let { w -> searching = false; App.scope.launch(Dispatchers.Main) { page.search(w) } } }
@@ -272,7 +275,7 @@ internal fun YtChannelView(page: YtChannelPage, wide: Boolean, onOpen: (Yt.Item)
         } }
         wideItem("head") { ChannelHead(page, wide, onSignIn) }
         if (page.tabs.size + (if (page.found != null) 1 else 0) > 1 || page.postsOpen) wideItem("tabs") {
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(if (wide) Modifier else Modifier.bleed(12.dp), contentPadding = PaddingValues(horizontal = if (wide) 0.dp else 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 page.found?.let { f -> item(key = "found") { Chip(f.title, tab === f && !page.postsOpen, icon = Icons.Filled.Search, compact = !wide) { page.show(f) } } }
                 itemsIndexed(page.tabs, key = { i, _ -> i }) { _, t -> Chip(t.title, tab === t && !page.postsOpen, compact = !wide) { page.show(t) } }
             }

@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package com.lagradost.cloudstream3.linux.ui
 
 import com.lagradost.cloudstream3.linux.Settings
@@ -96,7 +97,7 @@ private class YtOverPicture(small: Boolean = false) : StackPane() {
  * The watch page's player, as on Android: the picture with its quality on it, the timeline, and one line of buttons
  * (Play, the time, Quality, speed, Audio mode, audio language, captions, small window, full screen).
  */
-class YtStage(private val onFull: () -> Unit) : VBox(10.0) {
+class YtStage(onHide: () -> Unit, private val onFull: () -> Unit) : VBox(10.0) {
     private val over = YtOverPicture()
     private val badge = label("", "yt-quality-badge")
     private val live = label("●  LIVE", "yt-badge-live")
@@ -128,7 +129,11 @@ class YtStage(private val onFull: () -> Unit) : VBox(10.0) {
         val pip = chip("PiP") { YtPip.open() }.apply { tooltip("In a small window that stays on top") }
         val full = chip("Full screen") { onFull() }.apply { graphic = icon(Icons.FULLSCREEN, 14.0); graphicTextGap = 7.0; tooltip("Full screen (F)") }
         listOf(badge to Pos.TOP_LEFT, live to Pos.TOP_RIGHT).forEach { (n, at) -> StackPane.setAlignment(n, at); StackPane.setMargin(n, Insets(10.0)); n.isMouseTransparent = true }
-        picture.children.addAll(over, away, badge, live)
+        val hide = button("Hide", Icons.CHEVRON_DOWN, "yt-hide") { onHide() }.apply {
+            tooltip("Back to the videos; this one carries on small in the corner (Esc)"); StackPane.setAlignment(this, Pos.TOP_LEFT); StackPane.setMargin(this, Insets(10.0))
+        }
+        StackPane.setMargin(badge, Insets(14.0, 10.0, 10.0, 104.0))
+        picture.children.addAll(over, away, badge, live, hide)
         roundedClip(picture, 14.0)
         time.minWidth = Region.USE_PREF_SIZE
         play.minWidth = Region.USE_PREF_SIZE

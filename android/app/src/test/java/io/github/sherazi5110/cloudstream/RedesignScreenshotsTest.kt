@@ -26,6 +26,7 @@ import org.junit.Test
  * ./gradlew :app:recordPaparazziDebug --tests '*RedesignScreenshotsTest*'
  */
 abstract class RedesignShots(device: DeviceConfig, private val tv: Boolean) {
+    init { io.github.sherazi5110.cloudstream.Extras.openForTests(true) }
     @get:Rule
     val paparazzi = Paparazzi(deviceConfig = device, maxPercentDifference = 0.1)
 
@@ -107,6 +108,9 @@ abstract class RedesignShots(device: DeviceConfig, private val tv: Boolean) {
         set(PodcastPlayer, "position", 1_240_000L); set(PodcastPlayer, "duration", 3_125_000L)
         io.github.sherazi5110.cloudstream.ui.podcastForTests(open)
     }
+
+    /** The next test class would find the video still playing. */
+    @org.junit.After fun forgetVideo() = set(io.github.sherazi5110.cloudstream.ui.YtSession, "item", null)
 
     protected fun setupYoutubePill() {
         setupYoutube()

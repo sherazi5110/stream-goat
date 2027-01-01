@@ -55,7 +55,7 @@ library and downloads carry over.)*
 
 - **One app on every screen:** Android phones, tablets and TV, Windows, Mac (Apple Silicon and Intel), Linux and the
   web, with the same look: a floating top bar on TVs, tablets and computers, chips and a floating bar on phones.
-- **Your own sources:** CloudStream extensions and repositories, Stremio add-ons, and Live TV from M3U playlists,
+- **Your own sources:** CloudStream extensions and repositories, Stremio add-ons, Nuvio plugins, and Live TV from M3U playlists,
   Xtream Codes logins or the free iptv-org lists by country. The app comes with none: you add what you use.
 - **Live TV** with a TV guide, favourites, region-lock detection and an automatic check that hides channels with broken
   links.
@@ -68,7 +68,7 @@ library and downloads carry over.)*
   subtitles, skip intro, next-episode countdown, anime enhance and HDR. Your audio and subtitle choice is remembered
   for each show, and the source list can search your other extensions for the same title.
 - **Downloads** for offline watching, with fast multi-connection downloading and quality choice.
-- **Profiles** with avatars you can customise (hair, face, expression, glasses, background colour), PINs and kids
+- **Profiles** with 70 pictures to choose from, each in front of any colour or one of 20 patterns, PINs and kids
   profiles.
 - **Look:** 8 ready-made themes (Goat Gold, Rose, Aurora and Ocean Glass, Crimson Night, Emerald Black, Deep Sea,
   Matchday), Cinema, Dark, AMOLED, Midnight and Liquid Glass backgrounds, any accent colour, a second colour for
@@ -174,6 +174,11 @@ The `.deb` and Flatpak bring everything they need (VLC is installed with the `.d
 - [docs/](docs/): setup guides (Google Drive, WeTrakr, server mode) and release notes.
 - Questions and ideas: [GitHub issues](https://github.com/sherazi5110/stream-goat/issues).
 
+## Community
+
+- **Telegram channel:** https://t.me/+ImOETIeVhZtmMTFl (news, and the free key for the locked sections, pinned there)
+- **Website:** https://sherazi5110.github.io/stream-goat/
+
 ## Support
 
 Stream Goat is free, with no ads and no tracking. If you enjoy it, you can support it here:
@@ -181,6 +186,9 @@ Stream Goat is free, with no ads and no tracking. If you enjoy it, you can suppo
 [![Buy me a coffee](https://img.shields.io/badge/Buy%20me%20a%20coffee-%E2%98%95-ffdd00?style=for-the-badge&labelColor=1a1205)](https://buymeacoffee.com/syedalihamza)
 
 ## License
+
+Copyright © 2026–2027 Syed Ali Hamza for Stream Goat's own design, interface and code; the parts from other
+projects are © their authors. What is whose, and the terms for forks: [COPYRIGHT.md](COPYRIGHT.md).
 
 GPL-3.0, the same as CloudStream, whose library sources this project compiles. Credits and the licences of the
 other free software it uses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

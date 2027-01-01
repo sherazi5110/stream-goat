@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package io.github.sherazi5110.cloudstream
 
 import android.content.SharedPreferences
@@ -26,7 +27,7 @@ object Settings {
 
     private val PROFILE_KEYS = setOf(
         "auto_play",
-        "auto_play_next", "skip_buttons", "auto_skip", "subtitle_language", "preferred_quality", "player_volume", "hero_slider", "anti_spoiler",
+        "auto_play_next", "skip_buttons", "auto_skip", "subtitle_language", "subtitle_start", "preferred_quality", "player_volume", "hero_slider", "anti_spoiler",
         "player_equalizer", "audio_language", "subtitle_size", "subtitle_color", "subtitle_outline", "subtitle_background",
         "subtitle_font", "subtitle_bold", "subtitle_italic", "subtitle_outline_color", "subtitle_edge", "subtitle_bg_color",
         "subtitle_bg_opacity", "subtitle_height", "subtitle_scale", "subtitle_raise", "subtitle_align", "subtitle_no_captions", "subtitle_no_ads", "subtitle_upper",
@@ -111,7 +112,12 @@ object Settings {
         get() = string("auto_skip", "false").toBoolean()
         set(v) = put("auto_skip", v)
 
-    /** Subtitle languages to turn on automatically, e.g. "en" or "ar,en"; empty = off by default. */
+    /** Subtitles when a video starts: OFF, LANGUAGE (yours, [subtitleLanguage]) or VIDEO (as the video has them). */
+    var subtitleStart: String
+        get() = string("subtitle_start", "").takeIf { it in listOf("OFF", "LANGUAGE", "VIDEO") } ?: if (subtitleLanguage.isBlank()) "VIDEO" else "LANGUAGE"
+        set(v) = put("subtitle_start", v)
+
+    /** Subtitle languages to turn on automatically, e.g. "en" or "ar,en", in order. */
     var subtitleLanguage: String
         get() = string("subtitle_language", "")
         set(v) = put("subtitle_language", v)
@@ -180,10 +186,10 @@ object Settings {
         get() = string("subtitle_online", "true").toBoolean()
         set(v) = put("subtitle_online", v)
 
-    /** Start the best source automatically once sources have been found. */
-    var autoPlay: Boolean
-        get() = string("auto_play", "true").toBoolean()
-        set(v) = put("auto_play", v)
+    /** What Play does: CHOOSE (as it comes) opens the sources; LANGUAGE starts the best one in your language, and opens the sources when there's none; BEST always starts. */
+    var playStart: String
+        get() = when (string("auto_play", "false")) { "true" -> "BEST"; "language" -> "LANGUAGE"; else -> "CHOOSE" }
+        set(v) = put("auto_play", when (v) { "BEST" -> "true"; "LANGUAGE" -> "language"; else -> "false" })
 
     /** Preferred maximum quality in pixels; higher sources are ranked below it. 0 = best available. */
     var preferredQuality: Int

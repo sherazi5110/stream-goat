@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package com.lagradost.cloudstream3.linux.ui
 
 import com.lagradost.cloudstream3.linux.yt.Yt
@@ -137,7 +138,7 @@ class YtChannelPage(private val item: Yt.Item) : YtFrame(), GlitchNamed {
         sortChip.onClick { openSort() }
         listOf(postsChip, sortChip).forEach { it.minWidth = Region.USE_PREF_SIZE }
         // The channel has a bar of its own in place of the tab's search.
-        column.children.setAll(hbox(12.0, button(null, Icons.BACK, "btn-ghost") { Nav.window.back() }.apply { tooltip("Back (Esc)") }, heading, postsChip, sortChip,
+        column.children.setAll(hbox(12.0, heading, postsChip, sortChip,
             *(if (id != null) arrayOf<Node>(searchBox) else emptyArray())).apply { padding = Insets(4.0, 24.0, 0.0, 0.0) }, body)
         body.children.setAll(scroll)
         bannerView.fitWidthProperty().bind(banner.widthProperty()); bannerView.fitHeightProperty().bind(banner.heightProperty())
@@ -203,6 +204,7 @@ class YtChannelPage(private val item: Yt.Item) : YtFrame(), GlitchNamed {
             headBox.children += text
         }
         if (id != null) headBox.children += label(if (subscribed) "Subscribed" else "Subscribe", "yt-subscribe").apply {
+            maxWidth = Region.USE_PREF_SIZE
             if (subscribed) styleClass += "on"
             maxWidth = Double.MAX_VALUE; alignment = Pos.CENTER; minHeight = 42.0
             onClick {

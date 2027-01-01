@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package io.github.sherazi5110.cloudstream
 
 import androidx.compose.runtime.getValue
@@ -49,12 +50,14 @@ object PodcastPlayer {
     /** Sleep: the time the episode pauses (ms since epoch), -1 at the end of the episode, 0 off. */
     var sleepAt by mutableLongStateOf(0L)
         private set
-    /** Episodes saved to play next, in order. */
-    var queue by mutableStateOf<List<Pair<Podcasts.Show, Podcasts.Episode>>>(emptyList())
-        private set
+    private val saved = mutableStateOf(Podcasts.saved())
+    /** Episodes saved to play next, in order; kept when the app closes. */
+    var queue: List<Pair<Podcasts.Show, Podcasts.Episode>>
+        get() = saved.value
+        private set(list) { if (list == saved.value) return; saved.value = list; Podcasts.keepSaved(list) }
 
     fun enqueue(s: Podcasts.Show, e: Podcasts.Episode) {
-        if (queue.none { it.second.guid == e.guid } && episode?.guid != e.guid) queue = queue + (s to e)
+        if (queue.none { it.second.guid == e.guid }) queue = queue + (s to e)
     }
     fun dequeue(e: Podcasts.Episode) { queue = queue.filter { it.second.guid != e.guid } }
 
@@ -114,7 +117,7 @@ object PodcastPlayer {
                         save()
                         // Sleep at the end of the episode: stop here. Otherwise the next saved episode plays.
                         if (sleepAt == -1L) { sleepAt = 0; return }
-                        queue.firstOrNull()?.let { (s, e) -> queue = queue.drop(1); play(s, e) }
+                        episode?.let(::dequeue); queue.firstOrNull()?.let { (s, e) -> play(s, e) }
                     }
                 }
                 override fun onPlayerError(e: androidx.media3.common.PlaybackException) { error = "Couldn't play this episode (${e.errorCodeName})" }

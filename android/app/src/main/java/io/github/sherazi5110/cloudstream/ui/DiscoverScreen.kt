@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -108,12 +107,12 @@ fun DiscoverScreen() {
     val voiceIn = rememberVoiceInput("What do you feel like watching?") { runAsk(it) }
     fun pickGenre(id: String?, name: String) { genre = id; genreName = name }
 
-    val edge = if (isWide) 40.dp else 16.dp
+    val edge = if (isWide) 40.dp else phoneEdge
     val poster = if (isWide) 150.dp.poster else 110.dp.poster
     LazyVerticalGrid(GridCells.Adaptive(poster), Modifier.fillMaxSize(), state = DiscoverMemory.grid, contentPadding = PaddingValues(start = edge, end = edge, bottom = 32.dp + LocalBottomInset.current),
         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }, key = "head") {
-            Column(Modifier.fillMaxWidth().statusBarsPadding().padding(top = 10.dp)) {
+            Column(Modifier.fillMaxWidth().topSafe().padding(top = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", size = 44.dp) { if (genre != null) genre = null else Nav.back() }
                     Column(Modifier.padding(start = 12.dp)) {
@@ -123,7 +122,8 @@ fun DiscoverScreen() {
                 }
                 if (genre == null) Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     androidx.compose.material3.OutlinedTextField(ask, { ask = it }, Modifier.tvKeyboard().weight(1f).remoteStop(), singleLine = true,
-                        placeholder = { Text("Ask: \"a funny space movie\", \"shows like Dark\"…") },
+                        shape = if (isWide) androidx.compose.material3.OutlinedTextFieldDefaults.shape else androidx.compose.foundation.shape.RoundedCornerShape(50),
+                        placeholder = { Text(if (isWide) "Ask: \"a funny space movie\", \"shows like Dark\"…" else "\"A funny space movie\"…", maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis) },
                         leadingIcon = { androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Filled.AutoAwesome, null) },
                         keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Search),
                         keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { runAsk(ask) }))

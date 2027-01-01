@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package com.lagradost.cloudstream3.linux.ui
 
 import com.lagradost.cloudstream3.linux.Os
@@ -103,7 +104,7 @@ class SettingsPage : StackPane(), Refreshable {
     private fun renderNav() {
         nav.children.setAll(categories.map { c ->
             label(c.title, "settings-nav-item").apply {
-                graphic = icon(c.icon, 18.0)
+                graphic = icon(if (c.id == "appearance" && !com.lagradost.cloudstream3.linux.Extras.open) Icons.LOCK else c.icon, 18.0)
                 if (c.id == current || c.id == parentOf[current]) styleClass += "active"
                 onClick { search.clear(); open(c.id) }
             }
@@ -192,11 +193,20 @@ class SettingsPage : StackPane(), Refreshable {
         setOnAction { options.getOrNull(selectionModel.selectedIndex)?.let(onChange) }
     }
 
-    private fun textSetting(value: String, prompt: String, save: (String) -> Unit) = TextField(value).apply {
-        promptText = prompt
-        prefWidth = 300.0
-        focusedProperty().addListener { _, _, focused -> if (!focused) save(text.trim()) }
-        setOnAction { save(text.trim()); Toasts.show("Saved") }
+    private val languageCodes = listOf("en", "hi", "ur", "ar", "es", "fr", "de", "it", "pt", "tr", "ru", "ja", "ko", "zh", "ta", "te", "ml", "kn", "bn", "pa", "mr", "gu",
+        "hr", "sr", "bs", "mk", "sl", "sq", "pl", "cs", "sk", "hu", "ro", "bg", "el", "nl", "sv", "no", "da", "fi", "uk", "fa", "he", "id", "ms", "vi", "th")
+
+    /** Your first and second language of a "hi,en" setting, each in its own list; further ones typed earlier are kept. */
+    private fun languageRows(what: String, about: String, none: String, get: () -> String, set: (String) -> Unit): Array<Node> {
+        fun name(c: String) = com.lagradost.cloudstream3.linux.Preferred.languages(c).firstOrNull() ?: c
+        val now = get().split(',').map { it.trim() }.filter { it.isNotBlank() }.distinctBy(::name)
+        val picked = arrayOf(now.getOrNull(0), now.getOrNull(1))
+        fun save() = set((listOfNotNull(picked[0], picked[1]) + now.drop(2)).distinctBy(::name).joinToString(","))
+        fun list(i: Int): ComboBox<String> {
+            val own = picked[i]?.let { p -> languageCodes.firstOrNull { name(it) == name(p) } ?: p }
+            return combo((listOf<String?>(null) + languageCodes + own).distinct(), own, { it?.let(::name) ?: if (i == 0) none else "None" }) { picked[i] = it; save() }
+        }
+        return arrayOf(row("$what: first choice", about, list(0)), row("$what: second choice", "When there's nothing in the first one.", list(1)))
     }
 
     private fun openFolder(file: File) {
@@ -285,7 +295,31 @@ class SettingsPage : StackPane(), Refreshable {
         }
     }.toTypedArray())
 
+    /** The fonts, each one shown in itself. */
+    private fun fontChoice() = FlowPane(10.0, 10.0).apply {
+        AppFont.Choice.entries.forEach { c ->
+            val empty = c == AppFont.Choice.OWN && AppFont.ownName == null
+            val family = AppFont.family(c) ?: "Inter"
+            children += vbox(6.0, label(if (empty) "+" else "Aa \u0627\u0628\u062c 12").apply { style = "-fx-font-family: \"$family\"; -fx-font-size: 20px;" },
+                label(if (c == AppFont.Choice.OWN) AppFont.ownName ?: c.label else c.label, "bold").apply { style = "-fx-font-family: \"Inter\";" }).apply {
+                id = "font-${c.name.lowercase()}"
+                styleClass += "preset-card"; minWidth = 150.0; maxWidth = 150.0
+                if (AppFont.choice == c) styleClass += "selected"
+                style = "-fx-background-color: -cs-surface-2;"
+                onClick {
+                    if (empty) chooseFont() else { AppFont.choose(c); open("appearance") }
+                }
+            }
+        }
+    }
+
+    private fun chooseFont() {
+        val file = FileChooser().apply { title = "Choose a font"; extensionFilters += FileChooser.ExtensionFilter("Fonts", "*.ttf", "*.otf", "*.TTF", "*.OTF") }.showOpenDialog(scene.window) ?: return
+        runCatching { AppFont.add(file) }.onSuccess { open("appearance") }.onFailure { Toasts.show(it.message ?: "Couldn't read that font") }
+    }
+
     private fun appearance(): List<Node> {
+        if (!com.lagradost.cloudstream3.linux.Extras.open) return listOf(ExtrasPrompt.card("Appearance", "Themes, fonts and wallpaper open with the free key pinned in our Telegram channel. What you already chose stays.") { renderNav(); open("appearance") })
         val presets = FlowPane(10.0, 10.0).apply {
             ThemePreset.entries.forEach { p ->
                 val bg = when (p.mode) {
@@ -365,6 +399,9 @@ class SettingsPage : StackPane(), Refreshable {
                 row("Accent colour", "Buttons, highlights and the player's progress bar. Enter a hex colour for your own.", accents),
                 row("Logo", "The circle behind the goat (and its inner ears): the artwork's rainbow, or your accent colour. " +
                     "The start animation and the offline goat follow it too.", logoChoice()),
+                row("Font", "Every font is sized to fit the app, so buttons and lists stay as they are. Your own: a .ttf or .otf file. Letters a font doesn't have come from the computer.",
+                    if (AppFont.ownName == null) Region() else hbox(8.0, button("Choose another file", null, "btn-ghost", "btn-small") { chooseFont() }, button("Remove", Icons.DELETE, "btn-danger", "btn-small") { AppFont.removeOwn(); open("appearance") })),
+                fontChoice().pad(0.0, 0.0, 12.0, 0.0),
             ),
             section("Home & details",
                 row("Featured slider", "Rotate the big banner on Home through the first catalog's top titles.",
@@ -477,11 +514,17 @@ class SettingsPage : StackPane(), Refreshable {
                 row("HDR colour fix", "HDR10, Dolby Vision and HLG video is shown in normal (SDR) colour here, which on its own looks grey and washed out; this corrects contrast and colour. Auto: sources marked HDR or Dolby Vision.",
                     combo(com.lagradost.cloudstream3.linux.Picture.modes.map { it.first }, Settings.hdrFix, { com.lagradost.cloudstream3.linux.Picture.modeName(it) }) { Settings.hdrFix = it }),
             ),
+            section("Language, quality and subtitles",
+                *languageRows("Language", "Sources in it are at the top, and its audio track is picked when a source has several.", "Any", { Settings.audioLanguage }) { Settings.audioLanguage = it },
+                row("Quality on top", "This quality comes first in the sources, then lower ones, then higher ones. On a low-end PC, 1080p or 720p saves the most power.",
+                    combo(qualities, Settings.preferredQuality, { if (it == 0) "Best available" else if (it == 2160) "4K" else "${it}p" }) { Settings.preferredQuality = it }),
+                row("Subtitles when a video starts", null,
+                    combo(listOf("OFF", "LANGUAGE", "VIDEO"), Settings.subtitleStart, { when (it) { "OFF" -> "Off"; "LANGUAGE" -> "In my language"; else -> "As the video has them" } }) { Settings.subtitleStart = it }),
+                *languageRows("Subtitles", "Used with “In my language”.", "None", { Settings.subtitleLanguage }) { Settings.subtitleLanguage = it },
+            ),
             section("Sources",
-                row("Auto-play best source", "Start the best source automatically instead of picking from the list.",
-                    Switch(Settings.autoPlay) { Settings.autoPlay = it }),
-                row("Preferred quality", "Sources up to this quality are ranked first. On a low-end PC, 1080p or 720p saves the most power.",
-                    combo(qualities, Settings.preferredQuality, { if (it == 0) "Best available" else "${it}p" }) { Settings.preferredQuality = it }),
+                row("When you press Play", "“Start in my language” starts a source whose name says your language (above), and lists the sources when there's none.",
+                    combo(listOf("BEST", "LANGUAGE", "CHOOSE"), Settings.playStart, { when (it) { "BEST" -> "Start the best source"; "LANGUAGE" -> "Start in my language"; else -> "Let me choose" } }) { Settings.playStart = it }),
                 row("Source search limit", "How long an extension may keep looking. Sources found earlier are usable right away.",
                     combo(listOf(20, 40, 60, 120), Settings.sourcesTimeoutSeconds, { "$it seconds" }) { Settings.sourcesTimeoutSeconds = it }),
             ),
@@ -492,10 +535,6 @@ class SettingsPage : StackPane(), Refreshable {
                     Switch(Settings.skipButtons) { Settings.skipButtons = it }),
                 row("Skip intros automatically (anime)", "Jumps over intros and recaps without asking.",
                     Switch(Settings.autoSkip) { Settings.autoSkip = it }),
-                row("Subtitle languages", "Language codes to turn on automatically, e.g. en or ar,en. Empty = subtitles off by default.",
-                    textSetting(Settings.subtitleLanguage, "en") { Settings.subtitleLanguage = it }),
-                row("Audio languages", "Picked automatically when a stream has several, e.g. ja for original anime audio, or en. Empty = the stream's default.",
-                    textSetting(Settings.audioLanguage, "en") { Settings.audioLanguage = it }),
             ),
             subtitleStyle(),
         )
@@ -1204,16 +1243,17 @@ class SettingsPage : StackPane(), Refreshable {
         section(AppInfo.NAME,
             row("Version ${AppInfo.VERSION}", "Movies, series, anime and Live TV from CloudStream extensions and Stremio add-ons, on Linux, Windows and Android. Free software under GPL-3.0.",
                 label("v${AppInfo.VERSION}", "tag", "accent")),
-            row("Created by", AppInfo.CREDIT, label("", "muted")),
+            row("Premium features", if (com.lagradost.cloudstream3.linux.Extras.open) "Unlocked. Thank you for joining!" else "YouTube, Appearance and patterns for your profile picture: free, with the key pinned in our Telegram channel.",
+                if (com.lagradost.cloudstream3.linux.Extras.open) label("Unlocked", "tag", "accent") else button("Unlock", Icons.LOCK, "btn-ghost", "btn-small") { ExtrasPrompt.use { open("about") } }),
+            row("Copyright", "© 2026–2027 ${AppInfo.CREDIT}: Stream Goat's own design, interface and code. Built on CloudStream and other free software, © their authors.", label("", "muted")),
             row("Built on", "The upstream CloudStream library, libVLC through vlcj (player), JavaFX. Online subtitles: OpenSubtitles via the Stremio addon protocol.", label("", "muted")),
-            row("Avatars", "Profile avatars from DiceBear (dicebear.com): Adventurer and Lorelei by Lisa Wischofsky, Big Smile by Ashley Seo, Micah by Micah Lanier, Personas by Draftbit (CC BY 4.0; Lorelei CC0), Notionists by Zoish (CC0), Avataaars by Pablo Stanley (free for any use).", label("", "muted")),
             row("Report a glitch or problem", "Opens a short form, then GitHub's new-issue page with your version, system, last steps and the app's recent errors filled in (needs a GitHub account). " +
                 "To include a picture of a page, press ${if (com.lagradost.cloudstream3.linux.Os.isMac) "⌘⇧R" else "F12"} there, or choose Report a glitch in the profile menu.",
                 button("Report", Icons.BUG, "btn-ghost", "btn-small") { GlitchWindow.reportWithoutPicture(Nav.window.stage) }),
         ),
         section("App updates",
-            row("Check for updates", "Updates install from inside the app: a small download, then a restart. When the small one doesn't fit, " +
-                "the full version is downloaded and its installer opened. You have ${AppInfo.VERSION} (build ${Updates.build}).", updateButton()),
+            row("Check for updates", "The full new version is downloaded here and its installer opened. Your settings stay. " +
+                "You have ${AppInfo.VERSION} (build ${Updates.build}).", updateButton()),
             row("Check automatically", "Once a day when the app starts.", Switch(Settings.checkUpdates) { Settings.checkUpdates = it }),
             row("Test builds", "Get the newest test versions (may have bugs) instead of releases.", Switch(Settings.testBuilds) { Settings.testBuilds = it }),
             row("Release notes", Updates.RELEASES, button("Open", Icons.FILE, "btn-ghost", "btn-small") { openUrl(Updates.RELEASES) }),

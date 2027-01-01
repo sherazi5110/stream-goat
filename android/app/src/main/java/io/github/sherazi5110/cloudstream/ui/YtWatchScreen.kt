@@ -1,5 +1,7 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.material.icons.filled.SwapVert
 import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -18,15 +20,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -128,12 +133,14 @@ fun YtWatchScreen(screen: Screen.YtWatch) {
         val w = activity?.window
         val ctl = w?.let { androidx.core.view.WindowCompat.getInsetsController(it, it.decorView) }
         if (full) {
+            fillsScreen = true
             ctl?.hide(androidx.core.view.WindowInsetsCompat.Type.systemBars())
             ctl?.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             if (phoneSized) activity?.requestedOrientation = if (tallVideo) android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
         onDispose {
             if (full) {
+                fillsScreen = false
                 ctl?.show(androidx.core.view.WindowInsetsCompat.Type.systemBars())
                 activity?.requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             }
@@ -337,7 +344,7 @@ internal fun YtWatchLayout(wide: Boolean, keys: Modifier, stage: @Composable (Mo
     val header: @Composable () -> Unit = { CommentsHeader(side, comments, first) { onOpen(false) } }
     val filters: @Composable () -> Unit = { NextFilters(named.map { it.first }, only) { only = it } }
 
-    if (wide) Row(Modifier.fillMaxSize().then(keys).statusBarsPadding().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+    if (wide) Row(Modifier.fillMaxSize().then(keys).topSafe().padding(20.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         LazyColumn(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             item(key = "stage") { stage(Modifier.fillMaxWidth()) }
             item(key = "details") { details() }
@@ -353,7 +360,7 @@ internal fun YtWatchLayout(wide: Boolean, keys: Modifier, stage: @Composable (Mo
                 else LazyColumn(Modifier.padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(14.dp), content = nextList)
             }
         }
-    } else LazyColumn(Modifier.fillMaxSize().then(keys).statusBarsPadding().then(if (open) Modifier.readThrough(listState) else Modifier), state = listState, contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 100.dp + LocalBottomInset.current),
+    } else LazyColumn(Modifier.fillMaxSize().then(keys).topSafe().then(if (open) Modifier.readThrough(listState) else Modifier), state = listState, contentPadding = PaddingValues(12.dp, 8.dp, 12.dp, 100.dp + LocalBottomInset.current),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item(key = "stage") { stage(Modifier.fillMaxWidth()) }
         item(key = "details") { details() }
@@ -375,7 +382,7 @@ internal fun YtWatchLayout(wide: Boolean, keys: Modifier, stage: @Composable (Mo
 private fun NextFilters(names: List<String>, only: String?, onPick: (String?) -> Unit) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Up next", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 2.dp))
-        if (names.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (names.isNotEmpty()) androidx.compose.foundation.lazy.LazyRow(if (isWide) Modifier else Modifier.bleed(12.dp), contentPadding = PaddingValues(horizontal = if (isWide) 4.dp else 16.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             item(key = "all") { Chip("All", only == null, compact = true) { onPick(null) } }
             names.forEach { n -> item(key = "g$n") { Chip(n, only == n, compact = true) { onPick(n) } } }
         }
@@ -389,7 +396,7 @@ private fun NextShelf(shown: List<Yt.Item>, only: String?, cardWidth: androidx.c
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         filters()
         androidx.compose.runtime.key(only) {
-            androidx.compose.foundation.lazy.LazyRow(contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            androidx.compose.foundation.lazy.LazyRow(if (isWide) Modifier else Modifier.bleed(12.dp), contentPadding = PaddingValues(horizontal = if (isWide) 4.dp else 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 shown.forEach { v -> item(key = v.videoId) { VideoCard(v, tall = false, Modifier.width(cardWidth)) { onPlay(v) } } }
             }
         }
@@ -415,7 +422,9 @@ private fun CommentsHeader(side: YtSide, comments: YtComments, first: androidx.c
         Text("Comments", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         side.commentCount?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Palette.muted, maxLines = 1) }
         Spacer(Modifier.weight(1f))
-        if (side.canSort) {
+        // Beside "Comments" and ✕ a small phone has room for one chip: the order now, a tap changes it.
+        if (side.canSort && smallPhone) Chip(if (comments.newest) "Newest" else "Top", false, icon = androidx.compose.material.icons.Icons.Filled.SwapVert, compact = true) { comments.sort(!comments.newest) }
+        else if (side.canSort) {
             Chip("Top", !comments.newest, compact = true) { comments.sort(false) }
             Chip("Newest", comments.newest, compact = true) { comments.sort(true) }
         }
@@ -460,10 +469,16 @@ private fun VideoStage(
                 Text("Audio mode: no picture, less data", color = Color.White, modifier = Modifier.align(Alignment.Center))
             }
             if (height > 0) Text(if (height >= 2160) "${height}p 4K" else "${height}p", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFFFF8888), modifier = Modifier.align(Alignment.TopStart).padding(10.dp).background(Palette.accent.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                color = Color(0xFFFF8888), modifier = Modifier.align(Alignment.TopStart).padding(start = if (full || isTv) 10.dp else 106.dp, top = if (full || isTv) 10.dp else 15.dp).background(Palette.accent.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
                     .border(1.dp, Palette.accent.copy(alpha = 0.5f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
             if (item.live || meta?.isLive == true) Text("● LIVE", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).background(Palette.live, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+            // Back to the videos without the Back gesture; this one carries on in the small player (a TV's remote has Back).
+            if (!full && !isTv) Row(Modifier.align(Alignment.TopStart).padding(8.dp).card(RoundedCornerShape(50)) { Nav.back() }.background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(50))
+                .heightIn(min = 40.dp).padding(start = 8.dp, end = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.KeyboardArrowDown, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Text("Hide", style = MaterialTheme.typography.labelLarge, color = Color.White, modifier = Modifier.padding(start = 3.dp))
+            }
             if (!playing) error?.let { YtErrorBox(it, Modifier.align(Alignment.Center)) }
             // Only while loading: a live video has no length, and the circle used to spin over it the whole time.
             if (YtSession.loading && error == null) Spinner(Modifier.align(Alignment.Center))

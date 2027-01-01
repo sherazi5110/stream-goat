@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package io.github.sherazi5110.cloudstream
 
 import androidx.compose.runtime.getValue
@@ -75,6 +76,23 @@ object Podcasts {
         o.optJSONArray("genres")?.let { a -> (0 until a.length()).map { a.optString(it) } }.orEmpty())
 
     // ---------------------------------------------------------------- directory
+
+    /** Episodes by their name, with the show they're from. */
+    suspend fun searchEpisodes(term: String): List<Pair<Show, Episode>> = withContext(Dispatchers.IO) {
+        val q = URLEncoder.encode(term.trim(), "UTF-8")
+        episodesFrom(JSONObject(get("https://itunes.apple.com/search?media=podcast&entity=podcastEpisode&limit=30&country=$country&term=$q")))
+    }
+
+    internal fun episodesFrom(res: JSONObject): List<Pair<Show, Episode>> = res.optJSONArray("results")?.let { a -> (0 until a.length()).mapNotNull { a.optJSONObject(it) } }.orEmpty().mapNotNull { o ->
+        val audio = o.optString("episodeUrl").ifBlank { return@mapNotNull null }
+        val title = o.optString("trackName").ifBlank { return@mapNotNull null }
+        val s = show(o) ?: return@mapNotNull null
+        // Only what plays as audio here: an episode can be a film or a PDF.
+        if (o.optString("episodeContentType").let { it.isNotBlank() && it != "audio" }) return@mapNotNull null
+        val date = runCatching { java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", java.util.Locale.US).apply { timeZone = java.util.TimeZone.getTimeZone("UTC") }.parse(o.optString("releaseDate").take(19))?.time }.getOrNull() ?: 0L
+        s.copy(title = o.optString("collectionName").ifBlank { s.title }) to Episode(o.optString("episodeGuid").ifBlank { audio }, title, o.optString("description"), date,
+            o.optLong("trackTimeMillis") / 1000, audio, null, o.optString("artworkUrl600").ifBlank { null })
+    }.distinctBy { it.second.guid }
 
     suspend fun search(term: String): List<Show> = withContext(Dispatchers.IO) {
         val q = URLEncoder.encode(term.trim(), "UTF-8")
@@ -183,20 +201,28 @@ object Podcasts {
     fun history(): List<Listen> = runCatching {
         val a = JSONArray(prefs.getString("history", "[]"))
         (0 until a.length()).map { i ->
-            val o = a.getJSONObject(i); val e = o.getJSONObject("episode")
-            Listen(showFrom(o.getJSONObject("show")), Episode(e.optString("guid"), e.optString("title"), e.optString("desc"), e.optLong("date"),
-                e.optLong("dur"), e.optString("audio"), e.optString("mime").ifBlank { null }, e.optString("image").ifBlank { null }),
-                o.optLong("pos"), o.optLong("duration"), o.optLong("updated"))
+            val o = a.getJSONObject(i)
+            Listen(showFrom(o.getJSONObject("show")), episodeFrom(o.getJSONObject("episode")), o.optLong("pos"), o.optLong("duration"), o.optLong("updated"))
         }
     }.getOrDefault(emptyList())
+
+    private fun episodeFrom(e: JSONObject) = Episode(e.optString("guid"), e.optString("title"), e.optString("desc"), e.optLong("date"),
+        e.optLong("dur"), e.optString("audio"), e.optString("mime").ifBlank { null }, e.optString("image").ifBlank { null })
+    private fun json(e: Episode) = JSONObject().put("guid", e.guid).put("title", e.title).put("desc", e.description.take(300)).put("date", e.date)
+        .put("dur", e.durationSec).put("audio", e.audioUrl).put("mime", e.mime ?: "").put("image", e.image ?: "")
+
+    /** The episodes you saved, in the order they play ([PodcastPlayer.queue]). */
+    fun saved(): List<Pair<Show, Episode>> = runCatching {
+        val a = JSONArray(prefs.getString("saved", "[]"))
+        (0 until a.length()).map { a.getJSONObject(it) }.map { showFrom(it.getJSONObject("show")) to episodeFrom(it.getJSONObject("episode")) }
+    }.getOrDefault(emptyList())
+    fun keepSaved(list: List<Pair<Show, Episode>>) { runCatching { prefs.edit().putString("saved", JSONArray(list.map { (s, e) -> JSONObject().put("show", s.json()).put("episode", json(e)) }).toString()).apply() } }
 
     fun positionOf(e: Episode): Long = history().firstOrNull { it.episode.guid == e.guid }?.position ?: 0
 
     /** Where you are in [e] (ms); newest first, 200 kept. */
     fun saveProgress(show: Show, e: Episode, position: Long, duration: Long) {
-        val entry = JSONObject().put("show", show.json()).put("episode", JSONObject().put("guid", e.guid).put("title", e.title)
-            .put("desc", e.description.take(300)).put("date", e.date).put("dur", e.durationSec).put("audio", e.audioUrl)
-            .put("mime", e.mime ?: "").put("image", e.image ?: ""))
+        val entry = JSONObject().put("show", show.json()).put("episode", json(e))
             .put("pos", position).put("duration", duration).put("updated", System.currentTimeMillis())
         val rest = runCatching { JSONArray(prefs.getString("history", "[]")) }.getOrDefault(JSONArray())
         // Already the newest: only its place moved, the history list stays as it is.

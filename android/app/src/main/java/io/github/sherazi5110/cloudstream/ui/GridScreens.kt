@@ -1,5 +1,9 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.foundation.background
@@ -13,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
@@ -68,14 +71,23 @@ import androidx.compose.runtime.snapshotFlow
 /** A title bar with a back arrow, for pushed screens. */
 @Composable
 fun BackBar(title: String, modifier: Modifier = Modifier) {
-    Row(modifier.statusBarsPadding().padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    if (!isWide) {
+        Row(modifier.topSafe().fillMaxWidth().padding(start = 8.dp, end = phoneEdge, top = 10.dp, bottom = 8.dp).heightIn(min = 52.dp), verticalAlignment = Alignment.CenterVertically) {
+            PhoneBack { Nav.back() }
+            Text(title, style = if (smallPhone || title.length > 22) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 8.dp))
+        }
+        return
+    }
+    Row(modifier.topSafe().padding(horizontal = 8.dp, vertical = 6.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Color.White,
             modifier = Modifier.size(44.dp).card(CircleShape) { Nav.back() }.padding(10.dp))
-        Text(title, style = MaterialTheme.typography.headlineSmall, maxLines = 1, modifier = Modifier.padding(start = 6.dp))
+        Text(title, style = if (smallPhone) MaterialTheme.typography.titleLarge else MaterialTheme.typography.headlineSmall, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 6.dp))
     }
 }
 
-private val gridCells @Composable get() = if (isWide) GridCells.Adaptive(140.dp.poster) else GridCells.Adaptive(108.dp.poster)
+/** The side margin of grids and lists: the phone pages' own on a phone. */
+private val pageEdge @Composable get() = if (isWide) 16.dp else phoneEdge
+private val gridCells @Composable get() = if (isWide) GridCells.Adaptive(140.dp.poster) else GridCells.Adaptive(104.dp.poster)
 
 /** "See all": a catalog's pages, loading the next one near the bottom until the extension says there are no more. */
 @Composable
@@ -112,7 +124,7 @@ fun CatalogScreen(screen: Screen.Catalog) {
 
     Column(Modifier.fillMaxSize()) {
         BackBar(screen.title)
-        LazyVerticalGrid(gridCells, state = grid, contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + LocalBottomInset.current),
+        LazyVerticalGrid(gridCells, state = grid, contentPadding = PaddingValues(start = pageEdge, top = 12.dp, end = pageEdge, bottom = 16.dp + LocalBottomInset.current),
             horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             uniqueItems(items, key = { it.url }) { item -> PosterCard(item, 200.dp, Modifier.fillMaxWidth()) { openTitle(item) } }
             if (loading) item(span = { GridItemSpan(maxLineSpan) }) { Spinner(Modifier.fillMaxWidth().height(80.dp)) }
@@ -194,10 +206,14 @@ fun SearchScreen() {
     }
 
     // Say it instead of typing: the words become the search.
+    var kind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     val voice = rememberVoiceInput("Say a film or show") { said -> submit(said) }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    Column(Modifier.fillMaxSize().topSafe()) {
         Column(Modifier.onFocusChanged { topFocused = it.hasFocus }) {
-        OutlinedTextField(
+        if (!isWide) PhoneSearchRow(typed, { Nav.searchQuery = it; if (it.isBlank()) Nav.searchSubmitted = "" },
+            scopedApi?.let { "Search in ${it.name}…" } ?: "Search films, series, anime…", onClose = { Nav.back() }, onSearch = { submit(typed) }, autoFocus = query.isBlank(),
+            trailing = { IconAction(androidx.compose.material.icons.Icons.Filled.Mic, if (voice.listening) "Listening" else "Say it", tint = if (voice.listening) Palette.accentText else Palette.muted) { voice.toggle() } })
+        else OutlinedTextField(
             // The text being typed (the search that ran is Nav.searchSubmitted).
             value = typed,
             onValueChange = { Nav.searchQuery = it; if (it.isBlank()) Nav.searchSubmitted = "" },
@@ -222,7 +238,13 @@ fun SearchScreen() {
         )
         // Where to search: every extension, or one you pick.
         var picking by remember { mutableStateOf(false) }
-        Row(
+        // Phones: where to look (every kind, CloudStream extensions, Stremio add-ons, or one of them).
+        val kinds = remember(results.size) { results.map { it.first is io.github.sherazi5110.cloudstream.StremioApi }.toSet() }
+        if (!isWide) PhoneChips(Modifier.padding(bottom = 8.dp)) {
+            if (scopedApi == null && kinds.size > 1) listOf("All", "CloudStream", "Stremio").forEachIndexed { i, label -> Chip(label, kind == i) { kind = i } }
+            Chip(scopedApi?.name ?: "All extensions", scopedApi != null, icon = PhoneIcons.Extension) { picking = true }
+            if (scopedApi != null) Chip("Search all", false) { SearchMemory.forget(); Nav.searchScope = null }
+        } else Row(
             Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
@@ -254,12 +276,13 @@ fun SearchScreen() {
             results.isEmpty() -> EmptyState("Nothing found", (scopedApi?.let { "${it.name} had" } ?: "No extension had") + " results for \"$query\".", Modifier.fillMaxWidth())
             // One extension: its results as a grid.
             scopedApi != null -> LazyVerticalGrid(GridCells.Adaptive(if (isWide) 140.dp.poster else 112.dp.poster), state = run.grid,
-                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + LocalBottomInset.current), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                contentPadding = PaddingValues(start = pageEdge, top = 12.dp, end = pageEdge, bottom = 16.dp + LocalBottomInset.current), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 val firstUrl = results.firstOrNull()?.second?.firstOrNull()?.url
                 uniqueItems(results.flatMap { it.second }, key = { it.url }) { item ->
                     PosterCard(item, 200.dp, Modifier.fillMaxWidth().then(if (item.url == firstUrl) Modifier.focusRequester(firstResult) else Modifier)) { openTitle(item) }
                 }
             }
+            !isWide -> PhoneResults(run, query, kind, searching)
             else -> androidx.compose.foundation.lazy.LazyColumn(state = run.list, contentPadding = PaddingValues(bottom = 24.dp + LocalBottomInset.current)) {
                 uniqueItems(results, key = { it.first.name }) { (api, list) ->
                     val firstRow = results.firstOrNull()?.first?.name == api.name
@@ -280,6 +303,84 @@ fun SearchScreen() {
     }
 }
 
+/** One title in the phone's search results, with every extension that has it. */
+private class Found(val item: SearchResponse, val year: Int?) { val from = ArrayList<Pair<MainAPI, SearchResponse>>() }
+
+private fun yearOf(r: SearchResponse): Int? = when (r) {
+    is com.lagradost.cloudstream3.MovieSearchResponse -> r.year
+    is com.lagradost.cloudstream3.TvSeriesSearchResponse -> r.year
+    is com.lagradost.cloudstream3.AnimeSearchResponse -> r.year
+    else -> null
+}?.takeIf { it > 1800 }
+
+private val notInName = Regex("[^\\p{L}\\p{N}]+")
+
+/** The same title from several extensions as one result; the closest names first, else as they arrived. */
+private fun merged(batches: List<Pair<MainAPI, List<SearchResponse>>>, query: String): List<Found> {
+    val q = notInName.replace(query.lowercase(), " ").trim()
+    val all = LinkedHashMap<String, Found>()
+    for ((api, list) in batches) for (r in list) {
+        if (io.github.sherazi5110.cloudstream.Hidden.isHidden(r.url)) continue
+        val name = notInName.replace(r.name.lowercase(), " ").trim().ifEmpty { r.name }
+        val year = yearOf(r)
+        val movie = r.type == null || r.type == com.lagradost.cloudstream3.TvType.Movie || r.type == com.lagradost.cloudstream3.TvType.AnimeMovie
+        // Remakes stay apart when both say their year; a title without one joins whichever came first.
+        val base = "$name|$movie"
+        val key = if (year == null) all.keys.firstOrNull { it == base || it.startsWith("$base|") } ?: base
+            else if (all[base]?.year == null && base in all) base else "$base|$year"
+        all.getOrPut(key) { Found(r, year) }.from += api to r
+    }
+    fun rank(f: Found): Int { val n = notInName.replace(f.item.name.lowercase(), " ").trim(); return if (n == q) 0 else if (n.startsWith("$q ")) 1 else if (" $n ".contains(" $q ")) 2 else if (n.contains(q)) 3 else 4 }
+    return all.values.sortedBy { rank(it) }
+}
+
+/** The phone's search results: a list of titles, each with the extensions that have it (tap one to open it there). */
+@Composable
+private fun PhoneResults(run: SearchMemory.Run, query: String, kind: Int, searching: Int) {
+    val answered = run.results.size
+    val found = remember(run, answered, kind, io.github.sherazi5110.cloudstream.Hidden.items.size) {
+        merged(run.results.filter { kind == 0 || (it.first is io.github.sherazi5110.cloudstream.StremioApi) == (kind == 2) }, query) }
+    // A closer match that arrives later goes above: shown, unless you scrolled on already.
+    val first = found.firstOrNull()?.item?.url
+    LaunchedEffect(first) { if (run.list.firstVisibleItemIndex <= 1 && !run.list.isScrollInProgress) run.list.requestScrollToItem(0) }
+    val edge = phoneEdge
+    androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), state = run.list, contentPadding = PaddingValues(start = edge, end = edge, bottom = 24.dp + LocalBottomInset.current)) {
+        item(key = "head") { PhoneHeading("From your extensions", Modifier.padding(top = 8.dp, bottom = 6.dp)) }
+        if (found.isEmpty()) item(key = "none") { Text(if (searching > 0) "Still searching…" else "Nothing found here.", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 16.dp)) }
+        uniqueItems(found, key = { it.item.url + "|" + it.item.apiName }) { f ->
+            var about by remember { mutableStateOf(false) }
+            if (about) AboutTitle(f.item) { about = false }
+            Row(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Box(Modifier.size(64.dp, 92.dp).card(RoundedCornerShape(10.dp), onLongClick = { about = true }) { openTitle(f.item) }) {
+                    NetImage(f.item.posterUrl, Modifier.fillMaxSize(), f.item.posterHeaders)
+                    WatchedStamp(f.item)
+                }
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Column(Modifier.fillMaxWidth().card(RoundedCornerShape(8.dp), focusScale = 1f, onLongClick = { about = true }) { openTitle(f.item) }.padding(vertical = 2.dp)) {
+                        Text(f.item.name, style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(listOfNotNull(f.item.type?.let { typeName(it) }, f.year?.toString(), f.item.scoreText()?.let { "★ $it" }).joinToString(" · ").ifEmpty { f.from.first().first.name },
+                            style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Row(Modifier.padding(top = 6.dp).horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        f.from.distinctBy { it.first.name }.forEach { (api, r) ->
+                            Text(api.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, modifier = Modifier.card(RoundedCornerShape(50), focusScale = 1f) { openTitle(r) }
+                                .background(Palette.surfaceHigh, RoundedCornerShape(50)).padding(horizontal = 11.dp, vertical = 6.dp))
+                        }
+                    }
+                }
+            }
+        }
+        if (searching > 0 && found.isNotEmpty()) item(key = "more") { Text("Still searching $searching extension(s)…", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 16.dp)) }
+    }
+}
+
+private fun typeName(t: com.lagradost.cloudstream3.TvType): String = when (t) {
+    com.lagradost.cloudstream3.TvType.TvSeries -> "Series"
+    com.lagradost.cloudstream3.TvType.AnimeMovie -> "Anime film"
+    com.lagradost.cloudstream3.TvType.AsianDrama -> "Asian drama"
+    else -> t.name
+}
+
 /** My list (bookmarks) and history. Phase 2 adds profiles and watched controls here. */
 @Composable
 fun LibraryScreen() {
@@ -298,7 +399,26 @@ fun LibraryScreen() {
     // The tabs say when the selection is back on them: else Back, pressed there after a visit to the list, did nothing
     // the first time.
     val (content, header) = backToHeaderPair(tabFocus)
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
+    val local = io.github.sherazi5110.cloudstream.LocalLibrary.available
+    if (!isWide) {
+        if (tab == 3 && !local) tab = 0
+        PhonePage(tab, header = {
+            PhoneTitle("Library") { HeadButton(PhoneIcons.Search, "Search") { Nav.select(Tab.SEARCH) } }
+            Segments(listOf("My list", "History", "Downloads") + listOfNotNull("Files".takeIf { local }), tab, header, tabFocus) { tab = it }
+            if (tab == 0) PhoneListBar(bookmarks, lists) else androidx.compose.foundation.layout.Spacer(Modifier.height(6.dp))
+        }) {
+            Box(content.fillMaxSize()) {
+                when (tab) {
+                    3 -> LocalFilesTab()
+                    2 -> DownloadsTab()
+                    1 -> PhoneHistory(history)
+                    else -> PhoneMyList(bookmarks, lists, history)
+                }
+            }
+        }
+        return
+    }
+    Column(Modifier.fillMaxSize().topSafe()) {
         Row(header.horizontalScroll(androidx.compose.foundation.rememberScrollState()).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             // Local files: phones and tablets with the 64-bit app only (not on TVs or the armeabi-v7a APK).
             (listOf("My list", "History", "Downloads") + listOfNotNull("Local files".takeIf { io.github.sherazi5110.cloudstream.LocalLibrary.available })).forEachIndexed { i, label ->
@@ -326,7 +446,7 @@ fun LibraryScreen() {
             val shown = chosen?.items ?: bookmarks
             if (shown.isEmpty()) EmptyState(if (chosen == null) "Your list is empty" else "${chosen.name} is empty",
                 if (chosen == null) "Tap + My list on a title page to keep it here." else "Tap Lists on a title page to add it here.", Modifier.fillMaxWidth())
-            else LazyVerticalGrid(gridCells, contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + LocalBottomInset.current),
+            else LazyVerticalGrid(gridCells, contentPadding = PaddingValues(start = pageEdge, top = 12.dp, end = pageEdge, bottom = 16.dp + LocalBottomInset.current),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 uniqueItems(shown, key = { "${it.apiName}|${it.url}" }) { b ->
                     Column {
@@ -339,7 +459,7 @@ fun LibraryScreen() {
             }
         } else {
             if (history.isEmpty()) EmptyState("No history yet", "Titles you watch appear here.", Modifier.fillMaxWidth())
-            else LazyVerticalGrid(if (isWide) GridCells.Adaptive(260.dp) else GridCells.Adaptive(170.dp), contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + LocalBottomInset.current),
+            else LazyVerticalGrid(if (isWide) GridCells.Adaptive(260.dp) else GridCells.Adaptive(170.dp), contentPadding = PaddingValues(start = pageEdge, top = 12.dp, end = pageEdge, bottom = 16.dp + LocalBottomInset.current),
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 uniqueItems(history, key = { "${it.apiName}|${it.url}" }) { e ->
                     var menu by remember { mutableStateOf(false) }
@@ -351,6 +471,94 @@ fun LibraryScreen() {
                 }
             }
         }
+        }
+    }
+}
+
+/** The phone's My list: which list shows, and in what order. */
+private object MyListUi {
+    var list by mutableStateOf<String?>(null)
+    /** 0 date added, 1 name, 2 last watched. */
+    var sort by mutableStateOf(0)
+    val orders = listOf("Date added", "Name", "Last watched")
+}
+
+@Composable
+private fun PhoneListBar(bookmarks: List<io.github.sherazi5110.cloudstream.Bookmark>, lists: List<io.github.sherazi5110.cloudstream.UserList>) {
+    var creating by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<io.github.sherazi5110.cloudstream.UserList?>(null) }
+    var sorting by remember { mutableStateOf(false) }
+    val edge = phoneEdge
+    Row(Modifier.fillMaxWidth().padding(start = edge, end = edge, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.weight(1f)) {
+            Row(Modifier.card(RoundedCornerShape(50), focusScale = 1f) { sorting = true }.heightIn(min = 44.dp).padding(end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(PhoneIcons.Sort, null, tint = Palette.muted, modifier = Modifier.size(20.dp))
+                Text(MyListUi.orders[MyListUi.sort], style = MaterialTheme.typography.labelLarge, color = Palette.muted, maxLines = 1, modifier = Modifier.padding(start = 8.dp))
+            }
+            androidx.compose.material3.DropdownMenu(sorting, { sorting = false }) {
+                MyListUi.orders.forEachIndexed { i, o -> androidx.compose.material3.DropdownMenuItem(text = { Text(o) }, onClick = { MyListUi.sort = i; sorting = false },
+                    trailingIcon = { if (i == MyListUi.sort) Icon(Icons.Filled.Check, null, tint = Palette.accentText) }) }
+            }
+        }
+        PillButton("New list", PhoneIcons.Plus, primary = false, compact = true) { creating = true }
+    }
+    // Your own lists (hold one to rename or delete it) and the debrid account's files, when there are any.
+    val debrid = io.github.sherazi5110.cloudstream.Debrid.active
+    if (lists.isNotEmpty() || debrid) PhoneChips(Modifier.padding(top = 6.dp, bottom = 6.dp)) {
+        if (lists.isNotEmpty()) Chip("My list · ${bookmarks.size}", lists.none { it.id == MyListUi.list }, compact = true) { MyListUi.list = null }
+        lists.forEach { l -> Chip("${l.name} · ${l.items.size}", l.id == MyListUi.list, compact = true, onLongClick = { editing = l }) { MyListUi.list = l.id } }
+        if (debrid) Chip("☁ Cloud library", false, compact = true) { Nav.open(Screen.CloudLibrary) }
+    }
+    if (creating) NameDialog("New list", "") { name -> creating = false; name?.let { MyListUi.list = Library.createList(it).id } }
+    editing?.let { l -> ListEditDialog(l, onClose = { editing = null }, onDeleted = { if (MyListUi.list == l.id) MyListUi.list = null }) }
+}
+
+@Composable
+private fun PhoneMyList(bookmarks: List<io.github.sherazi5110.cloudstream.Bookmark>, lists: List<io.github.sherazi5110.cloudstream.UserList>, history: List<io.github.sherazi5110.cloudstream.WatchEntry>) {
+    val chosen = lists.firstOrNull { it.id == MyListUi.list }
+    val seen = remember(history) { history.associateBy { it.apiName + "|" + it.url } }
+    val shown = remember(chosen, bookmarks, MyListUi.sort, seen) {
+        val l = chosen?.items ?: bookmarks
+        when (MyListUi.sort) { 1 -> l.sortedBy { it.name.lowercase() }; 2 -> l.sortedByDescending { seen[it.apiName + "|" + it.url]?.updatedAt ?: 0L }; else -> l }
+    }
+    if (shown.isEmpty()) { EmptyState(if (chosen == null) "Your list is empty" else "${chosen.name} is empty",
+        if (chosen == null) "Tap + My list on a title page to keep it here." else "Tap Lists on a title page to add it here.", Modifier.fillMaxWidth()); return }
+    val edge = phoneEdge
+    // Two across on a phone (more on a tablet, or with a smaller poster size).
+    val wanted = 150.dp.poster
+    androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+        val half = (maxWidth - edge * 2 - 14.dp) / 2
+        LazyVerticalGrid(GridCells.Adaptive(minOf(wanted, half)), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = edge, top = 8.dp, end = edge, bottom = 16.dp + LocalBottomInset.current),
+            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            uniqueItems(shown, key = { "${it.apiName}|${it.url}" }) { b ->
+                val watched = seen[b.apiName + "|" + b.url]
+                Column(Modifier.card(RoundedCornerShape(14.dp), focusScale = 1.02f) { Nav.open(Screen.Details(b.apiName, b.url, b.name, b.posterUrl)) }) {
+                    Box(Modifier.fillMaxWidth().aspectRatio(0.72f).clip(RoundedCornerShape(14.dp))) {
+                        NetImage(b.posterUrl, Modifier.fillMaxSize())
+                        if (watched != null && !watched.finished && watched.progress > 0.01) {
+                            Box(Modifier.fillMaxSize().background(androidx.compose.ui.graphics.Brush.verticalGradient(0.8f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))))
+                            PhoneProgress(watched.progress.toFloat(), Modifier.align(Alignment.BottomCenter).padding(10.dp), color = Palette.chosen, track = Color.White.copy(alpha = 0.3f))
+                        }
+                    }
+                    Text(b.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 2.dp, bottom = 2.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneHistory(history: List<io.github.sherazi5110.cloudstream.WatchEntry>) {
+    if (history.isEmpty()) { EmptyState("No history yet", "Titles you watch appear here.", Modifier.fillMaxWidth()); return }
+    val edge = phoneEdge
+    LazyVerticalGrid(GridCells.Adaptive(if (smallPhone) 130.dp else 150.dp), Modifier.fillMaxSize(), contentPadding = PaddingValues(start = edge, top = 12.dp, end = edge, bottom = 16.dp + LocalBottomInset.current),
+        horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        uniqueItems(history, key = { "${it.apiName}|${it.url}" }) { e ->
+            var menu by remember { mutableStateOf(false) }
+            Box {
+                WideCard(e.name, if (e.finished) "Watched" else e.leftText(), e.posterUrl, if (e.finished) 0f else e.progress.toFloat(), 400.dp, Modifier.fillMaxWidth(), onLongClick = { menu = true }) { openTitle(e) }
+                WatchedMenu(menu, e) { menu = false }
+            }
         }
     }
 }

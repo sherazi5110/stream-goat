@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -91,10 +90,10 @@ fun CloudLibraryScreen() {
         }
     }
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().padding(horizontal = 24.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxSize().topSafe().padding(horizontal = if (isWide) 24.dp else phoneEdge, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconAction(Icons.AutoMirrored.Filled.ArrowBack, "Back") { Nav.back() }
-            Text("Cloud library" + (Debrid.kind?.let { " · ${it.label}" } ?: ""), style = MaterialTheme.typography.headlineSmall,
+            if (isWide) IconAction(Icons.AutoMirrored.Filled.ArrowBack, "Back") { Nav.back() } else PhoneBack { Nav.back() }
+            Text("Cloud library" + (Debrid.kind?.let { " · ${it.label}" } ?: ""), style = if (isWide) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(start = 8.dp).weight(1f))
             if (loading) Spinner(Modifier.size(28.dp))
             else PillButton("Refresh", Icons.Filled.Refresh, primary = false, compact = true) { version++ }

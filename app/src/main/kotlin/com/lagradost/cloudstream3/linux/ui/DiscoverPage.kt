@@ -146,7 +146,7 @@ class DiscoverGenrePage(private val series: Boolean, private val genre: String, 
 
     init {
         sort.setItems(sorts.map { it.label })
-        val header = hbox(14.0, button(null, Icons.BACK, "btn-ghost") { Nav.window.back() }.tooltip("Back (Esc)"), label(name, "h2"),
+        val header = hbox(14.0, label(name, "h2"),
             label(if (series) "Series" else "Movies", "tag"), spacer(), sort)
         scroll = pageScroll(vbox(24.0, header, grid, footer).pad(22.0, 36.0, 40.0, 36.0))
         children += scroll

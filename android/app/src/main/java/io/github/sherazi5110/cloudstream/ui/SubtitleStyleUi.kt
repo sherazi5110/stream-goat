@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -60,7 +61,7 @@ private fun SidePanel(title: String, modifier: Modifier, onClose: () -> Unit, co
     // button that opened it when it closes.
     FocusOverlay(title) { trap ->
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterEnd) {
-        Column(trap.then(modifier).fillMaxHeight().width(380.dp).glassPanel(RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp), blur = false)
+        Column(trap.then(modifier).fillMaxHeight().widthIn(max = 380.dp).fillMaxWidth().glassPanel(RoundedCornerShape(topStart = 24.dp, bottomStart = 24.dp), blur = false).panelSafe()
             .pointerInput(Unit) { detectTapGestures { } }.padding(vertical = 16.dp)) {
             // Done closes it (and applies the changes): with the remote, Back does the same.
             Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {

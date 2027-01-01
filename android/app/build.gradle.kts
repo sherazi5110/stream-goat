@@ -16,7 +16,7 @@ android {
         targetSdk = 36
         // CI passes the release tag (-PappVersion=7.0.0); local builds use the numbers below.
         // Test builds use this version: it must be above the latest release, or Android won't install it over it.
-        val version = (findProperty("appVersion") as String?)?.removePrefix("v")?.removePrefix("V") ?: "14.0.6"
+        val version = (findProperty("appVersion") as String?)?.removePrefix("v")?.removePrefix("V") ?: "14.0.7"
         versionName = version
         versionCode = version.let { v ->
             val (major, minor, patch) = (v.substringBefore('-').split('.').map { it.toIntOrNull() ?: 0 } + listOf(0, 0, 0)).take(3)
@@ -55,6 +55,9 @@ android {
             keyPassword = System.getenv("CS_KEY_PASSWORD") ?: System.getenv("CS_KEYSTORE_PASSWORD")
         }
     }
+
+    // What Nuvio plugins run on (js/nuvio): the same files as in the computer app.
+    sourceSets["main"].assets.srcDir(rootProject.file("../app/src/main/resources/js"))
 
     buildTypes {
         release {
@@ -149,8 +152,6 @@ dependencies {
     // Posters and backdrops (OkHttp, so the app's DNS/cookie settings apply; WebP is native on Android).
     // Liquid glass: real blur of the page behind bars and panels (Android 12+; a tinted fallback below).
     implementation("dev.chrisbanes.haze:haze:1.6.10")
-    // Profile avatars drawn on the device from DiceBear's parts (SVG), Apache 2.0.
-    implementation("com.caverock:androidsvg-aar:1.4")
     // Smoothness report (Settings → App logs): how many frames came late, on the device itself.
     implementation("androidx.metrics:metrics-performance:1.0.0-beta01")
     implementation("io.coil-kt.coil3:coil-compose:3.3.0")
@@ -188,6 +189,8 @@ dependencies {
     implementation("com.github.teamnewpipe:NewPipeExtractor:v0.27.1")
     // The YouTube and Music tabs: MeeTube's YouTube engine (sign-in with a code, feeds, playback), see ytengine/.
     implementation(project(":yt-youtubeapi"))
+    // Its JavaScript engine also runs Nuvio plugins (NuvioJs).
+    implementation(project(":yt-j2v8"))
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-rx3:1.10.2")
     // QR codes for "Add from phone" (scan with the phone's camera).
     implementation("com.google.zxing:core:3.5.3")
@@ -210,7 +213,7 @@ tasks.withType<Test>().configureEach { reports.html.required.set(false) }
 // that process with Paparazzi's renderer: it gets a process of its own, right after the other unit tests.
 afterEvaluate {
     val unit = tasks.named<Test>("testDebugUnitTest")
-    unit.configure { filter { excludeTestsMatching("*TorrentStreamingTest"); excludeTestsMatching("*ui.FocusTest"); excludeTestsMatching("*ui.TvScrollMeasureTest"); excludeTestsMatching("*ui.TvScreensTest"); excludeTestsMatching("*ui.NewestFirstTest"); isFailOnNoMatchingTests = false } }
+    unit.configure { filter { excludeTestsMatching("*TorrentStreamingTest"); excludeTestsMatching("*ui.FocusTest"); excludeTestsMatching("*ui.TvScrollMeasureTest"); excludeTestsMatching("*ui.TvScreensTest"); excludeTestsMatching("*ui.NewestFirstTest"); excludeTestsMatching("*ui.SafeAreaTest"); excludeTestsMatching("*ui.PhoneNavTest"); isFailOnNoMatchingTests = false } }
     // The remote-control tests run in Robolectric's simulated Android, which leaves Paparazzi's renderer unable to
     // start in the same process: they get one of their own too.
     val focus = tasks.register<Test>("focusUnitTest") {
@@ -219,7 +222,7 @@ afterEvaluate {
         classpath = base.classpath
         jvmArgs(base.allJvmArgs.filter { it.startsWith("--add-opens") || it.startsWith("-D") })
         systemProperties(base.systemProperties)
-        filter { includeTestsMatching("*ui.FocusTest"); includeTestsMatching("*ui.TvScrollMeasureTest"); includeTestsMatching("*ui.TvScreensTest"); includeTestsMatching("*ui.NewestFirstTest"); isFailOnNoMatchingTests = false }
+        filter { includeTestsMatching("*ui.FocusTest"); includeTestsMatching("*ui.TvScrollMeasureTest"); includeTestsMatching("*ui.TvScreensTest"); includeTestsMatching("*ui.NewestFirstTest"); includeTestsMatching("*ui.SafeAreaTest"); includeTestsMatching("*ui.PhoneNavTest"); isFailOnNoMatchingTests = false }
         dependsOn(base.dependsOn)
     }
     unit.configure { finalizedBy(focus) }

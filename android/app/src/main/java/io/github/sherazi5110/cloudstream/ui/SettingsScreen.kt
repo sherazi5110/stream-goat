@@ -1,5 +1,9 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.runtime.collectAsState
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.input.key.key
@@ -44,7 +48,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -52,6 +55,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FolderOpen
@@ -127,7 +131,7 @@ internal val settingsIndex: List<Pair<String, Section>> = listOf(
     Section.PROFILES to "Who's watching|Profiles|Start|Kids|Adult content|PIN|Lock",
     Section.HIDDEN to "Hidden titles|Restore hidden",
     Section.APPEARANCE to "Theme|Themes|Background|Wallpaper|Accent colour|Second colour|Effects|Poster size|App language|Language|Logo|Layout|Text size|Home|Hero slider|Tabs|Memory use|Pictures|Dark mode|Tablet layout",
-    Section.PLAYER to "When you press Play|Autoplay|Play next episode|Player engine|VLC|ExoPlayer|ExoPlayer add-ons|Buffering|Playback|Skip intro|Skip buttons|Preferred quality|HDR|Wait for sources|Audio language|Subtitles|Subtitle language|Online subtitles|OpenSubtitles|Subtitle style|Subtitle size|Subtitle height|Subtitle colour|Sound|Volume boost|Equalizer|Picture|Rotation|Picture size|Zoom|Fit Fill Stretch",
+    Section.PLAYER to "When you press Play|Autoplay|Language, quality and subtitles|Preferred language|Quality on top|Play next episode|Player engine|VLC|ExoPlayer|ExoPlayer add-ons|Buffering|Playback|Skip intro|Skip buttons|Preferred quality|Finding sources|HDR|Wait for sources|Audio language|Subtitles|Subtitle language|Online subtitles|OpenSubtitles|Subtitle style|Subtitle size|Subtitle height|Subtitle colour|Sound|Volume boost|Equalizer|Picture|Rotation|Picture size|Zoom|Fit Fill Stretch",
     Section.LIVETV to "Live TV layout|Add a source|M3U playlist|Xtream Codes|TV guide|EPG|Free channels by country|Live TV options",
     Section.MUSIC to "Charts|Music country|Music languages|Background play|Keep music playing|Music quality|Audio quality|Autoplay|Track transition|Fade|Lyrics animation|Lyrics transition|Playback speed|Music equalizer|Music volume boost|Sleep timer|Music setup",
     Section.YOUTUBE to "YouTube look|Phone or TV look|Quality on Wi-Fi|Quality on mobile data|YouTube playing|YouTube speed|YouTube sign in",
@@ -171,52 +175,44 @@ private fun TvCalmScroll(content: @Composable () -> Unit) {
 
 @Composable
 private fun SettingsScreenContent() {
+    if (!isWide) { PhoneSettings(); return }
     var selected by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Section.PROFILES) }
-    val wide = isWide
     // Back inside a section goes to the section list first (it used to leave Settings for Home at once).
     val selectedRow = remember { androidx.compose.ui.focus.FocusRequester() }
     val (content, list) = backToHeaderPair(selectedRow)
     // TV: opening Settings (the gear at the top) selects the open section in the list on the left; the selection
     // stayed on the gear, and it took several presses to reach the list. Not when Back returns to its own place.
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (isTv && wide && !FocusKeeper.returning) runCatching { kotlinx.coroutines.delay(50); selectedRow.requestFocus() }
+        if (isTv && !FocusKeeper.returning) runCatching { kotlinx.coroutines.delay(50); selectedRow.requestFocus() }
     }
-    Row(Modifier.fillMaxSize().statusBarsPadding()) {
-        Column(list.then(if (wide) Modifier.width(300.dp) else Modifier.fillMaxWidth()).fillMaxHeight()
-            .verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = LocalBottomInset.current), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
-                Text("Settings", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                if (!wide) ProfileButton(32.dp)
-            }
+    Row(Modifier.fillMaxSize().topSafe()) {
+        Column(list.width(300.dp).fillMaxHeight()
+            .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Settings", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 12.dp))
             var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
             androidx.compose.material3.OutlinedTextField(query, { query = it }, singleLine = true,
                 modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(bottom = 8.dp),
                 placeholder = { Text("Search settings") },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 trailingIcon = if (query.isNotEmpty()) ({ androidx.compose.material3.IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear") } }) else null)
-            fun open(s: Section) = when {
-                s == Section.EXTENSIONS -> Nav.select(Tab.EXTENSIONS)
-                wide -> selected = s
-                else -> Nav.open(Screen.SettingsPage(s.name))
-            }
+            fun open(s: Section) { if (s == Section.EXTENSIONS) Nav.select(Tab.EXTENSIONS) else selected = s }
             if (query.isNotBlank()) {
                 val found = remember(query) { searchSettings(query) }
                 if (found.isEmpty()) Text("Nothing in Settings matches \"${query.trim()}\"", style = MaterialTheme.typography.bodyMedium,
                     color = Palette.muted, modifier = Modifier.padding(12.dp))
                 found.forEach { (name, s) ->
                     Row(Modifier.fillMaxWidth().card(RoundedCornerShape(10.dp), focusScale = 1.02f) { open(s) }
-                        .background(if (wide && s == selected) Palette.accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(10.dp)).padding(12.dp),
+                        .background(if (s == selected) Palette.accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(10.dp)).padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(s.icon, null, tint = Palette.muted)
                         Column(Modifier.weight(1f).padding(start = 14.dp)) {
                             Text(name, style = MaterialTheme.typography.titleMedium)
                             if (name != s.title) Text("in ${s.title}", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
                         }
-                        if (!wide) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Palette.muted)
                     }
                 }
             } else Section.entries.forEach { s ->
-                val on = wide && s == selected
+                val on = s == selected
                 Row(
                     Modifier.fillMaxWidth().then(if (on) Modifier.focusRequester(selectedRow) else Modifier).card(RoundedCornerShape(10.dp), focusScale = 1.02f) {
                         open(s)
@@ -224,17 +220,14 @@ private fun SettingsScreenContent() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(s.icon, null, tint = if (on) Palette.accent else Palette.muted)
-                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text(s.title, style = MaterialTheme.typography.titleMedium)
-                        if (!wide) Text(s.text, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (!wide) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Palette.muted)
+                    Text(s.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 14.dp))
+                    if (s == Section.APPEARANCE && !io.github.sherazi5110.cloudstream.Extras.open) Icon(Icons.Filled.Lock, "Locked", tint = Palette.muted, modifier = Modifier.size(18.dp))
                 }
             }
         }
         // TV: ↑/↓ move one line at a time inside the section (the usual search skipped lines).
         var area by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-        if (wide) Column(content.weight(1f).fillMaxHeight()
+        Column(content.weight(1f).fillMaxHeight()
             .onGloballyPositioned { area = it.boundsInRoot() }
             .onPreviewKeyEvent { e ->
                 val k = e.nativeKeyEvent.keyCode
@@ -249,13 +242,80 @@ private fun SettingsScreenContent() {
     }
 }
 
+/** The phone's Settings: who's watching, Extensions, and the sections in groups; the field finds any setting by its name. */
+@Composable
+private fun PhoneSettings() {
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val edge = phoneEdge
+    fun open(s: Section) { if (s == Section.EXTENSIONS) Nav.select(Tab.EXTENSIONS) else Nav.open(Screen.SettingsPage(s.name)) }
+    val groups = listOf(
+        "Sources" to listOf(Section.PROVIDERS, Section.METADATA),
+        "Watching and listening" to listOf(Section.PLAYER, Section.LIVETV, Section.MUSIC, Section.YOUTUBE),
+        "Personal" to listOf(Section.PROFILES, Section.APPEARANCE, Section.HIDDEN),
+        "Sync and devices" to listOf(Section.WETRAKR, Section.TRACKING, Section.REMOTE),
+        "App" to listOf(Section.GENERAL, Section.BACKUP, Section.NETWORK, Section.LOGS, Section.ABOUT),
+    )
+    // A section added later and left out above still shows.
+    val rest = Section.entries - groups.flatMap { it.second }.toSet() - Section.EXTENSIONS
+    PhonePage(Unit, header = { PhoneTitle("Settings", back = true) }) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = edge).padding(top = 4.dp, bottom = 20.dp + LocalBottomInset.current)) {
+            PhoneField(query, { query = it }, "Search settings")
+            if (query.isNotBlank()) {
+                val found = remember(query) { searchSettings(query) }
+                if (found.isEmpty()) Text("No setting matches. Try another word.", style = MaterialTheme.typography.bodyLarge, color = Palette.muted, modifier = Modifier.padding(vertical = 20.dp))
+                else PhoneGroup(Modifier.padding(top = 16.dp)) { found.forEach { (name, s) -> SettingsRow(s.icon, name, if (name != s.title) "in ${s.title}" else s.text) { open(s) } } }
+                return@Column
+            }
+            val me = ProfileUi.current
+            Row(Modifier.padding(top = 16.dp).fillMaxWidth().card(RoundedCornerShape(20.dp), focusScale = 1f) { ProfileUi.picker = true }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(me.avatar, 56.dp)
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(me.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("Switch profile", style = MaterialTheme.typography.bodyMedium)
+                }
+                Icon(PhoneIcons.Next, null, tint = Palette.muted, modifier = Modifier.size(20.dp))
+            }
+            val version by PluginManager.version.collectAsState()
+            val installed = remember(version) { PluginManager.installed().size }
+            val repositories = remember(version) { io.github.sherazi5110.cloudstream.RepositoryManager.getRepositories().size }
+            val blue = Palette.extensionsCard
+            Row(Modifier.padding(top = 14.dp).fillMaxWidth().card(RoundedCornerShape(20.dp), focusScale = 1f) { open(Section.EXTENSIONS) }
+                .background(blue, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(PhoneIcons.Extension, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    Text("Extensions", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Color.White)
+                    Text(if (installed == 0 && repositories == 0) "Repositories, Stremio add-ons, Nuvio plugins"
+                        else "$installed installed from $repositories ${if (repositories == 1) "repository" else "repositories"}", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFDCE7FF))
+                }
+                Icon(PhoneIcons.Next, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            (groups + listOfNotNull(rest.takeIf { it.isNotEmpty() }?.let { "More" to it })).forEach { (title, sections) ->
+                Text(title, style = MaterialTheme.typography.labelLarge, color = Palette.muted, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp, start = 4.dp))
+                PhoneGroup { sections.forEach { s -> SettingsRow(s.icon, s.title, s.text, locked = s == Section.APPEARANCE && !io.github.sherazi5110.cloudstream.Extras.open) { open(s) } } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsRow(icon: ImageVector, title: String, text: String, locked: Boolean = false, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().card(RoundedCornerShape(14.dp), focusScale = 1f, onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Palette.accentText, modifier = Modifier.size(24.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(text, style = MaterialTheme.typography.bodySmall)
+        }
+        Icon(if (locked) Icons.Filled.Lock else PhoneIcons.Next, if (locked) "Locked" else null, tint = Palette.muted, modifier = Modifier.size(18.dp))
+    }
+}
+
 /** Portrait: one section on its own page. */
 @Composable
 fun SettingsPageScreen(screen: Screen.SettingsPage) {
     val section = Section.valueOf(screen.section)
     TvCalmScroll { Column(Modifier.fillMaxSize()) {
         BackBar(section.title)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) { SectionContent(section) }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (isWide) 16.dp else phoneEdge, vertical = 8.dp).padding(bottom = 16.dp)) { SectionContent(section) }
     } }
 }
 
@@ -265,7 +325,8 @@ private fun SectionContent(s: Section) {
         Section.EXTENSIONS -> Unit
         Section.PROFILES -> ProfilesSection()
         Section.HIDDEN -> HiddenTitlesSection()
-        Section.APPEARANCE -> AppearanceSection()
+        Section.APPEARANCE -> if (io.github.sherazi5110.cloudstream.Extras.open) AppearanceSection()
+            else { LockedAppearance(); LanguageChoice(); LayoutChoice(); TabsChoice(); MemoryChoice() }
         Section.PLAYER -> PlayerSection()
         Section.LIVETV -> LiveTvSection()
         Section.MUSIC -> MusicSettings()
@@ -328,6 +389,39 @@ private fun ProfilesSection() {
     }
 }
 
+/** The app's font: each one is shown in itself. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun FontChoice() {
+    val scope = rememberCoroutineScope()
+    val pick = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocument()) { uri: android.net.Uri? ->
+        uri ?: return@rememberLauncherForActivityResult
+        scope.launch {
+            withContext(Dispatchers.IO) { runCatching { AppFont.add(uri) } }
+                .onSuccess { AppFont.useOwn() }.onFailure { App.toast(it.message ?: "Couldn't read that font") }
+        }
+    }
+    fun choose() = runCatching { pick.launch(arrayOf("*/*")) }.onFailure { App.toast("This device has no file chooser") }
+    Heading("Font")
+    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        AppFont.Choice.entries.forEach { c ->
+            val on = AppFont.choice == c; val empty = c == AppFont.Choice.OWN && AppFont.ownName == null
+            val shape = RoundedCornerShape(14.dp)
+            Column(Modifier.card(shape) { if (empty) choose() else AppFont.choose(c) }.background(if (on) Palette.accent.copy(alpha = 0.22f) else Palette.surfaceHigh, shape)
+                .then(if (on) Modifier.border(2.dp, Palette.accent, shape) else Modifier).width(150.dp).padding(12.dp)) {
+                Text(if (empty) "+" else "Aa \u0627\u0628\u062c 12", fontFamily = AppFont.family(c) ?: appOwnFont, fontSize = 20.sp, lineHeight = 28.sp, maxLines = 1, color = Palette.text)
+                Text(if (c == AppFont.Choice.OWN) AppFont.ownName ?: "Your own font" else c.label, style = MaterialTheme.typography.labelMedium, fontFamily = appOwnFont, maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
+    if (AppFont.ownName != null) Row(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        PillButton("Choose another file", null, primary = false, compact = true) { choose() }
+        PillButton("Remove it", null, primary = false, compact = true) { AppFont.removeOwn() }
+    }
+    Hint("Every font is sized to fit the app, so buttons and lists stay as they are. Your own: a .ttf or .otf file. Letters a font doesn't have come from the device.")
+}
+
 @Composable
 private fun AppearanceSection() {
     var intro by remember { mutableStateOf(Settings.startupAnimation) }
@@ -349,10 +443,8 @@ private fun AppearanceSection() {
         SwitchRow("Play icon on the selected poster", "A ▶ in the middle of the poster the remote is on, as before 13.1.", playIcon) {
             playIcon = it; Settings.posterPlayIcon = it }
     }
-    Heading("Language")
-    ChoiceChips(io.github.sherazi5110.cloudstream.I18n.languages.keys.toList(), { io.github.sherazi5110.cloudstream.I18n.languages.getValue(it) },
-        { it == Settings.appLanguage }) { io.github.sherazi5110.cloudstream.I18n.change(it) }
-    Hint("The app's own words. Titles, plots and extension names come from the extensions.")
+    LanguageChoice()
+    FontChoice()
     ThemeSettings()
     Heading("Logo")
     // The goat: a rainbow, or the accent colour.
@@ -371,6 +463,28 @@ private fun AppearanceSection() {
         }
     }
     Hint("Each profile has its own look. The start animation and the offline goat follow the logo.")
+    LayoutChoice()
+    Heading("Home")
+    var slider by remember { mutableStateOf(Settings.heroSlider) }
+    SwitchRow("Banner turns through the top titles on its own", "Off: it stays put; you can still turn it with ◀ ▶ or a swipe.", slider) { slider = it; Settings.heroSlider = it }
+    var spoiler by remember { mutableStateOf(Settings.antiSpoiler) }
+    SwitchRow("Anti-spoiler", "Hide pictures and descriptions of episodes you haven't watched.", spoiler) { spoiler = it; Settings.antiSpoiler = it }
+    TabsChoice()
+    MemoryChoice()
+}
+
+/** The language of the app's own words. */
+@Composable
+private fun LanguageChoice() {
+    Heading("Language")
+    ChoiceChips(io.github.sherazi5110.cloudstream.I18n.languages.keys.toList(), { io.github.sherazi5110.cloudstream.I18n.languages.getValue(it) },
+        { it == Settings.appLanguage }) { io.github.sherazi5110.cloudstream.I18n.change(it) }
+    Hint("The app's own words. Titles, plots and extension names come from the extensions.")
+}
+
+/** Phone or TV layout, and the text size. */
+@Composable
+private fun LayoutChoice() {
     Heading("Layout")
     var layout by remember { mutableStateOf(Settings.layout) }
     val auto = if (App.detectTv()) "TV" else "Phone"
@@ -381,11 +495,11 @@ private fun AppearanceSection() {
     Heading("Text size")
     ChoiceChips(listOf(0.85f, 1f, 1.15f, 1.3f), { when (it) { 0.85f -> "Small"; 1f -> "Default"; 1.15f -> "Large"; else -> "Largest" } },
         { it == TextSize.scale }) { TextSize.scale = it; Settings.textScale = it }
-    Heading("Home")
-    var slider by remember { mutableStateOf(Settings.heroSlider) }
-    SwitchRow("Banner turns through the top titles on its own", "Off: it stays put; you can still turn it with ◀ ▶ or a swipe.", slider) { slider = it; Settings.heroSlider = it }
-    var spoiler by remember { mutableStateOf(Settings.antiSpoiler) }
-    SwitchRow("Anti-spoiler", "Hide pictures and descriptions of episodes you haven't watched.", spoiler) { spoiler = it; Settings.antiSpoiler = it }
+}
+
+/** Which tabs show. */
+@Composable
+private fun TabsChoice() {
     Heading("Tabs")
     var yt by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.showYouTube) }
     SwitchRow("YouTube tab", "YouTube without ads, inside the app. Off hides the tab.", yt) {
@@ -412,7 +526,11 @@ private fun AppearanceSection() {
         sports = it; io.github.sherazi5110.cloudstream.Settings.showSports = it
         if (!it && Nav.tab == Tab.SPORTS) Nav.select(Tab.HOME)
     }
+}
 
+/** How much memory the app allows itself. */
+@Composable
+private fun MemoryChoice() {
     // How much memory the app allows itself: TV sticks and 1–2 GB phones stay smooth on Saver.
     Heading("Memory use")
     var memMode by remember { mutableStateOf(Settings.memoryMode) }
@@ -453,10 +571,38 @@ private fun AppearanceSection() {
 @Composable
 private fun PlayerSection() {
     Heading("When you press Play")
-    var autoPlay by remember { mutableStateOf(Settings.autoPlay) }
-    ChoiceChips(listOf(true, false), { if (it) "Start the best source automatically" else "Let me choose the source" }, { it == autoPlay }) {
-        autoPlay = it; Settings.autoPlay = it
+    var playStart by remember { mutableStateOf(Settings.playStart) }
+    ChoiceChips(listOf("CHOOSE", "LANGUAGE", "BEST"), { when (it) { "BEST" -> "Start the best source"; "LANGUAGE" -> "Start in my language"; else -> "Let me choose the source" } }, { it == playStart }) {
+        playStart = it; Settings.playStart = it
     }
+    var audio by remember { mutableStateOf(Settings.audioLanguage) }
+    Hint(when (playStart) {
+        "BEST" -> "The first source in the order below starts by itself; Sources in the player lists the others."
+        "LANGUAGE" -> if (audio.isBlank()) "Choose your language below: until then the sources open." else
+            "A source in your language starts by itself. When none says it's in your language, the sources open."
+        else -> "The sources open: pick one, or look in your other extensions and add-ons."
+    } + " The next episode goes on by itself with the same source.")
+    Heading("Language, quality and subtitles")
+    PreferredLanguages("Language", audio, "Any") { audio = it; Settings.audioLanguage = it }
+    Hint("Sources in your first language are at the top, then your second. In a source with several audio tracks your first language is picked, else your second.")
+    var quality by remember { mutableStateOf(Settings.preferredQuality) }
+    Text("Quality on top", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+    ChoiceChips(listOf(0, 2160, 1440, 1080, 720, 480), { when (it) { 0 -> "Best"; 2160 -> "4K"; else -> "${it}p" } }, { it == quality }) { quality = it; Settings.preferredQuality = it }
+    Hint(if (quality == 0) "The highest quality comes first." else "${if (quality == 2160) "4K" else "${quality}p"} comes first, then lower qualities" + (if (quality == 2160) "." else ", then higher ones."))
+    var subStart by remember { mutableStateOf(Settings.subtitleStart) }
+    var subs by remember { mutableStateOf(Settings.subtitleLanguage) }
+    Text("Subtitles when a video starts", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 12.dp))
+    ChoiceChips(listOf("OFF", "LANGUAGE", "VIDEO"), { when (it) { "OFF" -> "Off"; "LANGUAGE" -> "In my language"; else -> "As the video has them" } }, { it == subStart }) {
+        subStart = it; Settings.subtitleStart = it
+        // Something to begin with: the device's language.
+        if (it == "LANGUAGE" && subs.isBlank()) { subs = java.util.Locale.getDefault().language.ifBlank { "en" }; Settings.subtitleLanguage = subs }
+    }
+    if (subStart == "LANGUAGE") {
+        PreferredLanguages("Subtitles", subs, "None") { subs = it; Settings.subtitleLanguage = it }
+        var online by remember { mutableStateOf(Settings.subtitleOnline) }
+        SwitchRow("Find them online when the source has none", "Searches OpenSubtitles for your languages, in the same order.", online) { online = it; Settings.subtitleOnline = it }
+    }
+    Hint("What you pick while watching a series is kept for its next episodes.")
     Heading("Player engine")
     Hint("Which player plays each kind of source. ExoPlayer is the official CloudStream app's player (extensions are made for it); " +
         "VLC plays almost anything. If one can't play a source, the other is tried before another source. You can also switch while watching (the player's engine button).")
@@ -508,8 +654,6 @@ private fun PlayerSection() {
     Hint("On slow internet, load more ahead (3 or 5 minutes) and start a little later: the video pauses less. On an old or " +
         "low-memory device keep the memory small; the time ahead is cut to what fits (a 4K stream takes about 3 MB a second). " +
         "If a video keeps stopping to load, the player suggests a lower quality or another source.")
-    Hint(if (autoPlay) "The best source (closest to your preferred quality) starts by itself; Sources in the player lists the others."
-        else "The sources list opens, with a search box and language and quality filters: pick the one you want.")
     Heading("Playback")
     var next by remember { mutableStateOf(Settings.autoPlayNext) }
     SwitchRow("Play the next episode automatically", "Counts down from the credits; Cancel stays on this episode", next) { next = it; Settings.autoPlayNext = it }
@@ -517,9 +661,7 @@ private fun PlayerSection() {
     SwitchRow("Skip intro buttons (anime)", "Intro, recap and credits times from AniSkip", skipBtns) { skipBtns = it; Settings.skipButtons = it }
     var autoSkip by remember { mutableStateOf(Settings.autoSkip) }
     SwitchRow("Skip intros automatically (anime)", null, autoSkip) { autoSkip = it; Settings.autoSkip = it }
-    Heading("Preferred quality")
-    var quality by remember { mutableStateOf(Settings.preferredQuality) }
-    ChoiceChips(listOf(0, 2160, 1080, 720, 480), { if (it == 0) "Best" else "${it}p" }, { it == quality }) { quality = it; Settings.preferredQuality = it }
+    Heading("Finding sources")
     var prepare by remember { mutableStateOf(Settings.prepareSources) }
     SwitchRow("Find sources before you press Play", "When a title's page opens, its sources are looked up in the background, so Play starts sooner. Found sources are kept for 20 minutes.", prepare) { prepare = it; Settings.prepareSources = it }
     Heading("HDR")
@@ -532,24 +674,6 @@ private fun PlayerSection() {
     Heading("Wait for sources")
     var timeout by remember { mutableStateOf(Settings.sourcesTimeoutSeconds) }
     ChoiceChips(listOf(30, 60, 90, 120), { "$it s" }, { it == timeout }) { timeout = it; Settings.sourcesTimeoutSeconds = it }
-    Heading("Audio language")
-    var audio by remember { mutableStateOf(Settings.audioLanguage) }
-    LanguageChips(audio) { audio = it; Settings.audioLanguage = it }
-    OutlinedTextField(audio, { audio = it; Settings.audioLanguage = it }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp),
-        label = { Text("Or type codes, in order, e.g. hi,en") })
-    Hint("Sources whose names say this language (\"Hindi\", \"Dual audio [Hindi + English]\") come first, and in a source with several " +
-        "audio tracks this one is picked. Leave empty for the stream's default.")
-    Heading("Subtitles")
-    var subs by remember { mutableStateOf(Settings.subtitleLanguage) }
-    LanguageChips(subs) { subs = it; Settings.subtitleLanguage = it }
-    OutlinedTextField(subs, { subs = it; Settings.subtitleLanguage = it.trim() }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp),
-        label = { Text("Or type codes, in order, e.g. en or ar,en") })
-    Hint("In your order: the first language found is turned on (in the video, else the source's subtitles), otherwise the next one. " +
-        "Online subtitles (OpenSubtitles, no account) are also in the player's Subtitles menu.")
-    var online by remember { mutableStateOf(Settings.subtitleOnline) }
-    SwitchRow("Find them online when the source has none", "Searches OpenSubtitles for your languages, in the same order.", online) {
-        online = it; Settings.subtitleOnline = it
-    }
     Heading("Sound")
     var level by remember { mutableStateOf(Settings.levelAudio) }
     SwitchRow("Even out loud and quiet sounds", "Quieter music and explosions, clearer voices: good on TVs and at night. Also in the player's Audio menu.", level) {
@@ -710,6 +834,10 @@ internal fun MusicChoices() {
 /** Settings → YouTube. */
 @Composable
 internal fun YouTubeSettings() {
+    io.github.sherazi5110.cloudstream.yt.YtHidden.ids.size.takeIf { it > 0 }?.let { n ->
+        Heading("Hidden videos")
+        PillButton("Show the hidden videos again ($n)", null, primary = false, compact = true) { io.github.sherazi5110.cloudstream.yt.YtHidden.showAgain() }
+    }
     var yt by remember { mutableStateOf(Settings.showYouTube) }
     SwitchRow("YouTube tab", "Off hides the tab.", yt) {
         yt = it; Settings.showYouTube = it
@@ -802,7 +930,7 @@ private fun LiveTvSection() {
         OutlinedTextField(pass, { pass = it }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 8.dp), label = { Text("Password") },
             visualTransformation = PasswordVisualTransformation())
     }
-    Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         PillButton("Add", Icons.Filled.Add, compact = true) {
             if (url.isBlank() || busy) return@PillButton
             busy = true
@@ -813,14 +941,14 @@ private fun LiveTvSection() {
                     .onFailure { App.toast(it.message ?: "Couldn't add that source") }
             }
         }
-        if (kind == LiveTv.Kind.M3U) PillButton("Choose a file", Icons.Filled.FolderOpen, primary = false, compact = true, modifier = Modifier.padding(start = 10.dp)) {
+        if (kind == LiveTv.Kind.M3U) PillButton("Choose a file", Icons.Filled.FolderOpen, primary = false, compact = true) {
             if (!busy) runCatching { pickFile.launch(arrayOf("*/*")) }.onFailure { App.toast("No file picker on this device") }
         }
         if (busy) Spinner(Modifier.padding(start = 12.dp).size(28.dp))
     }
     if (kind == LiveTv.Kind.M3U) Hint("Or choose a playlist file (.m3u, .m3u8) saved on this device.")
     // No typing with the remote: scan the QR code with a phone and paste the playlist link there.
-    PillButton("Add from phone (scan a QR code)", Icons.Filled.PhoneAndroid, Modifier.padding(top = 10.dp), primary = false, compact = true) {
+    PillButton(if (isWide) "Add from phone (scan a QR code)" else "Add from phone", Icons.Filled.PhoneAndroid, Modifier.padding(top = 10.dp), primary = false, compact = true) {
         Nav.open(Screen.AddFromPhone)
     }
     if (kind == LiveTv.Kind.M3U && LiveTv.isIptvOrgIndex(url)) Hint("That's iptv-org's whole list: 10,000+ channels from every country, and many play only in " +
@@ -833,7 +961,7 @@ private fun LiveTvSection() {
         java.util.Locale.getISOCountries().map { it to LiveTv.countryName(it) }.sortedBy { it.second }
     }
     Hint("From iptv-org, the open list of publicly available channels. Region-locked channels from your own country play; dead links can be hidden with Check channels on the Live TV page.")
-    Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box {
             PillButton(LiveTv.countryName(pickCountry) + " ▾", null, primary = false, compact = true) { countryMenu = true }
             androidx.compose.material3.DropdownMenu(countryMenu, { countryMenu = false }, Modifier.heightIn(max = 420.dp)) {
@@ -842,7 +970,7 @@ private fun LiveTvSection() {
                 }
             }
         }
-        PillButton("Add its channels", Icons.Filled.Add, compact = true, modifier = Modifier.padding(start = 10.dp)) {
+        PillButton("Add its channels", Icons.Filled.Add, compact = true) {
             if (busy) return@PillButton
             busy = true
             scope.launch {
@@ -1038,11 +1166,16 @@ private fun AboutSection() {
         com.lagradost.cloudstream3.CloudStreamApp.openBrowser("https://www.reddit.com/r/StreamGoatplayer/", context.findActivity())
     }
     // Scan with a phone (on a TV there's no PayPal or Telegram app); tap or OK opens the link on this device.
-    androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+    if (isWide) androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 16.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
         QrCard("Donate with PayPal", "Support Stream Goat", PAYPAL_URL, "Donate")
         QrCard("Join us on Telegram", "News, test builds and help", TELEGRAM_URL, "Join")
+    } else Row(Modifier.padding(top = 16.dp, bottom = 4.dp).fillMaxWidth().height(androidx.compose.foundation.layout.IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        QrCard("Donate with PayPal", "Support Stream Goat", PAYPAL_URL, "Donate", Modifier.weight(1f).fillMaxHeight())
+        QrCard("Join us on Telegram", "News, test builds and help", TELEGRAM_URL, "Join", Modifier.weight(1f).fillMaxHeight())
     }
+    if (io.github.sherazi5110.cloudstream.Extras.open) Hint("Premium features are unlocked. Thank you for joining!")
+    else PillButton("Unlock premium features (free)", Icons.Filled.Lock, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) { ExtrasUi.ask() }
     // A problem without a crash: GitHub's new-issue page with the device and version filled in (a QR code on TVs).
     PillButton("Report a glitch or problem", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
         // From Settings there's no screen to picture: the last steps say where it happened.
@@ -1057,26 +1190,27 @@ private fun AboutSection() {
             shake = it; io.github.sherazi5110.cloudstream.Settings.shakeToReport = it
         }
     }
+    Hint("© 2026–2027 Syed Ali Hamza: Stream Goat's own design, interface and code. Built on CloudStream and other free software, © their authors.")
     Hint("GPL-3.0. Extensions and their content come from third parties; this app hosts nothing.")
-    Hint("Profile avatars from DiceBear (dicebear.com): Adventurer and Lorelei by Lisa Wischofsky, Big Smile by Ashley Seo, Micah by Micah Lanier, Personas by Draftbit (CC BY 4.0; Lorelei CC0), Notionists by Zoish (CC0), Avataaars by Pablo Stanley (free for any use).")
 }
 
 internal const val PAYPAL_URL = "https://www.paypal.com/qrcodes/p2pqrc/NA5XLSRVHXYHS"
-internal const val TELEGRAM_URL = "https://t.me/+dZfZN0ta25lkZjU1"
+internal const val TELEGRAM_URL = "https://t.me/+ImOETIeVhZtmMTFl"
 
 /** A link as a QR code to scan with a phone, with its name under it; selecting it opens the link here. */
 @Composable
-private fun QrCard(title: String, text: String, url: String, action: String) {
+private fun QrCard(title: String, text: String, url: String, action: String, modifier: Modifier = Modifier.width(210.dp)) {
     val context = LocalContext.current
     val qr = remember(url) { qrBitmap(url, 360).asImageBitmap() }
     val shape = RoundedCornerShape(16.dp)
-    Column(Modifier.width(if (isWide) 210.dp else 156.dp).card(shape, focusScale = 1.03f) {
+    Column(modifier.card(shape, focusScale = 1.03f) {
             com.lagradost.cloudstream3.CloudStreamApp.openBrowser(url, context.findActivity())
         }.background(Palette.pane(0.6f), shape).border(1.dp, Color.White.copy(alpha = 0.08f), shape).padding(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
-        androidx.compose.foundation.Image(qr, title, Modifier.size(if (isWide) 170.dp else 124.dp).clip(RoundedCornerShape(10.dp)))
-        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 10.dp))
+        androidx.compose.foundation.Image(qr, title, (if (isWide) Modifier.size(170.dp) else Modifier.fillMaxWidth().aspectRatio(1f)).clip(RoundedCornerShape(10.dp)))
+        Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, textAlign = androidx.compose.ui.text.style.TextAlign.Center, modifier = Modifier.padding(top = 10.dp))
         Text(text, style = MaterialTheme.typography.bodySmall, color = Palette.muted, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+        if (!isWide) Spacer(Modifier.weight(1f))
         // Phones and tablets: a button to open the link here (scanning a code on your own screen isn't possible).
         if (!isTv) PillButton(action, null, compact = true, modifier = Modifier.padding(top = 10.dp)) {
             com.lagradost.cloudstream3.CloudStreamApp.openBrowser(url, context.findActivity())
@@ -1113,26 +1247,43 @@ private fun TorrentSettings() {
     }
 }
 
-/** Common languages as chips that add or remove their code in a "hi,en" setting (order kept). */
+private val languageCodes = listOf("en", "hi", "ur", "ar", "es", "fr", "de", "it", "pt", "tr", "ru", "ja", "ko", "zh", "ta", "te", "ml", "kn", "bn", "pa", "mr", "gu",
+    "hr", "sr", "bs", "mk", "sl", "sq", "pl", "cs", "sk", "hu", "ro", "bg", "el", "nl", "sv", "no", "da", "fi", "uk", "fa", "he", "id", "ms", "vi", "th")
+
+/** Your first and second language of a "hi,en" setting, each picked from a row; more, or rarer ones, can be typed. */
 @Composable
-private fun LanguageChips(value: String, onChange: (String) -> Unit) {
-    // distinct: a code typed twice ("hi,en,hi" while reordering) would repeat a chip's key and close the app.
-    val chosen = value.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }.distinct()
-    // The chosen ones first, in your order (numbered), then the rest.
-    val all = listOf("en", "hi", "ur", "ar", "es", "fr", "de", "it", "pt", "tr", "ru", "hr", "sr", "bs", "mk", "sl", "sq", "pl", "cs",
-        "sk", "hu", "ro", "bg", "el", "nl", "sv", "no", "da", "fi", "uk", "fa", "he", "ta", "te", "ml", "bn", "pa", "ja", "ko", "zh",
-        "id", "ms", "vi", "th")
-    val codes = chosen.filter { it in all } + all.filterNot { it in chosen }
-    androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
-        items(codes.size, key = { codes[it] }) { i ->
-            val code = codes[i]
-            val on = code in chosen || io.github.sherazi5110.cloudstream.Engine.languageName(code).lowercase() in chosen
-            val rank = chosen.indexOf(code).takeIf { it >= 0 }?.let { "${it + 1}. " } ?: ""
-            Chip(rank + io.github.sherazi5110.cloudstream.Engine.languageName(code), on) {
-                onChange((if (on) chosen.filterNot { it == code } else chosen + code).joinToString(","))
+internal fun PreferredLanguages(what: String, value: String, none: String, onChange: (String) -> Unit) {
+    val name = { code: String -> io.github.sherazi5110.cloudstream.Engine.languageName(code) }
+    val chosen = value.split(',').map { it.trim() }.filter { it.isNotBlank() }.distinctBy { name(it) }
+    @Composable
+    fun row(title: String, place: Int) {
+        val now = chosen.getOrNull(place)
+        // The one chosen when the page opened is near the start; the row doesn't jump as you pick.
+        val codes = remember { (listOfNotNull(now?.takeIf { it in languageCodes }) + languageCodes).distinct() }
+        val offered = codes.filter { c -> place == 0 || name(c) != name(chosen[0]) }
+        Text(title, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(top = 10.dp))
+        androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 6.dp)) {
+            item(key = "none") { Chip(if (place == 0) none else "None", now == null) { onChange(chosen.take(place).joinToString(",")) } }
+            // One that was typed.
+            if (now != null && offered.none { name(it) == name(now) }) item(key = "own") { Chip(name(now), true) { } }
+            items(offered.size, key = { offered[it] }) { i ->
+                val code = offered[i]
+                Chip(name(code), now != null && name(now) == name(code)) {
+                    // Picking the second as the first: they change places rather than being there twice.
+                    val list = chosen.toMutableList()
+                    val before = list.indexOfFirst { name(it) == name(code) }
+                    if (before >= 0 && place < list.size) list[before] = list[place]
+                    if (place < list.size) list[place] = code else list += code
+                    onChange(list.distinctBy { name(it) }.joinToString(","))
+                }
             }
         }
     }
+    row("$what: first choice", 0)
+    if (chosen.isNotEmpty()) row("$what: second choice", 1)
+    if (chosen.size > 2) Hint("Then: " + chosen.drop(2).joinToString(", ") { name(it) })
+    if (chosen.isNotEmpty()) OutlinedTextField(value, { onChange(it) }, singleLine = true, modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(top = 4.dp),
+        label = { Text("More languages: type codes in order, e.g. hi,en,ta") })
 }
 
 

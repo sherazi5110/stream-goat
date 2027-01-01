@@ -4,6 +4,13 @@ import com.lagradost.cloudstream3.LoadResponse
 import com.lagradost.cloudstream3.MainAPI
 import com.lagradost.cloudstream3.SearchResponse
 import io.github.sherazi5110.cloudstream.App
+import io.github.sherazi5110.cloudstream.CloudApi
+import io.github.sherazi5110.cloudstream.Downloads
+import io.github.sherazi5110.cloudstream.LiveApi
+import io.github.sherazi5110.cloudstream.LocalApi
+import io.github.sherazi5110.cloudstream.OfflineApi
+import io.github.sherazi5110.cloudstream.Settings
+import io.github.sherazi5110.cloudstream.yt.YouTubeApi
 import io.github.sherazi5110.cloudstream.Engine
 import io.github.sherazi5110.cloudstream.Library
 import io.github.sherazi5110.cloudstream.Playable
@@ -37,8 +44,17 @@ object Playback {
         }
     }
 
-    fun play(api: MainAPI, response: LoadResponse, playable: Playable, chooseSource: Boolean = false) =
-        Nav.open(Screen.Player(api, response, playable, chooseSource))
+    /** Opens the sources to pick one from, or (Settings → Player, and when there's only one video to play) starts the best. */
+    fun play(api: MainAPI, response: LoadResponse, playable: Playable, chooseSource: Boolean = opensSources() && hasChoice(api, playable)) =
+        Nav.open(Screen.Player(api, response, playable, chooseSource, languageOnly = !chooseSource && Settings.playStart == "LANGUAGE" && hasChoice(api, playable)))
+
+    /** Nothing may start by itself ("your language" without a language chosen neither). */
+    private fun opensSources() = Settings.playStart.let { it == "CHOOSE" || it == "LANGUAGE" && Settings.audioLanguage.isBlank() }
+
+    /** False for what has just one video: a file here, a download, your cloud's files, YouTube. */
+    private fun hasChoice(api: MainAPI, playable: Playable): Boolean =
+        api !is OfflineApi && api !is LocalApi && api !is CloudApi && api !is LiveApi && api !is YouTubeApi &&
+            runCatching { Downloads.localFile(api.name, playable.data) == null && Downloads.playableEarly(api.name, playable.data) == null }.getOrDefault(true)
 
     /** Play straight from a card or the banner: loads the title first. */
     fun playFrom(scope: CoroutineScope, item: SearchResponse) {

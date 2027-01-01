@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.semantics.clearAndSetSemantics
 
@@ -366,6 +367,8 @@ fun NetImage(
     placeholder: Boolean = true,
     /** The loaded picture (for its colours: "Colours from artwork"). */
     onImage: ((coil3.Image) -> Unit)? = null,
+    /** It loaded (what stood in for it can go). */
+    onShown: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     if (url.isNullOrBlank()) {
@@ -379,7 +382,7 @@ fun NetImage(
         }.build()
     }
     AsyncImage(model = request, contentDescription = null, contentScale = contentScale, alignment = alignment,
-        onSuccess = onImage?.let { cb -> { st: coil3.compose.AsyncImagePainter.State.Success -> cb(st.result.image) } },
+        onSuccess = if (onImage == null && onShown == null) null else { st: coil3.compose.AsyncImagePainter.State.Success -> onImage?.invoke(st.result.image); onShown?.invoke() },
         modifier = if (placeholder) modifier.background(Palette.surfaceHigh) else modifier)
 }
 
@@ -454,8 +457,8 @@ fun PosterCard(
         Text(
             // Always two lines tall: rows of one- and two-line titles changed height as they scrolled, which moved the
             // whole page up and down while moving along a row with the remote.
-            item.name, style = MaterialTheme.typography.titleSmall, maxLines = 2, minLines = 2, overflow = TextOverflow.Ellipsis,
-            color = if (selected) Palette.text else Palette.text.copy(alpha = 0.72f),
+            item.name, style = MaterialTheme.typography.titleSmall, maxLines = if (Palette.phone) 1 else 2, minLines = if (Palette.phone) 1 else 2, overflow = TextOverflow.Ellipsis,
+            color = if (selected || Palette.phone) Palette.text else Palette.text.copy(alpha = 0.72f),
             fontWeight = if (selected) androidx.compose.ui.text.font.FontWeight.Bold else null,
             // Screen readers: the poster above already says the title and opens it; this second, unclickable copy
             // made TalkBack stop on text that couldn't be opened (#120).
@@ -477,6 +480,23 @@ fun WideCard(
     onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit,
 ) {
+    // Phones: the title under the picture, the progress line inside it.
+    if (Palette.phone) {
+        val shape = RoundedCornerShape(14.dp)
+        Column(modifier.width(width).semantics(mergeDescendants = true) { contentDescription = "$title, $subtitle"; role = androidx.compose.ui.semantics.Role.Button }
+            .card(shape, onFocus = onFocus, onLongClick = onLongClick, onClick = onClick)) {
+            Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(shape)) {
+                NetImage(imageUrl, Modifier.fillMaxSize())
+                if (progress > 0f) {
+                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.7f))))
+                    PhoneProgress(progress, Modifier.align(Alignment.BottomCenter).padding(10.dp), color = Palette.chosen, track = Color.White.copy(alpha = 0.3f))
+                }
+            }
+            Text(title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp, start = 2.dp, end = 2.dp).clearAndSetSemantics { })
+            Text(subtitle.ifBlank { " " }, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 2.dp, end = 2.dp, bottom = 2.dp).clearAndSetSemantics { })
+        }
+        return
+    }
     Box(
         modifier.width(width).aspectRatio(16f / 9f)
             .card(onFocus = onFocus, onLongClick = onLongClick, selectFirst = true, onClick = onClick)
@@ -496,6 +516,7 @@ fun WideCard(
 
 @Composable
 fun ProgressLine(progress: Float, modifier: Modifier = Modifier) {
+    if (Palette.phone) return PhoneProgress(progress, modifier)
     Box(modifier.fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.25f))) {
         Box(Modifier.fillMaxWidth(progress.coerceIn(0f, 1f)).height(3.dp).background(Palette.accent))
     }
@@ -554,14 +575,21 @@ fun PillButton(
     Row(
         modifier
             .card(shape = shape, focusScale = 1f, onClick = onClick)
-            .then(if (primary) Modifier.background(Palette.accentBrush, shape) else Modifier.background(Color.White.copy(alpha = 0.16f), shape))
+            .then(when {
+                primary && Palette.phone -> Modifier.background(Palette.chosen, shape)
+                primary -> Modifier.background(Palette.accentBrush, shape)
+                Palette.phone -> Modifier.background(Palette.surfaceHigh, shape)
+                else -> Modifier.background(Color.White.copy(alpha = 0.16f), shape)
+            })
             .padding(horizontal = if (compact) 18.dp else 22.dp, vertical = if (compact) 9.dp else 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
-        val ink = if (primary) Palette.onAccent else Palette.text
+        val ink = if (!primary) Palette.text else if (Palette.phone) Palette.onChosen else Palette.onAccent
         icon?.let { Icon(it, null, tint = ink, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp)) }
-        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // A phone: a long name takes a second line rather than losing its end.
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = if (isTv || ' ' !in text) 1 else 2, overflow = TextOverflow.Ellipsis,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center)
     }
 }
 
@@ -583,14 +611,18 @@ fun Chip(
     Row(
         modifier
             .card(shape = shape, focusScale = 1f, onLongClick = onLongClick, onClick = onClick)
-            .then(if (selected) Modifier.background(Palette.accentBrush, shape)
-                else Modifier.background(Palette.surfaceHigh, shape).border(1.dp, Palette.outline.copy(alpha = 0.6f), shape))
-            .padding(horizontal = if (compact) 12.dp else 16.dp, vertical = if (compact) 6.dp else 9.dp),
+            // Phones: a white pill when chosen, plain when not, tall enough for a thumb.
+            .then(when {
+                Palette.phone -> Modifier.background(if (selected) Palette.chosen else Palette.surfaceHigh, shape).heightIn(min = if (compact) 40.dp else 44.dp)
+                selected -> Modifier.background(Palette.accentBrush, shape)
+                else -> Modifier.background(Palette.surfaceHigh, shape).border(1.dp, Palette.outline.copy(alpha = 0.6f), shape)
+            })
+            .padding(horizontal = if (compact && !Palette.phone) 12.dp else 16.dp, vertical = if (compact) 6.dp else 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val ink = if (selected) Palette.onAccent else Palette.text
+        val ink = if (!selected) Palette.text else if (Palette.phone) Palette.onChosen else Palette.onAccent
         icon?.let { Icon(it, null, tint = ink, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }
-        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink, maxLines = if (isTv || ' ' !in label) 1 else 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -600,7 +632,7 @@ fun RoundButton(icon: ImageVector, label: String, modifier: Modifier = Modifier,
     Box(
         modifier.size(size).card(CircleShape, focusScale = 1.08f, onClick = onClick)
             .then(if (selected) Modifier.background(Palette.accentBrush, CircleShape)
-                else Modifier.barGlass(CircleShape, elevation = 8)),
+                else if (Palette.phone) Modifier.background(Palette.surface.copy(alpha = 1f), CircleShape) else Modifier.barGlass(CircleShape, elevation = 8)),
         contentAlignment = Alignment.Center,
     ) { Icon(icon, label, tint = if (selected) Palette.onAccent else Palette.text, modifier = Modifier.size(size * 0.46f)) }
 }
@@ -627,7 +659,7 @@ fun Spinner(modifier: Modifier = Modifier) {
 fun EmptyState(title: String, text: String, modifier: Modifier = Modifier, button: String? = null, onButton: (() -> Unit)? = null) {
     Column(modifier.padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Logo(64.dp)
-        Text(title, style = MaterialTheme.typography.titleLarge)
+        Text(title, style = MaterialTheme.typography.titleLarge, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         Text(text, style = MaterialTheme.typography.bodyMedium, textAlign = androidx.compose.ui.text.style.TextAlign.Center)
         if (button != null && onButton != null) PillButton(button, null, Modifier.padding(top = 8.dp), onClick = onButton)
     }

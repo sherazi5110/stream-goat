@@ -1,6 +1,7 @@
 package io.github.sherazi5110.cloudstream.ui
 
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.focusRequester
@@ -24,7 +25,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -59,8 +59,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import io.github.sherazi5110.cloudstream.App
+import io.github.sherazi5110.cloudstream.NuvioPlugins
 import io.github.sherazi5110.cloudstream.PluginManager
 import io.github.sherazi5110.cloudstream.PluginWrapper
 import io.github.sherazi5110.cloudstream.RepositoryData
@@ -95,45 +98,36 @@ fun ExtensionsScreen() {
         }
     }
 
-    var stremio by remember { mutableStateOf(false) }
+    // 0 CloudStream extensions, 1 Stremio add-ons, 2 Nuvio plugins.
+    var kind by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(0) }
     var query by remember { mutableStateOf("") }
     val shownInstalled = remember(installed, query) { installed.filter { matches(query, it.name ?: it.internalName, it.internalName) } }
-    Column(Modifier.fillMaxSize().statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Extensions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-            if (busy) Spinner(Modifier.size(32.dp))
+    val phone = !isWide
+    val edge = if (phone) phoneEdge else 16.dp
+    fun fromFile() { runCatching { picker.launch(arrayOf("*/*")) }.onFailure { App.toast("This device has no file picker") } }
+    fun updateAll() {
+        busy = true
+        scope.launch {
+            val updated = withContext(Dispatchers.IO) { PluginManager.updateAll() }
+            busy = false
+            App.toast(if (updated.isEmpty()) "Everything is up to date" else "Updated ${updated.joinToString()}")
         }
-        // The two kinds as one segmented switch, apart from the buttons below it.
-        Row(Modifier.padding(horizontal = 16.dp).background(Palette.surface, RoundedCornerShape(50)).padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf("CloudStream extensions", "Stremio add-ons").forEachIndexed { i, label ->
-                val on = (i == 1) == stremio
-                Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) Palette.onAccent else Palette.muted,
-                    modifier = Modifier.card(RoundedCornerShape(50)) { stremio = i == 1 }
-                        .then(if (on) Modifier.background(Palette.accentBrush, RoundedCornerShape(50)) else Modifier).padding(horizontal = 18.dp, vertical = 9.dp))
-            }
-        }
-        Spacer(Modifier.height(18.dp))
-        if (stremio) { StremioTab(); return@Column }
-        LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            item {
-                // Wraps onto a second line on narrow phones.
-                FlowRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    }
+    val body: @Composable () -> Unit = body@{
+        if (kind == 1) { StremioTab(); return@body }
+        if (kind == 2) { NuvioTab(); return@body }
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = edge, end = edge, bottom = (if (phone) 20.dp else 32.dp) + LocalBottomInset.current), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (!phone) item {
+                // Wraps onto a second line on phones.
+                FlowRow(Modifier.padding(bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(if (isWide) 12.dp else 8.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     PillButton("Add repository", Icons.Filled.Add, compact = true) { adding = true }
                     PillButton("Add from phone", Icons.Filled.PhoneAndroid, primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
-                    PillButton("Update all", Icons.Filled.Refresh, primary = false, compact = true) {
-                        busy = true
-                        scope.launch {
-                            val updated = withContext(Dispatchers.IO) { PluginManager.updateAll() }
-                            busy = false
-                            App.toast(if (updated.isEmpty()) "Everything is up to date" else "Updated ${updated.joinToString()}")
-                        }
-                    }
-                    if (!isTv) PillButton("From file", Icons.Filled.FileOpen, primary = false, compact = true) { runCatching { picker.launch(arrayOf("*/*")) }.onFailure { App.toast("This device has no file picker") } }
+                    PillButton("Update all", Icons.Filled.Refresh, primary = false, compact = true) { updateAll() }
+                    if (!isTv) PillButton("From file", Icons.Filled.FileOpen, primary = false, compact = true) { fromFile() }
                 }
             }
             // Sites the person adds themselves, opened like an extension (the app ships none and doesn't check them).
-            item { SectionTitle("Repositories", Modifier.padding(top = 20.dp, bottom = 4.dp)) }
+            item { SectionTitle("Repositories", Modifier.padding(top = if (phone) 12.dp else 20.dp, bottom = 4.dp)) }
             if (repos.isEmpty()) item {
                 Text("Add a repository by its address, a cloudstreamrepo:// link or a shortcode, the same ones the official app accepts.",
                     style = MaterialTheme.typography.bodyMedium)
@@ -154,13 +148,17 @@ fun ExtensionsScreen() {
                 LaunchedEffect(PluginManager.loaded.size, installed.size) {
                     io.github.sherazi5110.cloudstream.Ping.start(PluginManager.loaded.values.flatMap { p -> p.providers.map { it.mainUrl to emptyMap<String, String>() } }, limit = 300)
                 }
-                Row(Modifier.fillMaxWidth().padding(top = 24.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    SectionTitle("Installed · ${installed.size}", Modifier.weight(1f))
+                // A small phone or large text: the buttons under the heading, which had no room beside them.
+                val under = phone && (smallPhone || androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f)
+                if (under) SectionTitle("Installed · ${installed.size}", Modifier.padding(top = 20.dp))
+                Row(Modifier.fillMaxWidth().padding(top = if (under) 8.dp else 24.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (!under) SectionTitle("Installed · ${installed.size}", Modifier.weight(1f))
                     // How fast each extension's site answers (#156).
                     if (installed.isNotEmpty()) PillButton("Ping", Icons.Filled.Refresh, primary = false, compact = true) {
                         io.github.sherazi5110.cloudstream.Ping.start(PluginManager.loaded.values.flatMap { p -> p.providers.map { it.mainUrl to emptyMap<String, String>() } },
                             force = true, limit = 300)
                     }
+                    if (phone && installed.isNotEmpty()) PillButton("Update all", null, Modifier.padding(start = 8.dp), primary = false, compact = true) { updateAll() }
                 }
             }
             if (installed.size > 6) item { ExtensionSearch(query) { query = it } }
@@ -211,6 +209,32 @@ fun ExtensionsScreen() {
                 }
             }
         }
+    }
+    if (phone) PhonePage(kind, header = {
+        PhoneTitle("Extensions", back = true) {
+            if (busy) Spinner(Modifier.size(28.dp))
+            // Stremio add-ons and Nuvio plugins are added with the field on their own page.
+            if (kind == 0) Box {
+                var menu by remember { mutableStateOf(false) }
+                PillButton("Add", PhoneIcons.Plus, compact = true) { menu = true }
+                androidx.compose.material3.DropdownMenu(menu, { menu = false }) {
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Add repository") }, onClick = { menu = false; adding = true })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("Add from phone") }, onClick = { menu = false; Nav.open(Screen.AddFromPhone) })
+                    androidx.compose.material3.DropdownMenuItem(text = { Text("From file") }, onClick = { menu = false; fromFile() })
+                }
+            }
+        }
+        KindSwitch(kind) { kind = it }
+        Spacer(Modifier.height(8.dp))
+    }) { body() }
+    else Column(Modifier.fillMaxSize().topSafe()) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Extensions", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            if (busy) Spinner(Modifier.size(32.dp))
+        }
+        KindSwitch(kind) { kind = it }
+        Spacer(Modifier.height(18.dp))
+        body()
     }
 
     if (adding) AddRepoDialog(PendingRepo.url.orEmpty(), onDismiss = { adding = false; PendingRepo.url = null }) { input ->
@@ -292,10 +316,10 @@ private fun ListRow(
         }
     }
     // A row that opens (a repository) keeps its buttons (delete) beside it, where → reaches them.
-    if (onClick != null) ActionRow(onClick, Modifier.fillMaxWidth(), RoundedCornerShape(12.dp), Palette.surface,
+    if (onClick != null) ActionRow(onClick, Modifier.fillMaxWidth(), RoundedCornerShape(if (Palette.phone) 18.dp else 12.dp), Palette.surface,
         androidx.compose.foundation.layout.PaddingValues(12.dp), actions = { trailing() }, content = body)
     else Row(
-        Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(12.dp)).padding(12.dp),
+        Modifier.fillMaxWidth().background(Palette.surface, RoundedCornerShape(if (Palette.phone) 18.dp else 12.dp)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         body()
@@ -313,6 +337,7 @@ private fun matches(query: String, vararg fields: String?): Boolean {
 
 @Composable
 private fun ExtensionSearch(query: String, hint: String = "Search extensions", onChange: (String) -> Unit) {
+    if (!isWide) return PhoneField(query, onChange, hint, Modifier.padding(vertical = 6.dp))
     OutlinedTextField(query, onChange, singleLine = true, placeholder = { Text(hint) },
         leadingIcon = { Icon(Icons.Filled.Search, null) },
         trailingIcon = { if (query.isNotEmpty()) IconAction(Icons.Filled.Close, "Clear") { onChange("") } },
@@ -349,7 +374,7 @@ fun RepositoryScreen(screen: Screen.Repository) {
         when {
             failed -> EmptyState("Couldn't read this repository", screen.url, Modifier.fillMaxWidth())
             plugins == null -> Spinner(Modifier.fillMaxWidth().height(200.dp))
-            else -> LazyColumn(contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            else -> LazyColumn(contentPadding = (if (isWide) 16.dp else phoneEdge).let { PaddingValues(start = it, end = it, bottom = 32.dp) }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item {
                     ExtensionSearch(query, "Search ${plugins.orEmpty().size} extensions (name, language, type)") { query = it }
                 }
@@ -406,7 +431,7 @@ fun RepositoryScreen(screen: Screen.Repository) {
 
 /** Stremio add-ons: install by manifest address (or stremio:// link); their catalogs join Home and Search. */
 @Composable
-private fun StremioTab() {
+internal fun StremioTab() {
     val scope = rememberCoroutineScope()
     var version by remember { mutableStateOf(0) }
     val addons = remember(version) { io.github.sherazi5110.cloudstream.StremioAddons.all() }
@@ -415,12 +440,17 @@ private fun StremioTab() {
     var importing by remember { mutableStateOf(false) }
     if (importing) StremioImportDialog(onClose = { importing = false }, onDone = { version++ })
     LaunchedEffect(addons) { io.github.sherazi5110.cloudstream.Ping.start(addons.map { it.url to emptyMap<String, String>() }) }
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = (if (isWide) 16.dp else phoneEdge).let { PaddingValues(start = it, end = it, top = 16.dp, bottom = 16.dp + LocalBottomInset.current) }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         item {
             Text("Add-ons are installed by the address of their manifest.json (or a stremio:// link). Streams from every add-on that has them " +
                 "play in the built-in player. Torrent add-ons such as Torrentio: sign in to your debrid service in Settings → Metadata & " +
                 "integrations → Debrid service (or set the add-on up with it at its configure page), or turn on Settings → Metadata & integrations → Torrent streaming.",
                 style = MaterialTheme.typography.bodySmall)
+            // Above the address box: from the box, ▼ would go past these small buttons to the wide rows below.
+            FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(if (isTv || isWide) "Import from my Stremio account" else "Import from Stremio", Icons.Filled.Download, primary = false, compact = true) { importing = true }
+                PillButton(if (isTv || isWide) "Add from phone (no typing)" else "Add from phone", Icons.Filled.PhoneAndroid, primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
+            }
             Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.tvKeyboard().weight(1f), placeholder = { Text("https://…/manifest.json") })
                 PillButton("Install", Icons.Filled.Download, Modifier.padding(start = 10.dp), compact = true) {
@@ -432,10 +462,6 @@ private fun StremioTab() {
                         r.onSuccess { App.toast("Installed ${it.manifest.name}"); url = ""; version++ }.onFailure { App.toast(it.message ?: "Not a Stremio add-on") }
                     }
                 }
-            }
-            FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillButton("Import from my Stremio account", Icons.Filled.Download, primary = false, compact = true) { importing = true }
-                PillButton("Add from phone (no typing)", Icons.Filled.PhoneAndroid, primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
             }
             if (busy) Spinner(Modifier.fillMaxWidth().height(48.dp))
         }
@@ -452,3 +478,105 @@ private fun StremioTab() {
         }
     }
 }
+
+/**
+ * CloudStream · Stremio · Nuvio as one segmented switch, apart from the buttons below it. On phones all three always
+ * fit side by side, with their short names; with room to spare they carry their full ones.
+ */
+@Composable
+internal fun KindSwitch(kind: Int, onPick: (Int) -> Unit) {
+    if (!isWide) return Segments(listOf("CloudStream", "Stremio", "Nuvio"), kind) { onPick(it) }
+    val full = isTv || androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
+    val names = if (full) listOf("CloudStream extensions", "Stremio add-ons", "Nuvio plugins") else listOf("CloudStream", "Stremio", "Nuvio")
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    // On phones large text grows only as far as the three have room for.
+    androidx.compose.runtime.CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+        androidx.compose.ui.unit.Density(density.density, if (full) density.fontScale else density.fontScale.coerceAtMost(1.1f))) {
+    Row(Modifier.padding(horizontal = 16.dp).then(if (full) Modifier else Modifier.fillMaxWidth()).background(Palette.surface, RoundedCornerShape(50)).padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        names.forEachIndexed { i, label ->
+            val on = i == kind
+            // Shared out by the length of the names, so the longest has room with large text too.
+            Text(label, style = MaterialTheme.typography.labelLarge, color = if (on) Palette.onAccent else Palette.muted, maxLines = 1, softWrap = false,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.then(if (full) Modifier else Modifier.weight(label.length + 4f)).card(RoundedCornerShape(50)) { onPick(i) }
+                    .then(if (on) Modifier.background(Palette.accentBrush, RoundedCornerShape(50)) else Modifier)
+                    .padding(horizontal = if (full) 18.dp else 6.dp, vertical = if (full) 9.dp else 11.dp))
+        }
+    }
+    }
+}
+
+/** Nuvio plugins: add a repository by its address, switch its plugins on and off. */
+@Composable
+internal fun NuvioTab() {
+    val scope = rememberCoroutineScope()
+    var version by remember { mutableStateOf(0) }
+    androidx.compose.runtime.DisposableEffect(Unit) {
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val stop = NuvioPlugins.onChange { main.post { version++ } }
+        onDispose { stop() }
+    }
+    val repos = remember(version) { NuvioPlugins.repos() }
+    var url by remember { mutableStateOf("") }
+    // What is being loaded: "" a new repository, else a repository's address.
+    var busy by remember { mutableStateOf<String?>(null) }
+    val open = remember { mutableStateMapOf<String, Boolean>() }
+    fun load(address: String, again: Boolean) {
+        if (address.isBlank() || busy != null) return
+        busy = if (again) address else ""
+        scope.launch {
+            val r = withContext(Dispatchers.IO) { runCatching { NuvioPlugins.add(address) } }
+            busy = null
+            r.onSuccess { App.toast(if (again) "${it.name} is up to date" else "Added ${it.name}: ${it.plugins.size} plugins"); if (!again) { url = ""; open[it.url] = true } }
+                .onFailure { App.toast(it.message ?: "Not a plugin repository") }
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = (if (isWide) 16.dp else phoneEdge).let { PaddingValues(start = it, end = it, top = 16.dp, bottom = 16.dp + LocalBottomInset.current) }, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        item {
+            Text("Nuvio plugins find streams for films and series. Add a plugin repository by its address; its streams then show in the source list of " +
+                "titles from Cinemeta, other Stremio catalogs and Discover. Stream Goat comes with no plugins and doesn't check them: add only ones you trust.",
+                style = MaterialTheme.typography.bodySmall)
+            // Above the address box: from the box, ▼ would go past these small buttons to the wide rows below.
+            FlowRow(Modifier.padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PillButton(if (isTv || isWide) "Add from phone (no typing)" else "Add from phone", Icons.Filled.PhoneAndroid, primary = false, compact = true) { Nav.open(Screen.AddFromPhone) }
+            }
+            Row(Modifier.padding(top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(url, { url = it }, singleLine = true, modifier = Modifier.tvKeyboard().weight(1f), placeholder = { Text("https://…/manifest.json") },
+                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(imeAction = androidx.compose.ui.text.input.ImeAction.Done),
+                    keyboardActions = androidx.compose.foundation.text.KeyboardActions(onDone = { load(url, false) }))
+                PillButton("Add", Icons.Filled.Add, Modifier.padding(start = 10.dp), compact = true) { load(url, false) }
+            }
+            if (busy == "") Spinner(Modifier.fillMaxWidth().height(48.dp))
+        }
+        repos.forEach { repo ->
+            val shown = open[repo.url] ?: (repos.size == 1)
+            item(key = "repo|${repo.url}") {
+                ListRow(repo.name, listOfNotNull(if (repo.enabled) "${repo.plugins.count { it.enabled }} of ${repo.plugins.size} plugins on" else "Off",
+                    repo.description.ifBlank { repo.url }).joinToString(" · "), null, onClick = { open[repo.url] = !shown }) {
+                    // One place each, so the remote's selection stays while it works.
+                    StateAction(Icons.Filled.Refresh, "Update", busy == repo.url) { load(repo.url, true) }
+                    IconAction(Icons.Filled.Delete, "Remove") {
+                        Confirm.ask("Remove ${repo.name}?", "Its plugins go too. You can add it again with its address.", "Remove") { NuvioPlugins.remove(repo.url) }
+                    }
+                    NuvioSwitch(repo.enabled, "All plugins of ${repo.name}", Modifier.padding(end = 8.dp)) { NuvioPlugins.setEnabled(repo, it) }
+                }
+            }
+            if (shown && repo.enabled) {
+                uniqueItems(repo.plugins, key = { "plugin|${it.id}" }) { p ->
+                    val last = NuvioPlugins.lastRuns[p.id]
+                    Box(Modifier.padding(start = 20.dp)) {
+                        ListRow(p.name, listOf(p.summary(), last?.toString().orEmpty(), p.description).filter { it.isNotBlank() }.joinToString(" · "), p.logo, warning = last?.error != null) {
+                            NuvioSwitch(p.enabled, p.name) { NuvioPlugins.setEnabled(listOf(p), it) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NuvioSwitch(on: Boolean, label: String, modifier: Modifier = Modifier, onChange: (Boolean) -> Unit) =
+    androidx.compose.material3.Switch(on, onCheckedChange = onChange, modifier = modifier.padding(start = 6.dp).semantics { contentDescription = label },
+        colors = androidx.compose.material3.SwitchDefaults.colors(checkedTrackColor = Palette.accent))

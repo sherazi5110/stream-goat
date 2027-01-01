@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -255,7 +256,8 @@ fun DownloadsTab() {
             runCatching { io.github.sherazi5110.cloudstream.DownloadMeta.fetch(g.first()) } }
     }
     val poster = if (isWide) 112.dp else 88.dp
-    LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+    val edge = if (isWide) 16.dp else phoneEdge
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = edge, end = edge, top = if (isWide) 16.dp else 10.dp, bottom = 16.dp + LocalBottomInset.current), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         item {
             Text("Saved in ${Downloads.folder().path.substringAfter("/Android/").let { "Android/$it" }}. Uninstalling the app removes them.",
                 style = MaterialTheme.typography.bodySmall, color = Palette.muted)
@@ -457,8 +459,8 @@ fun DownloadChooserDialog() {
                 val waiting = pending
                 if (waiting != null) {
                     // Settings' audio language first marked, as the download would pick it on its own.
-                    val wanted = io.github.sherazi5110.cloudstream.Settings.audioLanguage.split(',').map { it.trim().lowercase() }.filter { it.isNotBlank() }
-                    val usual = audios.indexOfFirst { a -> wanted.any { a.key.contains(it) || a.label.lowercase().contains(it) } }.takeIf { it >= 0 } ?: 0
+                    val wanted = io.github.sherazi5110.cloudstream.Preferred.languages(io.github.sherazi5110.cloudstream.Settings.audioLanguage)
+                    val usual = audios.indexOf(io.github.sherazi5110.cloudstream.Preferred.pick(audios, wanted) { it.key + " " + it.label }).takeIf { it >= 0 } ?: 0
                     items(audios.size) { i ->
                         val a = audios[i]
                         ChooserRow("♪", a.label, if (i == usual) "Your audio language (Settings)" .takeIf { wanted.isNotEmpty() } ?: "The stream's first audio" else null, i == usual) {

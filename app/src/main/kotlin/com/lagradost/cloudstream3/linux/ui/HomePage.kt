@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package com.lagradost.cloudstream3.linux.ui
 
 import com.lagradost.cloudstream3.MainAPI
@@ -77,6 +78,9 @@ class HomePage : StackPane(), Refreshable, TopBarActions {
         id = "home-source"
     }
 
+    /** Searches the extension Home shows (the Search page can widen it to all of them). */
+    private val searchButton = button("Search", Icons.SEARCH, "topbar-source") { Nav.window.searchFrom(Tab.HOME) }.apply { tooltip("Search (/)"); id = "home-search" }
+
     init {
         children += scroll
         // The top bar turns solid once the banner has scrolled away beneath it.
@@ -87,7 +91,7 @@ class HomePage : StackPane(), Refreshable, TopBarActions {
         Catalogs.onChange { ui.launch { current = null; refreshProviders(force = true) } }
     }
 
-    override fun topBarActions(): List<Node> = listOf(sourceButton)
+    override fun topBarActions(): List<Node> = listOf(sourceButton, searchButton)
 
     private fun updateTopBar() {
         if (scene == null) return
@@ -505,7 +509,7 @@ class GridPage(
     private var job: Job? = null
 
     init {
-        val header = hbox(14.0, button(null, Icons.BACK, "btn-ghost") { Nav.window.back() }, label(title, "h2"), label(api.name, "tag"))
+        val header = hbox(14.0, label(title, "h2"), label(api.name, "tag"))
         first.forEach { add(it) }
         scroll = pageScroll(vbox(24.0, header, grid, footer).pad(22.0, 36.0, 40.0, 36.0))
         children += scroll

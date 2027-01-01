@@ -11,6 +11,7 @@ import com.liskovsoft.youtubeapi.service.data.YouTubeMediaItem
 import javafx.scene.Node
 import javafx.scene.Scene
 import javafx.scene.control.Label
+import javafx.scene.control.TextField
 import javafx.stage.Stage
 import org.junit.jupiter.api.Test
 import java.awt.Color
@@ -43,7 +44,8 @@ class YtPagesTest {
     private fun until(what: String, seconds: Int = 15, test: () -> Boolean) {
         val end = System.currentTimeMillis() + seconds * 1000
         while (System.currentTimeMillis() < end) { if (fx(test)) return; Thread.sleep(50) }
-        error("never happened: $what")
+        picture("failed")
+        error("never happened: $what; cards: ${fx { window.lookupAll(".yt-card").size }}")
     }
 
     private fun picture(name: String) {
@@ -132,11 +134,21 @@ class YtPagesTest {
                 stage.show()
                 window.hideSplash()
                 window.show(Tab.YOUTUBE)
-                (window.lookupAll(".yt-rail").first().parent.parent as YouTubePage).homeForTests(listOf(Yt.Row("", home.take(6), null), Yt.Row("Live now", home.drop(5).take(8), null), Yt.Row("Top music videos", home.drop(13).take(8), null),
+                (generateSequence(window.lookup(".yt-find")) { it.parent }.first { it is YouTubePage } as YouTubePage).homeForTests(listOf(Yt.Row("", home.take(6), null), Yt.Row("Live now", home.drop(5).take(8), null), Yt.Row("Top music videos", home.drop(13).take(8), null),
                     Yt.Row("", home.drop(21), null)), listOf("Majid Goraya", "PakWheels.com"))
             }
             until("Home's cards") { window.lookupAll(".yt-card").size == 40 }
             picture("home")
+            assertTrue(fx { texts(window) }.containsAll(listOf("For you", "Following", "History", "Playlists", "Channels you watch")))
+            // Searching: the box takes the top row, its results have a page of their own, and the cross leads back.
+            fx { click(window.lookup(".yt-find")) }
+            fx { (window.lookup(".yt-search") as TextField).apply { text = "karan aujla"; fireEvent(javafx.event.ActionEvent()) } }
+            until("the results' page") { (window.lookup(".yt-search") as? TextField)?.text == "karan aujla" && window.lookup("#nav-back").isVisible }
+            fx { (generateSequence(window.lookup(".yt-search")) { it.parent }.first { it is YouTubeListPage } as YouTubeListPage).resultsForTests(home) }
+            until("the results") { window.lookupAll(".yt-result").size == 40 && "Results in YouTube" in texts(window) }
+            picture("search")
+            fx { click(window.lookup("#nav-back")) }
+            until("Home after the search") { window.lookup(".yt-search") == null && window.lookupAll(".yt-card").size == 40 && !window.lookup("#nav-back").isVisible }
             fx { openYt(home[0]) }
             until("the watch page") { window.lookupAll(".yt-card").size == 24 && "26K" in texts(window) }
             val names = fx { texts(window) }
@@ -171,6 +183,14 @@ class YtPagesTest {
             until("the small player") { window.lookup(".yt-mini").isVisible && isInside(YtSession.screen, window.lookup(".yt-mini")) }
             plays("in the small player")
             picture("mini")
+            fx { window.watchYt(YtSession.item!!) }
+            until("its page, with Hide") { window.lookup(".yt-hide") != null && !window.lookup(".yt-mini").isVisible }
+            fx { (window.lookup(".yt-hide") as javafx.scene.control.Button).fire() }
+            until("hidden, playing on in the corner") { window.lookup(".yt-mini").isVisible && window.lookup(".yt-hide") == null }
+            // A mouse's Back button does as Escape.
+            fx { window.watchYt(YtSession.item!!) }
+            fx { window.fireEvent(javafx.scene.input.MouseEvent(javafx.scene.input.MouseEvent.MOUSE_PRESSED, 5.0, 5.0, 5.0, 5.0, javafx.scene.input.MouseButton.BACK, 1, false, false, false, false, false, false, false, true, false, false, null)) }
+            until("back with the mouse") { window.lookup(".yt-mini").isVisible && window.lookup(".yt-hide") == null }
             fx { window.watchYt(YtSession.item!!) }
             until("its page again") { !window.lookup(".yt-mini").isVisible && !isInside(YtSession.screen, window.lookup(".yt-mini")) }
             fx { YtFullscreen().enter() }

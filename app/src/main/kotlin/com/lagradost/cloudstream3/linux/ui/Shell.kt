@@ -27,6 +27,9 @@ class TopBar(private val window: AppWindow) : VBox() {
     private var solid = false
     private val actionRow = hbox(10.0, actions).pad(0.0, 40.0, 0.0, 40.0)
 
+    /** On every page opened from another one, always in the same place, for the mouse. */
+    private val back = StackPane(icon(Icons.BACK, 20.0)).apply { styleClass += "nav-round"; id = "nav-back"; onClick { window.back() }; tooltip("Back (Esc)"); isVisible = false; isManaged = false }
+
     init {
         // As on Android: one floating pill (Home button, "Stream Goat", the tabs), then the date and time and round
         // buttons on the right. The page's own controls (Home's extension picker, Live TV's sources and search) sit
@@ -39,7 +42,7 @@ class TopBar(private val window: AppWindow) : VBox() {
         }
         clock.minWidth = Region.USE_PREF_SIZE
         round.minWidth = Region.USE_PREF_SIZE
-        val row = hbox(14.0, pill, spacer(), clock, round).pad(0.0, 28.0, 0.0, 28.0).apply {
+        val row = hbox(14.0, back, pill, spacer(), clock, round).pad(0.0, 28.0, 0.0, 28.0).apply {
             alignment = Pos.CENTER_LEFT; minHeight = BAR; maxHeight = BAR; prefHeight = BAR
         }
         actionRow.apply { alignment = Pos.CENTER_LEFT; minHeight = ROW; maxHeight = ROW; prefHeight = ROW; isPickOnBounds = false; isVisible = false; styleClass += "topbar-actions" }
@@ -47,11 +50,11 @@ class TopBar(private val window: AppWindow) : VBox() {
         // A narrow window: first the date goes, then the app's name; the tabs and buttons always fit whole.
         val fit = {
             fun show(n: Node, on: Boolean) { if (n.isManaged != on) { n.isManaged = on; n.isVisible = on } }
-            val needed = home.prefWidth(-1.0) + tabs.prefWidth(-1.0) + round.prefWidth(-1.0) + 56 + 28 + 24
+            val needed = (if (back.isManaged) 56.0 else 0.0) + home.prefWidth(-1.0) + tabs.prefWidth(-1.0) + round.prefWidth(-1.0) + 56 + 28 + 24
             show(word, needed + word.prefWidth(-1.0) <= row.width)
             show(clock, needed + word.prefWidth(-1.0) + clock.prefWidth(-1.0) + 14 <= row.width)
         }
-        listOf(row.widthProperty(), tabs.widthProperty(), round.widthProperty(), clock.textProperty()).forEach { it.addListener { _, _, _ -> javafx.application.Platform.runLater(fit) } }
+        listOf(row.widthProperty(), back.managedProperty(), tabs.widthProperty(), round.widthProperty(), clock.textProperty()).forEach { it.addListener { _, _, _ -> javafx.application.Platform.runLater(fit) } }
         children += listOf(row, actionRow)
         minHeight = HEIGHT; prefHeight = HEIGHT; maxHeight = HEIGHT
         isPickOnBounds = false
@@ -95,9 +98,8 @@ class TopBar(private val window: AppWindow) : VBox() {
                 styleClass += "nav-avatar"; onClick { ProfileMenu.show(this) }; tooltip(p.name)
             }
             round.children.setAll(listOfNotNull(
-                roundButton(Tab.SEARCH, Icons.SEARCH) { window.searchFrom(tab) },
+                // Search is on Home, Settings in the picture's menu.
                 if (!kids) roundButton(Tab.EXTENSIONS, Icons.EXTENSION) { window.show(Tab.EXTENSIONS) } else null,
-                if (!kids) roundButton(Tab.SETTINGS, Icons.SETTINGS) { window.show(Tab.SETTINGS) } else null,
                 StackPane(icon(Icons.FULLSCREEN, 18.0)).apply { styleClass += "nav-round"; onClick { window.stage.isFullScreen = !window.stage.isFullScreen }; tooltip("Fullscreen (F11)") },
                 avatar,
             ))
@@ -109,6 +111,7 @@ class TopBar(private val window: AppWindow) : VBox() {
         this.tab = tab
         val list = (node as? TopBarActions)?.topBarActions().orEmpty()
         actions.children.setAll(list)
+        back.isVisible = window.canGoBack; back.isManaged = back.isVisible
         actionRow.isVisible = list.isNotEmpty()
         render()
     }

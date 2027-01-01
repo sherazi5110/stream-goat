@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package com.lagradost.cloudstream3.linux.ui
 
 import com.lagradost.cloudstream3.linux.Os
@@ -129,10 +130,16 @@ internal class YtFeedView(place: YtPlace) : StackPane() {
     val feed = YtFeed(place) { draw() }
     private val shelfBox = VBox(26.0)
     private val moreTitle = label("More for you", "yt-shelf-title")
-    private val grid = CardGrid()
+    private val results = place is YtPlace.Search
+    private val grid = if (results) CardGrid(340.0, 14.0, 12.0) else CardGrid()
     private val footer = hbox(12.0).apply { alignment = Pos.CENTER; minHeight = 40.0 }
     private val scroll: ScrollPane = pageScroll(VBox(18.0, shelfBox, moreTitle, grid, footer).pad(4.0, 24.0, 28.0, 0.0))
-    private val cards = HashMap<String, VideoCard>()
+    private val cards = HashMap<String, Node>()
+    private val rows = ArrayList<Shelf>()
+    private var channelRow: Shelf? = null
+    /** Home: the channels you watch most, a row of their own under the first one. */
+    var channels: List<Yt.Item> = emptyList()
+        set(list) { if (field == list) return; field = list; channelRow = null; draw() }
     private var filling: Job? = null
     private var wanted: List<Yt.Item> = emptyList()
 
@@ -141,6 +148,8 @@ internal class YtFeedView(place: YtPlace) : StackPane() {
         scroll.vvalueProperty().addListener { _, _, _ -> nearEnd() }
         scroll.viewportBoundsProperty().addListener { _, _, _ -> nearEnd() }
         grid.heightProperty().addListener { _, _, _ -> nearEnd() }
+        // The rows' cards are as wide as the grid's, whatever the window's width (after the layout, not inside it).
+        shelfBox.widthProperty().addListener { _, _, _ -> javafx.application.Platform.runLater(::fitRows) }
         draw()
     }
 
@@ -164,17 +173,18 @@ internal class YtFeedView(place: YtPlace) : StackPane() {
             return
         }
         if (children.singleOrNull() !== scroll) children.setAll(scroll)
-        val asRows = feed.shelves.size >= 2
+        val asRows = !results && feed.shelves.size >= 2
         val shelves = if (asRows) feed.shelves else emptyList()
-        if (shelfBox.children.size > shelves.size) shelfBox.children.clear()
-        for (i in shelfBox.children.size until shelves.size) shelfBox.children += Shelf(shelves[i].title).apply {
-            styleClass += "yt-shelf"
-            shelves[i].items.forEach { add(VideoCard(it, SHELF_CARD, action = ::openYt)) }
-        }
+        if (rows.size > shelves.size) rows.clear()
+        for (i in rows.size until shelves.size) rows += shelf(shelves[i].title, shelves[i].items)
+        if (asRows && channels.isNotEmpty() && channelRow == null) channelRow = shelf("Channels you watch", channels, ofChannels = true)
+        val all = rows.take(1) + listOfNotNull(channelRow.takeIf { asRows }) + rows.drop(1)
+        if (shelfBox.children != all) { shelfBox.children.setAll(all); fitRows() }
         shelfBox.isManaged = shelves.isNotEmpty()
         val inRows = shelves.flatMapTo(HashSet()) { r -> r.items.mapNotNull { it.key } }
         val rest = if (inRows.isEmpty()) feed.items.toList() else feed.items.filter { it.key !in inRows }
-        moreTitle.isVisible = asRows && rest.isNotEmpty(); moreTitle.isManaged = moreTitle.isVisible
+        if (results) moreTitle.text = "Results in YouTube"
+        moreTitle.isVisible = (asRows || results) && rest.isNotEmpty(); moreTitle.isManaged = moreTitle.isVisible
         fill(rest)
         footer.children.setAll(when {
             feed.loading -> listOf(ProgressIndicator().apply { setMaxSize(26.0, 26.0); setPrefSize(26.0, 26.0) })
@@ -184,6 +194,20 @@ internal class YtFeedView(place: YtPlace) : StackPane() {
         })
     }
 
+    private fun shelf(title: String, items: List<Yt.Item>, ofChannels: Boolean = false) = Shelf(title).apply {
+        styleClass += "yt-shelf"
+        items.forEach { add(if (ofChannels || it.isChannel) YtChannelCard(it) else VideoCard(it, cardWidth, action = ::openYt)) }
+    }
+
+    private var cardWidth = 290.0
+    private fun fitRows() {
+        if (shelfBox.width <= 0) return
+        cardWidth = grid.cardWidth(shelfBox.width)
+        shelfBox.children.forEach { s -> (s as? Shelf)?.row?.children?.forEach { (it as? Region)?.apply { if (prefWidth != cardWidth) { minWidth = cardWidth; prefWidth = cardWidth; maxWidth = cardWidth } } } }
+    }
+
+    private fun card(v: Yt.Item): Node = (when { v.isChannel -> YtChannelCard(v); results -> YtResultCard(v); else -> VideoCard(v, action = ::openYt) }).apply { properties[KEY] = v.key }
+
     /** The grid's cards, a few at a time (forty at once held the window up for a moment); ones already there stay. */
     private fun fill(list: List<Yt.Item>) {
         if (list == wanted) return
@@ -191,11 +215,11 @@ internal class YtFeedView(place: YtPlace) : StackPane() {
         filling?.cancel()
         // One that moved into a shelf is gone from here.
         val keys = list.mapTo(HashSet()) { it.key }
-        grid.children.removeIf { (it as VideoCard).item.key !in keys }
+        grid.children.removeIf { it.properties[KEY] !in keys }
         cards.keys.retainAll(keys.filterNotNull().toSet())
         filling = ui.launch {
             list.filter { it.key !in cards }.chunked(8).forEach { some ->
-                grid.children += some.map { v -> VideoCard(v, action = ::openYt).also { c -> v.key?.let { cards[it] = c } } }
+                grid.children += some.map { v -> card(v).also { c -> v.key?.let { cards[it] = c } } }
                 delay(16)
             }
             filling = null
@@ -205,31 +229,102 @@ internal class YtFeedView(place: YtPlace) : StackPane() {
 
     fun dispose() { feed.stop(); filling?.cancel() }
 
-    private companion object { const val SHELF_CARD = 290.0 }
+    private companion object { const val KEY = "yt.key" }
 }
 
-/** The search box and the top of every YouTube page: search, Home's chips, Refresh and the account. */
-private class YtTop(chips: Node?, private val onRefresh: () -> Unit) : HBox(10.0) {
-    val field = TextField().apply {
+/** Your channels' pictures and followers, asked once each, one after another. Runs on the UI thread. */
+internal object YtHeads {
+    private val found = HashMap<String, com.lagradost.cloudstream3.linux.yt.YtChannel.Head>()
+    private val asked = HashSet<String>()
+    private val waiting = ArrayDeque<Pair<String, (com.lagradost.cloudstream3.linux.yt.YtChannel.Head) -> Unit>>()
+    private var job: Job? = null
+
+    fun of(id: String, then: (com.lagradost.cloudstream3.linux.yt.YtChannel.Head) -> Unit) {
+        found[id]?.let { then(it); return }
+        if (YtFeed.offlineForTests) return
+        waiting += id to then
+        if (job?.isActive == true) return
+        job = ui.launch {
+            while (true) {
+                val (next, tell) = waiting.removeFirstOrNull() ?: break
+                if (next !in found && asked.add(next)) runCatching { com.lagradost.cloudstream3.linux.yt.YtChannel.head(next) }.getOrNull()?.let { found[next] = it } ?: asked.remove(next)
+                found[next]?.let(tell)
+            }
+        }
+    }
+}
+
+/** A channel: its picture, name and how many follow it, in a pill. */
+private class YtChannelCard(item: Yt.Item) : HBox(14.0) {
+    init {
+        styleClass += "yt-channel-card"
+        alignment = Pos.CENTER_LEFT
+        val own = item.takeIf { it.videoId == null && it.raw.videoId == null }
+        val numbers = label(own?.subtitle.orEmpty(), "muted", "small")
+        val picture = StackPane(ytAvatar(item.title, own?.thumbnail?.let(::webAddress), 56.0)).apply { minWidth = Region.USE_PREF_SIZE }
+        val words = javafx.scene.layout.VBox(2.0, label(item.title, "yt-card-title"), numbers).apply { alignment = Pos.CENTER_LEFT; minWidth = 0.0; setHgrow(this, Priority.ALWAYS) }
+        fun fit() { numbers.isVisible = numbers.text.isNotBlank(); numbers.isManaged = numbers.isVisible }
+        fit()
+        children.addAll(picture, words)
+        onClick { openYt(item) }
+        item.channelId?.takeIf { it.startsWith("UC") && own == null }?.let { id -> YtHeads.of(id) { h ->
+            h.numbers.firstOrNull()?.let { numbers.text = it; fit() }
+            h.photo?.let { picture.children.setAll(ytAvatar(item.title, it, 56.0)) }
+        } }
+    }
+}
+
+/** A search's result: the picture beside the title, so more of them fit. */
+private class YtResultCard(item: Yt.Item) : HBox(12.0) {
+    init {
+        styleClass += "yt-result"
+        alignment = Pos.CENTER_LEFT
+        val picture = VideoCard(item, 150.0, pictureOnly = true, action = ::openYt).apply { isMouseTransparent = true; isFocusTraversable = false }
+        val words = javafx.scene.layout.VBox(3.0, label(item.title, "yt-card-title").apply { isWrapText = true; maxHeight = 40.0 }).apply { alignment = Pos.CENTER_LEFT; minWidth = 0.0; setHgrow(this, Priority.ALWAYS) }
+        if (item.subtitle.isNotBlank()) words.children += label(item.subtitle, "muted", "small").apply { isWrapText = true; maxHeight = 34.0 }
+        children.addAll(picture, words)
+        onClick { openYt(item) }
+    }
+}
+
+/** The search box across the whole page; its cross closes it. */
+private class YtSearchBar(text: String, private val onSearch: (String) -> Unit, onClose: () -> Unit) : HBox(6.0) {
+    val field = TextField(text).apply {
         styleClass.setAll("text-field", "yt-search")
         promptText = "Search YouTube"
-        setOnAction { text.trim().takeIf { it.isNotEmpty() }?.let { Nav.window.push(YouTubeListPage(YtPlace.Search(it))) } }
+        setOnAction { this.text.trim().takeIf { it.isNotEmpty() }?.let(onSearch) }
     }
+    init {
+        styleClass.addAll("nav-pill", "yt-top")
+        alignment = Pos.CENTER_LEFT
+        val magnifier = icon(Icons.SEARCH, 20.0)
+        val box = StackPane(field, magnifier).apply { StackPane.setAlignment(magnifier, Pos.CENTER_LEFT); StackPane.setMargin(magnifier, javafx.geometry.Insets(0.0, 0.0, 0.0, 16.0)) }
+        setHgrow(box, Priority.ALWAYS)
+        children.addAll(box, StackPane(icon(Icons.CLOSE, 18.0)).apply { styleClass += "yt-round"; onClick { onClose() }; tooltip("Close the search (Esc)") })
+    }
+}
+
+/** The top of a YouTube page: search and the sections in one pill, Home's chips, Refresh and the account. */
+private class YtTop(chips: Node?, private val current: () -> String?, private val onSearch: () -> Unit, private val onRefresh: () -> Unit) : HBox(10.0) {
     private val account = StackPane()
+    private val sections = HBox(2.0).apply { styleClass.addAll("nav-pill", "yt-top"); alignment = Pos.CENTER_LEFT; minWidth = Region.USE_PREF_SIZE }
 
     init {
         alignment = Pos.CENTER_LEFT
-        val magnifier = icon(Icons.SEARCH, 18.0)
-        val search = StackPane(field, magnifier).apply { StackPane.setAlignment(magnifier, Pos.CENTER_LEFT); StackPane.setMargin(magnifier, javafx.geometry.Insets(0.0, 0.0, 0.0, 16.0)) }
-        val pill = hbox(8.0, search).apply { styleClass.addAll("nav-pill", "yt-top"); setHgrow(this, Priority.ALWAYS); minWidth = 0.0 }
-        if (chips == null) HBox.setHgrow(search, Priority.ALWAYS) else {
-            search.minWidth = 230.0; search.prefWidth = 260.0; search.maxWidth = 260.0
-            HBox.setHgrow(chips, Priority.ALWAYS)
-            pill.children.addAll(Region().apply { styleClass += "yt-divider" }, chips)
-        }
+        val middle = chips ?: spacer()
+        setHgrow(middle, Priority.ALWAYS)
         account.minWidth = Region.USE_PREF_SIZE
-        children.addAll(pill, StackPane(icon(Icons.REFRESH, 20.0)).apply { styleClass += "nav-round"; onClick { onRefresh() }; tooltip("Refresh") }, account)
-        drawAccount()
+        children.addAll(sections, middle, StackPane(icon(Icons.REFRESH, 20.0)).apply { styleClass += "nav-round"; onClick { onRefresh() }; tooltip("Refresh") }, account)
+        drawSections(); drawAccount()
+    }
+
+    fun drawSections() {
+        sections.children.setAll(StackPane(icon(Icons.SEARCH, 20.0)).apply { styleClass.addAll("yt-round", "yt-find"); onClick { onSearch() }; tooltip("Search YouTube") })
+        SECTIONS.forEach { (name, shown) -> sections.children += label(shown, "nav-tab").apply {
+            minWidth = Region.USE_PREF_SIZE
+            if (current() == name) styleClass += "active"
+            onClick { Nav.window.youTubeSection(name) }
+        } }
     }
 
     fun drawAccount() {
@@ -238,41 +333,31 @@ private class YtTop(chips: Node?, private val onRefresh: () -> Unit) : HBox(10.0
             graphicTextGap = 8.0; maxWidth = 190.0
         }
         chip.onClick {
-            if (!Yt.signedIn) { YtSignInSheet.open(); return@onClick }
-            Popover.show(chip, Popover.panel(
+            val settings = Popover.row(icon(Icons.SETTINGS, 18.0), "YouTube settings") { Nav.window.openSettings("youtube") }
+            Popover.show(chip, if (!Yt.signedIn) Popover.panel(Popover.row(icon(Icons.ACCOUNT, 18.0), "Sign in to YouTube") { YtSignInSheet.open() }, settings)
+            else Popover.panel(
                 Popover.row(icon(Icons.PLAYLIST_PLAY, 18.0), "Your playlists (Watch later, Liked videos)") { Nav.window.youTubeSection("Playlists") },
+                settings,
                 Popover.row(icon(Icons.ACCOUNT, 18.0), "Sign out") { ui.launch { Yt.signOut(); Nav.window.youTubeSection("Home") } }))
         }
         account.children.setAll(chip)
     }
-}
-
-/** The side bar: a tall glass pill of round icons, like YouTube's TV app; Settings at its foot. */
-private class YtRail(private val current: () -> String?) : VBox(10.0) {
-    init { styleClass.addAll("nav-pill", "yt-rail"); alignment = Pos.TOP_CENTER; draw() }
-
-    fun draw() {
-        fun item(path: String, name: String, on: Boolean, action: () -> Unit) = StackPane(icon(path, 23.0)).apply {
-            styleClass += "yt-rail-item"; if (on) styleClass += "active"; tooltip(name); onClick { action() }
-        }
-        children.setAll(SECTIONS.map { (name, path) -> item(path, name, current() == name) { Nav.window.youTubeSection(name) } })
-        children += listOf(spacer(), item(Icons.SETTINGS, "YouTube settings", false) { Nav.window.openSettings("youtube") })
-    }
 
     companion object {
-        val SECTIONS = listOf("Home" to Icons.HOME, "Subscriptions" to Icons.SUBSCRIPTIONS, "History" to Icons.HISTORY, "Playlists" to Icons.PLAYLIST_PLAY)
+        /** Each section and its name on screen. */
+        val SECTIONS = listOf("Home" to "For you", "Subscriptions" to "Following", "History" to "History", "Playlists" to "Playlists")
     }
 }
 
-/** What every page of the YouTube tab has around its videos: the rail, search and the account. */
-sealed class YtFrame : HBox(18.0), Refreshable, Disposable {
-    private val rail = YtRail { section }
-    private val top: YtTop by lazy { YtTop(chips(), ::refresh) }
-    protected val column = VBox(14.0).apply { minWidth = 0.0; setHgrow(this, Priority.ALWAYS) }
-    protected val body = StackPane().apply { VBox.setVgrow(this, Priority.ALWAYS); minHeight = 0.0 }
+/** What every page of the YouTube tab has over its videos: search, the sections and the account. */
+sealed class YtFrame : javafx.scene.layout.VBox(14.0), Refreshable, Disposable {
+    private val top: YtTop by lazy { YtTop(chips(), { section }, ::openSearch, ::refresh) }
+    private var bar: YtSearchBar? = null
+    protected val column get() = this
+    protected val body = StackPane().apply { setVgrow(this, Priority.ALWAYS); minHeight = 0.0 }
     private val account = Yt.watchAccount { top.drawAccount(); accountChanged() }
 
-    /** The section the rail marks (null on a search, a channel or a playlist). */
+    /** The section that's marked (null on a search, a channel or a playlist). */
     protected abstract val section: String?
     protected open fun chips(): Node? = null
     protected abstract fun refresh()
@@ -280,16 +365,21 @@ sealed class YtFrame : HBox(18.0), Refreshable, Disposable {
 
     protected fun build() {
         pad(6.0, 24.0, 0.0, 24.0)
-        VBox.setVgrow(rail, Priority.ALWAYS)
-        val side = VBox(rail).apply { padding = javafx.geometry.Insets(0.0, 0.0, 18.0, 0.0); minWidth = Region.USE_PREF_SIZE }
-        children.addAll(side, column)
-        column.children.setAll(top, body)
-        rail.draw()
+        children.setAll(top, body)
     }
 
-    protected fun drawRail() = keepFocus(this) { rail.draw() }
-    fun focusSearch() = top.field.requestFocus()
-    protected fun searchText(q: String) { top.field.text = q }
+    protected fun drawSections() = keepFocus(this) { top.drawSections() }
+
+    /** The search box takes the top row's place. */
+    fun openSearch() {
+        if (bar == null) showSearch("") { closeSearch() }
+        bar?.field?.requestFocus()
+    }
+    protected fun showSearch(text: String, close: () -> Unit) {
+        bar = YtSearchBar(text, { q -> if (this is YouTubePage) closeSearch(); Nav.window.push(YouTubeListPage(YtPlace.Search(q))) }, close)
+        children[0] = bar
+    }
+    protected fun closeSearch(): Boolean { if (bar == null) return false; bar = null; children[0] = top; return true }
 
     protected fun signInFirst(p: YtPlace) = emptyState(Icons.ACCOUNT, "Sign in to see your ${p.title.lowercase()}",
         "Sign in with your Google account: you get your own Home feed, subscriptions, history and playlists, here and in Music.",
@@ -299,15 +389,15 @@ sealed class YtFrame : HBox(18.0), Refreshable, Disposable {
 }
 
 /**
- * The YouTube tab, as on Android tablets and TVs: a side bar with Home, Subscriptions, History and Playlists, search
- * with your channels and topics beside it, and YouTube's videos as cards, played in the app's own player.
+ * The YouTube tab, as on Android tablets and TVs: search, For you, Following, History and Playlists in one pill, your
+ * channels and topics beside it, and YouTube's videos as cards, played in the app's own player.
  */
 class YouTubePage : YtFrame(), OwnBack, GlitchNamed {
     override val glitchName get() = "YouTube: ${place.title}"
     private var place: YtPlace = YtPlace.Section("Home")
     /** The channel or topic picked on Home (null: All). */
     private var chip: YtPlace? = null
-    private val chipRow by lazy { HBox(2.0).apply { alignment = Pos.CENTER_LEFT } }
+    private val chipRow by lazy { HBox(8.0).apply { alignment = Pos.CENTER_LEFT } }
     private var channels: List<Pair<String, YtPlace>> = emptyList()
     private var channelsFor = -1
     /** The last few pages, with their videos and where they're scrolled to. */
@@ -315,8 +405,6 @@ class YouTubePage : YtFrame(), OwnBack, GlitchNamed {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<YtPlace, YtFeedView>) =
             (size > 5 && eldest.value.scene == null).also { if (it) eldest.value.dispose() }
     }
-    private val heading = label("", "h2")
-
     init { build(); drawChips() }
 
     override val section get() = (place as? YtPlace.Section)?.name
@@ -331,14 +419,12 @@ class YouTubePage : YtFrame(), OwnBack, GlitchNamed {
     private fun show() {
         val p = current
         val home = section == "Home"
-        // The side bar shows only icons: the section's name heads the page (Home has its chips instead).
-        heading.text = place.title
-        column.children.remove(heading); if (!home) column.children.add(1, heading)
+        chipRow.isVisible = home
         if (p.needsSignIn) { body.children.setAll(signInFirst(p)); return }
         val view = views.getOrPut(p) { YtFeedView(p) }
         if (body.children.singleOrNull() !== view) body.children.setAll(view)
         view.shown()
-        if (home) loadChannels()
+        if (home) { view.channels = if (chip == null) channels.mapNotNull { (it.second as? YtPlace.Channel)?.item } else emptyList(); loadChannels() }
     }
 
     fun section(name: String) {
@@ -346,10 +432,11 @@ class YouTubePage : YtFrame(), OwnBack, GlitchNamed {
         // The section that's open already: its newest videos.
         if (place == p && chip == null) { refresh(); return }
         place = p; chip = null
-        drawRail(); drawChips(); show()
+        drawSections(); drawChips(); show()
     }
 
     override fun ownBack(): Boolean {
+        if (closeSearch()) return true
         if (section == "Home" && chip == null) return false
         if (section == "Home") { chip = null; drawChips(); show() } else section("Home")
         return true
@@ -373,12 +460,12 @@ class YouTubePage : YtFrame(), OwnBack, GlitchNamed {
 
     private fun drawChips(): Unit = keepFocus(this) {
         chipRow.children.setAll((listOf<Pair<String, YtPlace?>>("All" to null) + channels + TOPICS.map { it to YtPlace.Topic(it) }).map { (name, p) ->
-            label(name, "nav-tab").apply {
+            label(name, "nav-tab", "yt-topic").apply {
                 minWidth = Region.USE_PREF_SIZE
                 if (p == chip && section == "Home") styleClass += "active"
                 onClick {
                     if (p == chip && section == "Home") { views[current]?.toTop(); return@onClick }
-                    chip = p; place = YtPlace.Section("Home"); drawRail(); drawChips(); show()
+                    chip = p; place = YtPlace.Section("Home"); drawSections(); drawChips(); show()
                 }
             }
         })
@@ -392,7 +479,7 @@ class YouTubePage : YtFrame(), OwnBack, GlitchNamed {
             val seen = runCatching { Yt.history().items }.getOrDefault(emptyList()).filter { it.channelId != null }
             channels = seen.groupBy { it.channelId }.values.sortedByDescending { it.size }.take(8)
                 .mapNotNull { v -> v.first().channel()?.takeIf { it.title.isNotBlank() }?.let { it.title to YtPlace.Channel(it) } }
-            if (channels.isNotEmpty()) drawChips()
+            if (channels.isNotEmpty()) { drawChips(); views[YtPlace.Section("Home")]?.channels = channels.mapNotNull { (it.second as? YtPlace.Channel)?.item } }
         }
     }
 
@@ -422,13 +509,14 @@ class YouTubeListPage(private val place: YtPlace) : YtFrame(), GlitchNamed {
 
     init {
         build()
-        column.children.add(1, hbox(12.0, button(null, Icons.BACK, "btn-ghost") { Nav.window.back() }.apply { tooltip("Back (Esc)") }, label(place.title, "h2"), *(if (place is YtPlace.Playlist) arrayOf<Node>(playAll) else emptyArray())))
-        if (place is YtPlace.Search) { /* The words stay in the box, to change them. */ searchText(place.query) }
+        // A search keeps its words in the box, to change them; a playlist says which it is.
+        if (place is YtPlace.Search) showSearch(place.query) { Nav.window.back() } else children.add(1, hbox(12.0, label(place.title, "h2"), playAll))
         body.children.setAll(view)
         view.shown()
     }
 
     override fun onShow() = view.shown()
+    internal fun resultsForTests(items: List<Yt.Item>) { view.feed.use(listOf(Yt.Row("", items, null))); view.feed.finish() }
     override fun refresh() { Yt.forgetPages(); view.dispose(); view = YtFeedView(place); body.children.setAll(view); view.shown() }
     override fun accountChanged() { if (scene != null) refresh() }
     override fun dispose() { super.dispose(); view.dispose() }

@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package com.lagradost.cloudstream3.linux.ui
 
 import com.lagradost.cloudstream3.linux.yt.UpNextFilters
@@ -114,7 +115,7 @@ class YtWatchPage(first: Yt.Item) : HBox(16.0), Disposable, Refreshable, OwnBack
         private set
     override val glitchName get() = "YouTube: watch page"
 
-    private val stage: YtStage = YtStage { full() }
+    private val stage: YtStage = YtStage({ hide() }) { full() }
     private val details = VBox(12.0).apply { styleClass += "yt-pane"; pad(16.0) }
     private val underDetails = VBox(12.0)
     private val left: ScrollPane = pageScroll(VBox(12.0, stage, details, underDetails).pad(0.0, 4.0, 24.0, 0.0))
@@ -148,6 +149,9 @@ class YtWatchPage(first: Yt.Item) : HBox(16.0), Disposable, Refreshable, OwnBack
         commentScroll.vvalueProperty().addListener { _, _, v -> if (v.toDouble() > 0.92) comments.more?.let(::read) }
         ytPageKeys(this) { full() }
     }
+
+    /** Back to where the video was opened; it carries on small in the corner. */
+    private fun hide() { openComments(false); Nav.window.back() }
 
     private fun full() = YtFullscreen().enter()
 

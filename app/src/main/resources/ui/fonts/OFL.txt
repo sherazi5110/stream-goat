@@ -1,6 +1,11 @@
 Inter font (subset of Latin, Greek and Cyrillic), https://github.com/rsms/inter
 Copyright 2015 The Vazirmatn Project Authors (https://github.com/rastikerdar/vazirmatn)
 Copyright 2016-2023 The Inter Project Authors
+Noto Sans Arabic font, https://github.com/notofonts/arabic
+Copyright 2022 The Noto Project Authors
+Aref Ruqaa font, https://github.com/aliftype/aref-ruqaa
+Copyright 2015-2022 The Aref Ruqaa Project Authors
+(Both with their measurements changed to fit the app's own.)
 Licensed under the SIL Open Font License, Version 1.1:
 
 PREAMBLE

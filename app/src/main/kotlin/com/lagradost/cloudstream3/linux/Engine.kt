@@ -181,6 +181,9 @@ object Engine {
 
     private fun key(api: MainAPI, data: String) = api.name + "\u0000" + data
 
+    /** Forgets finished source searches (they run again when needed). */
+    fun trimSessions() = synchronized(sessions) { sessions.entries.removeIf { (_, s) -> s.done } }
+
     private fun session(api: MainAPI, data: String): Session = synchronized(sessions) {
         val now = System.currentTimeMillis()
         sessions.entries.removeIf { (_, s) -> s.done && now - s.started > CACHE_MS }
@@ -253,11 +256,24 @@ object Engine {
         return Links(rank(links.distinctBy { it.url }), subtitles.distinctBy { it.url })
     }
 
-    /** Best first: closest to the preferred quality without exceeding it, then higher. */
+    /**
+     * Best first, by Settings → Player → Language, quality and subtitles: the sources in your first language, then your
+     * second…; among those the quality you chose, then the next ones below it, then higher ones.
+     */
     fun rank(links: List<ExtractorLink>): List<ExtractorLink> {
         val preferred = Settings.preferredQuality.takeIf { it > 0 } ?: Int.MAX_VALUE
+        val wanted = Preferred.languages(Settings.audioLanguage)
+        // Worked out once per source, not at every comparison.
+        val places = links.associate { it.url to languagePlace(it, wanted) }
+        fun height(l: ExtractorLink) = Preferred.height(l.name, l.quality)
         return links.sortedWith(compareBy<ExtractorLink> { if (it.source == OfflineApi.SOURCE) 0 else 1 }
-            .thenBy { if (it.quality <= preferred) 0 else 1 }
-            .thenByDescending { if (it.quality <= preferred) it.quality else -it.quality })
+            .thenBy { places[it.url] ?: 0 }
+            .thenBy { if (height(it) <= preferred) 0 else 1 }
+            .thenByDescending { if (height(it) <= preferred) height(it) else -height(it) })
     }
+
+    private fun languagePlace(l: ExtractorLink, wanted: List<String>) = if (wanted.isEmpty()) 0 else (l.name + " " + l.source).let { Preferred.place(it, Preferred.tags(it), wanted) }
+
+    /** The name says one of your languages (Settings → Player). */
+    fun inYourLanguage(l: ExtractorLink): Boolean = Preferred.languages(Settings.audioLanguage).let { it.isNotEmpty() && languagePlace(l, it) < it.size }
 }

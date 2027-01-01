@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package io.github.sherazi5110.cloudstream.ui
 
 import androidx.compose.foundation.verticalScroll
@@ -27,7 +28,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -218,7 +218,6 @@ private fun Details(api: MainAPI, r: LoadResponse) {
             if (wide) PlayButton(Playback.resumeLabel(api, r, target), Modifier.focusRequester(playFocus)) {
                 target?.let { Playback.play(api, r, it) } ?: io.github.sherazi5110.cloudstream.App.toast("Nothing to play yet")
             }
-            ActionButton(Icons.AutoMirrored.Filled.List, "Sources") { target?.let { Playback.play(api, r, it, chooseSource = true) } }
             trailerUrl?.let { url ->
                 ActionButton(Icons.Filled.PlayCircle, "Trailer") {
                     runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))) }
@@ -284,16 +283,18 @@ private fun Details(api: MainAPI, r: LoadResponse) {
             androidx.compose.runtime.CompositionLocalProvider(androidx.compose.foundation.gestures.LocalBringIntoViewSpec provides MinimalScroll) {
             LazyColumn(Modifier.fillMaxSize(), state = listState, contentPadding = PaddingValues(bottom = if (io.github.sherazi5110.cloudstream.App.isTv) 96.dp else 32.dp)) {
                 item(key = "hero") {
-                    if (wide) Box(Modifier.fillMaxWidth().height(heroHeight)) {
+                    // A phone held sideways: as high as the details need under the Back button (they ran over it).
+                    val low = lowScreen
+                    if (wide) Box(Modifier.fillMaxWidth().then(if (low) Modifier.heightIn(min = maxHeight) else Modifier.height(heroHeight))) {
                         // The artwork fills the top of the page and fades into it, the details over it (as on Home).
-                        NetImage(backdrop, Modifier.fillMaxSize().artworkFade(
+                        NetImage(backdrop, Modifier.matchParentSize().artworkFade(
                             listOf(0f to 1f, 0.32f to 0.85f, 0.6f to 0.3f, 0.85f to 0f),
                             listOf(0f to 0.55f, 0.2f to 0f, 0.62f to 0f, 1f to 1f)), r.posterHeaders, alignment = Alignment.TopCenter, placeholder = false)
-                        Box(Modifier.fillMaxSize().grain())
+                        Box(Modifier.matchParentSize().grain())
                         BackRow(api.name, Modifier.align(Alignment.TopStart).padding(horizontal = edge - 4.dp))
-                        Column(Modifier.align(Alignment.BottomStart).padding(start = edge + 8.dp, end = edge, bottom = 16.dp).widthIn(max = 820.dp),
+                        Column(Modifier.align(Alignment.BottomStart).padding(start = edge + 8.dp, end = edge, top = if (low) topSafeHeight() + 64.dp else 0.dp, bottom = 16.dp).widthIn(max = 820.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                            TitleOrLogo(r, 110.dp, info?.logo?.takeIf { art })
+                            TitleOrLogo(r, if (low) 64.dp else 110.dp, info?.logo?.takeIf { art })
                             pills()
                             plot?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = Palette.text.copy(alpha = 0.8f), maxLines = 3, overflow = TextOverflow.Ellipsis) }
                             r.tags?.takeIf { it.isNotEmpty() }?.let { Genres(it) }
@@ -357,12 +358,12 @@ private fun Details(api: MainAPI, r: LoadResponse) {
                 }
                 if (isSeries) {
                     item(key = "episodes-head") {
-                        Row(Modifier.padding(start = edge, top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Row(Modifier.padding(start = edge, end = edge, top = 24.dp), verticalAlignment = Alignment.CenterVertically) {
                             Text("Episodes", style = MaterialTheme.typography.titleLarge, modifier = Modifier.padding(end = 14.dp))
                             // Several episodes (or whole seasons) at once.
                             if (api !is io.github.sherazi5110.cloudstream.OfflineApi && api !is io.github.sherazi5110.cloudstream.LocalApi && api !is io.github.sherazi5110.cloudstream.LiveApi) {
                                 var picking by remember { mutableStateOf(false) }
-                                PillButton("Download episodes", Icons.Filled.Download, primary = false, compact = true) { picking = true }
+                                PillButton(if (wide) "Download episodes" else "Download", Icons.Filled.Download, primary = false, compact = true) { picking = true }
                                 if (picking) DownloadEpisodesDialog(api, r, playables.filter { it.dub == dub }) { picking = false }
                             }
                         }
@@ -430,7 +431,7 @@ private fun Details(api: MainAPI, r: LoadResponse) {
 /** Back, and which extension the title is from (over the artwork). */
 @Composable
 private fun BackRow(apiName: String, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().statusBarsPadding().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier.fillMaxWidth().topSafe().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", size = 46.dp) { Nav.back() }
         Spacer(Modifier.weight(1f))
         Text(apiName, style = MaterialTheme.typography.labelMedium, modifier = Modifier
@@ -453,7 +454,7 @@ private fun TitleOrLogo(r: LoadResponse, logoHeight: androidx.compose.ui.unit.Dp
         model = logo, contentDescription = r.name, contentScale = androidx.compose.ui.layout.ContentScale.Fit,
         alignment = Alignment.CenterStart, onError = { logoFailed = true },
         modifier = Modifier.height(logoHeight).widthIn(max = 420.dp),
-    ) else Text(r.name, style = if (isWide) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineSmall,
+    ) else Text(r.name, style = if (lowScreen) MaterialTheme.typography.displayMedium else if (isWide) MaterialTheme.typography.displayLarge else MaterialTheme.typography.headlineSmall,
         maxLines = 3, overflow = TextOverflow.Ellipsis)
 }
 
@@ -482,12 +483,14 @@ private fun Genres(tags: List<String>) {
 private fun PlayButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
     Row(
-        modifier.widthIn(min = 200.dp).card(shape, focusScale = 1.04f, onClick = onClick).background(Palette.accentBrush, shape)
+        modifier.widthIn(min = 200.dp).card(shape, focusScale = 1.04f, onClick = onClick)
+            .then(if (Palette.phone) Modifier.background(Palette.chosen, shape) else Modifier.background(Palette.accentBrush, shape))
             .padding(horizontal = 24.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(Icons.Filled.PlayArrow, null, tint = Palette.onAccent, modifier = Modifier.size(22.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge, color = Palette.onAccent, modifier = Modifier.padding(start = 8.dp), maxLines = 1)
+        val ink = if (Palette.phone) Palette.onChosen else Palette.onAccent
+        Icon(Icons.Filled.PlayArrow, null, tint = ink, modifier = Modifier.size(22.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, modifier = Modifier.padding(start = 8.dp), maxLines = 1)
     }
 }
 

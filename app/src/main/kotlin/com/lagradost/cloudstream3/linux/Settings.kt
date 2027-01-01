@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package com.lagradost.cloudstream3.linux
 
 import android.content.SharedPreferences
@@ -25,7 +26,7 @@ object Settings {
     val profilePrefs: SharedPreferences get() = Platform.context.getSharedPreferences(Profiles.file("profile_settings"), 0)
 
     private val PROFILE_KEYS = setOf(
-        "auto_play_next", "skip_buttons", "auto_skip", "subtitle_language", "preferred_quality", "player_volume", "hero_slider", "anti_spoiler",
+        "auto_play_next", "skip_buttons", "auto_skip", "subtitle_language", "subtitle_start", "preferred_quality", "player_volume", "hero_slider", "anti_spoiler",
         "player_equalizer", "audio_language", "subtitle_size", "subtitle_color", "subtitle_outline", "subtitle_background",
         "player_zoom", "last_home_provider", "show_nsfw",
         "theme_mode", "theme_accent", "theme_wallpaper", "theme_wallpaper_dim", "theme_wallpaper_blur",
@@ -65,15 +66,20 @@ object Settings {
         get() = string("auto_skip", "false").toBoolean()
         set(v) = put("auto_skip", v)
 
-    /** Subtitle languages to turn on automatically, e.g. "en" or "ar,en"; empty = off by default. */
+    /** Subtitles when a video starts: OFF, LANGUAGE (yours, [subtitleLanguage]) or VIDEO (as the video has them). */
+    var subtitleStart: String
+        get() = string("subtitle_start", "").takeIf { it in listOf("OFF", "LANGUAGE", "VIDEO") } ?: if (subtitleLanguage.isBlank()) "VIDEO" else "LANGUAGE"
+        set(v) = put("subtitle_start", v)
+
+    /** Subtitle languages to turn on automatically, e.g. "en" or "ar,en", in order. */
     var subtitleLanguage: String
         get() = string("subtitle_language", "")
         set(v) = put("subtitle_language", v)
 
-    /** Start the best source automatically once sources have been found. */
-    var autoPlay: Boolean
-        get() = string("auto_play", "true").toBoolean()
-        set(v) = put("auto_play", v)
+    /** What Play does: BEST (as it comes) starts the best source; LANGUAGE starts the best one in your language, and lists the sources when there's none; CHOOSE always lists them. */
+    var playStart: String
+        get() = when (string("auto_play", "true")) { "true" -> "BEST"; "language" -> "LANGUAGE"; else -> "CHOOSE" }
+        set(v) = put("auto_play", when (v) { "BEST" -> "true"; "LANGUAGE" -> "language"; else -> "false" })
 
     // ---- Debrid (Settings → Metadata & integrations → Debrid service), kept when signing out ----
 

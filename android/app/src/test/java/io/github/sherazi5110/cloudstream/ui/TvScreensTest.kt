@@ -67,6 +67,7 @@ import org.robolectric.annotation.ConscryptMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @OptIn(ExperimentalTestApi::class)
 class TvScreensTest {
+    init { io.github.sherazi5110.cloudstream.Extras.openForTests(true) }
     @get:Rule val rule = androidx.compose.ui.test.junit4.createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     @Before fun setUp() {
@@ -177,7 +178,7 @@ class TvScreensTest {
         setState(PodcastPlayer, "episode", Podcasts.Episode("g", "Case 360", "Notes", 0, 4843, "https://example.invalid/a.mp3", null, null))
         try {
             show { PodcastsScreen() }
-            assertReached(reach(), listOf("Discover", "Following", "History", "Search podcasts", "All", "Case 360", "Forward 30 seconds", "Play", "Close"))
+assertReached(reach(), listOf("Discover", "Following", "History", "Search podcasts", "Case 360", "−15", "+30", "Play", "1×", "Close", "True Crime", "Show all"))
             podcastForTests(open = true); settle()
             focusNode(-1, "Close player")   // the selection moves from the page into the player
             assertReached(reach(startAt = "Close player"), listOf("Close player", "Full-screen subtitles", "Subtitles", "Show notes", "Queue",
@@ -185,9 +186,145 @@ class TvScreensTest {
         } finally { podcastForTests(open = false); setState(PodcastPlayer, "episode", null) }
     }
 
+    @Test fun `the sources after Play - the remote starts on the last one played and reaches the sources, the other places and their sources`() {
+        var picked: String? = null; val looked = mutableListOf<List<String>>(); var again = 0; var back = 0
+        show { SourceScreen(io.github.sherazi5110.cloudstream.SampleSources.state(), { looked += it.map { p -> p.name } }, { again++ }, { picked = it.name }, { back++ }) }
+        rule.mainClock.advanceTimeBy(300); settle()
+        assertTrue("starts on the last one: ${focused()}", focused()?.contains("Last played") == true)
+        press(Key.DirectionCenter); assertTrue("$picked", picked == "MovieBox 1080p English")
+        assertReached(reach(maxNodes = 90), listOf("Back", "Look again", "All", "CloudStreams", "Filter", "MovieBox 4K", "Show all 12", "Search all extensions", "Eclipsia", "ToonBox", "Search all add-ons", "OpenAddon", "Nuvio plugins", "CloudStreams 4K"))
+        fun ok(label: String) { assertTrue("no $label", focusNode(-1, focusable(label))); press(Key.DirectionCenter) }
+        ok("Search all extensions"); assertTrue("$looked", looked.last().size == 5)
+        ok("AnimePark"); assertTrue("$looked", looked.last() == listOf("AnimePark"))
+        ok("Look again"); assertTrue(again == 1)
+    }
+
+    @Test fun `the sources after Play - the remote waits on Look again and goes to the first source when it comes`() {
+        var s by androidx.compose.runtime.mutableStateOf(io.github.sherazi5110.cloudstream.SampleSources.state(searching = true, others = false).let {
+            SourceState(it.response, it.playable, true, it.from, emptyList(), it.extensionOf, true, null, it.places, emptyMap(), null) })
+        show { SourceScreen(s, {}, {}, {}, {}) }
+        rule.mainClock.advanceTimeBy(300); settle()
+        assertTrue("waits: ${focused()}", focused()?.contains("Look again") == true)
+        s = io.github.sherazi5110.cloudstream.SampleSources.state(others = false).let { SourceState(it.response, it.playable, true, it.from, it.links, it.extensionOf, false, null, it.places, emptyMap(), null) }
+        settle(); rule.mainClock.advanceTimeBy(300); settle()
+        assertTrue("goes to the first: ${focused()}", focused()?.contains("MovieBox 4K") == true)
+    }
+
+    @Test fun `languages in Settings - first and second choice are picked, and change places`() {
+        var v by androidx.compose.runtime.mutableStateOf("")
+        show { androidx.compose.foundation.layout.Column { PreferredLanguages("Language", v, "Any") { v = it } } }
+        fun ok(label: String, nth: Int = 0) { rule.onAllNodes(androidx.compose.ui.test.hasText(label))[nth].performClick(); settle() }
+        ok("Hindi"); assertTrue(v, v == "hi")
+        ok("English", 1); assertTrue(v, v == "hi,en")
+        ok("English"); assertTrue("they change places: $v", v == "en,hi")
+        ok("None"); assertTrue(v, v == "en")
+        assertReached(reach(maxNodes = 60), listOf("Any", "English", "Hindi", "None"))
+        ok("Any"); assertTrue(v, v == "")
+    }
+
+    /** A made-up extension with these sources, and Play pressed on its film. */
+    private fun pressPlay(start: String, vararg names: String): () -> String {
+        val S = io.github.sherazi5110.cloudstream.Settings
+        S.playStart = start; S.audioLanguage = "hi,en"; S.preferredQuality = 1080
+        val api = object : com.lagradost.cloudstream3.MainAPI() {
+            override var name = "Made up ${start} ${names.size}"; override var mainUrl = "https://example.com"
+            override suspend fun loadLinks(data: String, isCasting: Boolean, subtitleCallback: (com.lagradost.cloudstream3.SubtitleFile) -> Unit, callback: (com.lagradost.cloudstream3.utils.ExtractorLink) -> Unit): Boolean {
+                names.forEach { n -> callback(com.lagradost.cloudstream3.utils.newExtractorLink(n, n, "https://127.0.0.1:9/$n.mp4") { quality = 1080 }) }
+                return true
+            }
+        }
+        val film = kotlinx.coroutines.runBlocking { with(api) { newMovieLoadResponse("Film", "https://example.com/f$start", com.lagradost.cloudstream3.TvType.Movie, "f$start${names.size}") } }
+        rule.runOnUiThread { Nav.stack.clear(); Playback.play(api, film, io.github.sherazi5110.cloudstream.Engine.playables(film).first()) }
+        val screen = Nav.stack.last() as Screen.Player
+        show { PlayerScreen(screen) }
+        repeat(25) { Thread.sleep(40); settle() }
+        return { rule.onAllNodes(androidx.compose.ui.test.SemanticsMatcher("any") { true }, useUnmergedTree = true).fetchSemanticsNodes()
+            .flatMap { n -> n.config.filter { it.key.name in listOf("Text", "ContentDescription") }.map { it.value.toString() } }.joinToString() }
+    }
+
+    @Test fun `Play opens the sources, your language on top`() {
+        val seen = pressPlay("CHOOSE", "Server Tamil", "Server English", "Server Hindi")()
+        assertTrue(seen, "Look again" in seen && seen.indexOf("Server Hindi") in 0 until seen.indexOf("Server English") && seen.indexOf("Server English") < seen.indexOf("Server Tamil"))
+    }
+
+    @Test fun `Start in my language - nothing in it, and the sources open`() {
+        val seen = pressPlay("LANGUAGE", "Server Tamil", "Server Telugu")()
+        assertTrue(seen, "Look again" in seen && "Server Tamil" in seen)
+    }
+
+    @Test fun `Start in my language - one in it starts by itself`() {
+        val seen = pressPlay("LANGUAGE", "Server Tamil", "Server Hindi")()
+        assertTrue(seen, "Look again" !in seen)
+    }
+
+    @Test fun `a locked extra asks for the key, a wrong one is told, and Not now changes nothing`() {
+        val X = io.github.sherazi5110.cloudstream.Extras
+        X.openForTests(false); var used = 0
+        try {
+            show { Chip("Font", false) { ExtrasUi.use { used++ } }; ExtrasDialog() }
+            rule.onNode(androidx.compose.ui.test.hasText("Font")).performClick(); settle(); rule.mainClock.advanceTimeBy(300); settle()
+            assertTrue("asks", ExtrasUi.show && used == 0)
+            rule.onNode(androidx.compose.ui.test.hasText("Unlock")).performClick(); settle()
+            assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("isn't right", substring = true)).fetchSemanticsNodes().isNotEmpty() && ExtrasUi.show)
+            rule.onNode(androidx.compose.ui.test.hasText("Not now")).performClick(); settle()
+            assertTrue("closed", !ExtrasUi.show && used == 0)
+            X.openForTests(true)
+            rule.onNode(androidx.compose.ui.test.hasText("Font")).performClick(); settle()
+            assertTrue("used at once", used == 1 && !ExtrasUi.show)
+        } finally { X.openForTests(true) }
+    }
+
+    @Test fun `a locked tab shows its lock, its Unlock button takes the remote, and the key opens the page`() {
+        val X = io.github.sherazi5110.cloudstream.Extras
+        X.openForTests(false)
+        try {
+            show { LockedTab(Tab.SPORTS) { Chip("Scores", false) {} }; ExtrasDialog() }
+            assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("Sports is locked")).fetchSemanticsNodes().isNotEmpty())
+            assertTrue("the page isn't there", rule.onAllNodes(androidx.compose.ui.test.hasText("Scores")).fetchSemanticsNodes().isEmpty())
+            rule.onNode(androidx.compose.ui.test.hasText("Unlock")).performClick(); settle(); assertTrue("asks", ExtrasUi.show)
+            X.openForTests(true); ExtrasUi.close(true); settle()
+            assertTrue("open", rule.onAllNodes(androidx.compose.ui.test.hasText("Scores")).fetchSemanticsNodes().isNotEmpty())
+        } finally { X.openForTests(true) }
+    }
+
+    @Test fun `a profile's picture - the remote reaches the people, the colours and the patterns, and each press changes it`() {
+        var avatar by androidx.compose.runtime.mutableStateOf("person:p01")
+        show { androidx.compose.foundation.layout.Column(Modifier.androidxVerticalScroll()) { AvatarChooser(avatar) { avatar = it } } }
+        assertReached(reach(maxNodes = 90), listOf("Person", "Colour", "Pattern", "Surprise me", "Person 1", "Person 35", "Person 70"))
+        fun ok(label: String) { assertTrue("no $label", focusNode(-1, label)); press(Key.DirectionCenter) }
+        ok("Person 35"); assertTrue(avatar, avatar == "person:p35")
+        ok("Colour"); assertReached(reach(startAt = "Colour"), listOf("None", "Colour #ffffff", "Custom…")); ok("Colour #ffffff"); assertTrue(avatar, avatar == "person:p35|#ffffff")
+        ok("Pattern"); assertReached(reach(startAt = "Pattern"), listOf("None", "Ajrak", "Kente", "Tulips")); ok("Kente"); assertTrue(avatar, avatar == "person:p35|pattern:kente")
+        ok("None"); assertTrue(avatar, avatar == "person:p35")
+    }
+
     @Test fun `podcasts with nothing playing - the filters and the topics`() {
         show { PodcastsScreen() }
-        assertReached(reach(), listOf("Discover", "Following", "History", "Search podcasts", "All", "Video podcasts"))
+assertReached(reach(), listOf("Discover", "Following", "History", "Search podcasts", "All topics", "True Crime", "Comedy", "Show all"))
+    }
+
+    @Test fun `podcasts - the remote reaches every list, chooses a topic, saves an episode, and Back leaves the search and the topic first`() {
+        val show = Podcasts.Show(1, "Casefile True Crime", "Casefile Presents", null, null, "True Crime"); val other = Podcasts.Show(2, "The Rest Is History", "Goalhanger", null, null, "History")
+        val eps = (1..4).map { show to Podcasts.Episode("n$it", "Case 36$it", "Notes", 0, 4843, "https://example.invalid/$it.mp3", null, null) }
+        try {
+            Podcasts.clearHistory(); eps.take(3).forEach { (s, e) -> Podcasts.saveProgress(s, e, 900_000, 4_843_000) }
+            podcastPageForTests(listOf(show, other), eps)
+            show { PodcastsScreen() }
+            val all = reach()
+            for (w in listOf("Resume", "Casefile True Crime", "Follow", "Case 361", "Comedy")) assertTrue("the remote can't reach $w: $all", all.any { it.contains(w) })
+            podcastPageForTests(listOf(show, other), eps, topic = "1488"); settle()
+            focusNode(-1, "Search podcasts")
+            assertReached(reach(startAt = "Search podcasts"), listOf("Discover", "Casefile True Crime", "Follow", "True Crime", "Show all"))
+            press(Key.Back); settle()
+            podcastPageForTests(listOf(show, other), eps, page = "history"); settle()
+            focusNode(-1, "Search podcasts")
+            val h = reach(startAt = "Search podcasts")
+            for (w in listOf("Clear history", "Case 361", "Save", "Play")) assertTrue("the remote can't reach $w: $h", h.any { it.contains(w) })
+            podcastPageForTests(listOf(show, other), eps, query = "case"); settle()
+            focusNode(-1, "Close the search")
+            val r = reach(startAt = "Close the search")
+            for (w in listOf("Casefile True Crime", "Case 362", "Case 364")) assertTrue("the remote can't reach $w: $r", r.any { it.contains(w) })
+        } finally { podcastPageForTests(null, null); Podcasts.clearHistory() }
     }
 
     @Test fun `youtube - a stopped video's Retry and Report`() {
@@ -234,9 +371,60 @@ class TvScreensTest {
         reach()
     }
 
+    @Test fun `youtube - the remote reaches the sections, chips, channels and videos, and search opens and closes`() {
+        ytOfflineForTests = true
+        try {
+            fun v(i: Int) = io.github.sherazi5110.cloudstream.yt.Yt.videoItem("vid$i", "Video number $i", "A channel • 1M views", null, 212_000)
+            ytHomeForTests(listOf(io.github.sherazi5110.cloudstream.yt.Yt.Row("Live now", (0..5).map(::v), null), io.github.sherazi5110.cloudstream.yt.Yt.Row("Top music", (10..15).map(::v), null),
+                io.github.sherazi5110.cloudstream.yt.Yt.Row("", (20..27).map(::v), null)))
+            show { YouTubeScreen() }
+            val all = reach(startAt = "For you")
+            for (w in listOf("Search YouTube", "Following", "History", "Playlists", "All", "Majid Goraya", "Refresh", "Sign in", "Video number 0", "Video number 10", "Video number 20")) assertTrue("the remote can't reach $w: $all", all.any { it.contains(w) })
+            for (i in 0 until 12) { if (nodes("For you")) break; press(Key.DirectionUp); settle() }
+            focusNode(-1, focusable("Search YouTube")); press(Key.DirectionCenter); settle()
+            assertTrue("the search box opens with the selection in it: ${focused()}", fieldFocused())
+            press(Key.DirectionRight); assertTrue("▶ reaches the cross: ${focused()}", focused()?.contains("Close the search") == true)
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle()
+            assertTrue("Back closes the search", nodes("Following"))
+        } finally { ytOfflineForTests = false }
+    }
+
     @Test fun `sports - the tab`() {
-        show { SportsScreen() }
+        sportsForTests(sportsSample()); show { SportsScreen() }
         reach()
+    }
+
+    private fun sportsSample(): List<io.github.sherazi5110.cloudstream.Sports.Match> = (0 until 12).map { i ->
+        val now = System.currentTimeMillis(); val st = if (i < 3) "in" else "post"
+        io.github.sherazi5110.cloudstream.Sports.Match("$i", "Football", "League ${i / 4}", "Away $i at Home $i", st, if (st == "in") "3$i'" else "FT", now - 100_000L + 1000L * i, null, null,
+            listOf(io.github.sherazi5110.cloudstream.Sports.Side("Home $i", "H$i", null, "1", false), io.github.sherazi5110.cloudstream.Sports.Side("Away $i", "A$i", null, "0", false)), emptyList(), sportPath = "soccer", leagueId = "l${i / 4}")
+    }
+
+    @Test fun `sports - up and down pick the match beside the list, right goes to Watch, left comes back`() {
+        sportsForTests(sportsSample()); show { SportsScreen() }
+        focusNode(-1, focusable("3").let { rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().map(::name).first { n -> n.contains("30'") } }); settle()
+        assertTrue("the first live match: ${sportsPickedForTests?.id}", sportsPickedForTests?.id == "0")
+        press(Key.DirectionDown); assertTrue("↓ picks the next: ${sportsPickedForTests?.id}", sportsPickedForTests?.id == "1")
+        press(Key.DirectionRight); assertTrue("→ goes to Watch live: ${focused()}", focused()?.contains("Watch live") == true)
+        press(Key.DirectionLeft); assertTrue("← comes back to the match: ${focused()}", focused()?.contains("31'") == true && sportsPickedForTests?.id == "1")
+        press(Key.DirectionDown); press(Key.DirectionDown); assertTrue("a finished one: ${sportsPickedForTests?.id}", sportsPickedForTests?.finished == true)
+        val was = sportsPickedForTests?.id
+        press(Key.DirectionCenter); assertTrue("OK goes to its highlights: ${focused()}", focused()?.contains("Watch highlights") == true)
+        press(Key.DirectionLeft); assertTrue("still the same match", sportsPickedForTests?.id == was)
+    }
+
+    @Test fun `sports - teams, tables and highlights`() {
+        val m = sportsSample()
+        SportsFavourites.setForTests(setOf("l1"), setOf("Home 1"))
+        sportsForTests(m, page = SportsPage.TEAMS); show { SportsScreen() }; reach()
+        rule.runOnUiThread { sportsForTests(m, page = SportsPage.TABLES, table = listOf(io.github.sherazi5110.cloudstream.Sports.Table("", listOf("P", "Pts"), (1..20).map { io.github.sherazi5110.cloudstream.Sports.TableRow(it, io.github.sherazi5110.cloudstream.Sports.Side("Team $it", "T$it", null, null, false), listOf("1", "3")) }))) }; settle(); reach()
+        clipsForTests = listOf(io.github.sherazi5110.cloudstream.SportsHighlights.Clip(ytItem(), true, 9))
+        try {
+            rule.runOnUiThread { sportsForTests(m, page = SportsPage.CLIPS) }; settle(); reach()
+            rule.runOnUiThread { sportsForTests(m, page = SportsPage.CLIPS, clip = m[5]) }; settle(); reach()
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle()
+            assertTrue("Back: the highlights page", nodes("My teams"))
+        } finally { clipsForTests = null; SportsFavourites.setForTests(emptySet(), emptySet()) }
     }
 
     private fun ytItem() = io.github.sherazi5110.cloudstream.yt.Yt.Item("dQw4w9WgXcQ", "A video", "A channel • 1M views", null, 212_000, false, false,
@@ -552,6 +740,42 @@ class TvScreensTest {
         assertReached(reach(), listOf("Add repository", "Add from phone"))
     }
 
+    @Test fun `stremio add-ons - everything is reached with the remote`() {
+        val prefs = rule.activity.applicationContext.getSharedPreferences("stremio_addons", 0)
+        prefs.edit().putString("addons", """[{"url":"https://a.example/manifest.json","manifest":{"id":"a","name":"Addon A","types":["movie"],"resources":["stream"],"catalogs":[]}}]""").commit()
+        try {
+            show { ExtensionsScreen() }
+            val tab = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { name(it) == "Stremio add-ons" }
+            focusNode(tab.id, name(tab)); press(Key.DirectionCenter)
+            assertReached(reach(), listOf("CloudStream extensions", "Nuvio plugins", "Import from my Stremio account", "Add from phone", "https", "Install", "Remove"))
+        } finally { prefs.edit().clear().commit() }
+    }
+
+    @Test fun `nuvio plugins with the remote - the box, a repository opened and closed, each plugin's switch`() {
+        val prefs = rule.activity.applicationContext.getSharedPreferences("nuvio_plugins", 0)
+        fun repo(n: Int) = """{"url":"https://r$n.example/manifest.json","name":"Repo $n","plugins":[{"id":"a","name":"Alpha $n","version":"1","filename":"a.js"},
+            {"id":"b","name":"Beta $n","version":"1","filename":"b.js","enabled":false}]}"""
+        prefs.edit().putString("repos", "[${repo(1)},${repo(2)}]").commit()
+        try {
+            show { ExtensionsScreen() }
+            val tab = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { name(it) == "Nuvio plugins" }
+            focusNode(tab.id, name(tab)); press(Key.DirectionCenter)
+            fun repos() = io.github.sherazi5110.cloudstream.NuvioPlugins.repos()
+            fun select(part: String) { val n = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { name(it).contains(part) }; assertTrue(part, focusNode(n.id, name(n))) }
+            assertReached(reach(), listOf("Add", "Add from phone", "Repo 1", "Repo 2", "Update", "Remove", "All plugins of Repo 1", "All plugins of Repo 2"))
+            assertTrue("closed while there are two", !nodes("Beta 2"))
+            select("Repo 2"); press(Key.DirectionCenter)
+            assertTrue("opened", nodes("Beta 2") && !nodes("Beta 1"))
+            assertReached(reach(), listOf("Alpha 2", "Beta 2"))
+            select("Beta 2"); press(Key.DirectionCenter)
+            org.junit.Assert.assertEquals(listOf(true, true), repos()[1].plugins.map { it.enabled })
+            assertTrue("the selection stays on the switch: ${focused()}", focused()?.contains("Beta 2") == true)
+            select("All plugins of Repo 2"); press(Key.DirectionCenter)
+            assertTrue("switched off, and its plugins put away", !repos()[1].enabled && !nodes("Beta 2"))
+            assertTrue("the selection stays: ${focused()}", focused()?.contains("All plugins of Repo 2") == true)
+        } finally { prefs.edit().clear().commit() }
+    }
+
     // ---------------------------------------------------------------- a title page's cast
 
     private val trail = mutableListOf<String>()
@@ -632,7 +856,7 @@ class TvScreensTest {
 
     private fun field(): SemanticsNode? = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).fetchSemanticsNodes().firstOrNull()
     private fun fieldFocused(): Boolean = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText).and(isFocused())).fetchSemanticsNodes().isNotEmpty()
-    private fun inTopBar(n: String?) = n != null && (n in Tab.entries.map { it.label } || n == "Search")
+    private fun inTopBar(n: String?) = n != null && (n in Tab.entries.map { it.label })
     private fun waitFor(what: () -> Boolean) { val until = System.currentTimeMillis() + 10_000; while (!what() && System.currentTimeMillis() < until) { Thread.sleep(50); settle() } }
 
     /** The Search tab as the app draws it on a TV: the top bar over the page, Back going Home from the tab. */
@@ -659,9 +883,9 @@ class TvScreensTest {
         dropFake(name); Nav.searchQuery = ""; Nav.searchSubmitted = ""; Nav.tab = Tab.HOME; searchSuggestions = realSuggestions
         io.github.sherazi5110.cloudstream.SearchHistory.clear()
     }
-    private fun selectTopSearch() {
-        val n = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { name(it) == "Search" }
-        assertTrue("the top bar's Search button can be selected", focusNode(n.id, "Search"))
+    private fun selectTopBar() {
+        val n = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { name(it) == "Home" }
+        assertTrue("the top bar's Home tab can be selected", focusNode(n.id, "Home"))
     }
 
     @Test fun `search - down from the top bar reaches the box, down and up leave it and come back`() {
@@ -670,7 +894,7 @@ class TvScreensTest {
         val n = showSearch()
         try {
             trail.clear()
-            selectTopSearch()
+            selectTopBar()
             go(Key.DirectionDown)
             assertTrue("▼ from the top bar selects the search box: $trail", fieldFocused())
             // OK: the keyboard opens; the box keeps the selection.
@@ -708,7 +932,7 @@ class TvScreensTest {
     @Test fun `search - the keyboard's Search shows the results and selects the first`() {
         val n = showSearch(listOf("Found One", "Found Two"))
         try {
-            selectTopSearch(); go(Key.DirectionDown)
+            selectTopBar(); go(Key.DirectionDown)
             assertTrue("the box is selected: $trail", fieldFocused())
             rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).onFirst().performTextReplacement("found")
             settle()
@@ -727,7 +951,7 @@ class TvScreensTest {
         searchSuggestions = { q -> listOf("$q: Beyond Journey", "$q Season 2") }
         val n = showSearch(listOf("Found One"))
         try {
-            selectTopSearch(); go(Key.DirectionDown)
+            selectTopBar(); go(Key.DirectionDown)
             assertTrue("the box is selected: $trail", fieldFocused())
             rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).onFirst().performTextReplacement("Frieren")
             waitFor { rule.onAllNodes(androidx.compose.ui.test.hasText("Frieren: Beyond Journey")).fetchSemanticsNodes().isNotEmpty() }

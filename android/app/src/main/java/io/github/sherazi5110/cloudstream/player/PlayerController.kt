@@ -22,6 +22,7 @@ import io.github.sherazi5110.cloudstream.Engine
 import io.github.sherazi5110.cloudstream.Library
 import io.github.sherazi5110.cloudstream.LinkEvent
 import io.github.sherazi5110.cloudstream.Playable
+import io.github.sherazi5110.cloudstream.Preferred
 import io.github.sherazi5110.cloudstream.Settings
 import io.github.sherazi5110.cloudstream.SkipTimes
 import io.github.sherazi5110.cloudstream.StreamProxy
@@ -31,7 +32,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -133,13 +136,14 @@ class PlayerController(
     var ended by mutableStateOf(false)
 
     /** Auto-play waits for this; "Choose source" turns it off. */
-    var autoPlay = Settings.autoPlay && !chooseSource
+    var autoPlay = !chooseSource
         private set
     private val tried = mutableSetOf<String>()
     private var startAt: Long = 0
     /** The last position that played, kept when a source fails or is switched. */
     private var lastGoodTime: Long = 0
     private var grace: Job? = null
+    private var findJob: Job? = null
     private var watchdog: Job? = null
     private var saver: Job? = null
     val isLive = live || response is LiveStreamLoadResponse
@@ -166,7 +170,7 @@ class PlayerController(
             if (Library.begun(p.position, p.duration) && p.position / p.duration <= 0.92) startAt = (p.position * 1000).toLong()
         }
         listen()
-        scope.launch { findSources() }
+        findJob = scope.launch { findSources() }
         saver = scope.launch {
             while (true) { delay(10_000); if (playing) { save(); trakr?.tick(percent()) } }
         }
@@ -349,13 +353,13 @@ class PlayerController(
                     event.error?.let { searchError = it.message ?: it.toString() }
                     // With a debrid service, first ask it which torrents are ready, so ⚡ Cached ones go first.
                     val hashes = if (io.github.sherazi5110.cloudstream.Debrid.active) links.filter { io.github.sherazi5110.cloudstream.Torrents.isTorrent(it) }.mapNotNull { io.github.sherazi5110.cloudstream.Debrid.hashOf(it.url) } else emptyList()
-                    if (hashes.isEmpty()) { if (autoPlay && current == null) ranked().firstOrNull()?.let { play(it) } }
+                    if (hashes.isEmpty()) startBest()
                     else scope.launch {
                         try { io.github.sherazi5110.cloudstream.Debrid.checkCached(hashes) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) {}
                         // Closed meanwhile: nothing to start.
                         if (released) return@launch
                         debridChecked++
-                        if (autoPlay && current == null) ranked().firstOrNull()?.let { play(it) }
+                        startBest()
                         prepareDebrid()
                     }
                     if (links.isEmpty()) searchError = if (skippedTorrents > 0)
@@ -407,30 +411,109 @@ class PlayerController(
         onlyFrom = targets.singleOrNull()?.name
         filterChosen = true
         otherJob = scope.launch {
-            var found = 0
-            val from = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
-            kotlinx.coroutines.coroutineScope {
-                targets.forEach { other ->
-                    launch(Engine.dispatcher) {
-                        runCatching {
-                            kotlinx.coroutines.withTimeout(60_000) {
-                                val p = matchIn(other) ?: return@withTimeout
-                                Engine.links(other, p.data).collect { e ->
-                                    if (e is LinkEvent.Link) withContext(Dispatchers.Main) {
-                                        val link = e.link
-                                        if (!torrentPlayable(link)) return@withContext
-                                        if (links.none { it.url == link.url }) { sourceOf[link.url] = other.name; links.add(link); found++; from += other.name; onNewLink() }
-                                    }
-                                    if (e is LinkEvent.Done) throw kotlinx.coroutines.CancellationException("done")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+            val before = links.size
+            kotlinx.coroutines.coroutineScope { targets.forEach { other -> launch { searchIn(Place(other.name, Place.Kind.EXTENSION, api = other)) } } }
+            val found = links.size - before
+            val from = links.drop(before).map { extensionOf(it) }.distinct()
             otherSearch = if (found == 0) "Not found in ${if (targets.size == 1) targets[0].name else "the other extensions"}"
                 else "Found $found more in ${from.joinToString()}"
         }
+    }
+
+    /** Somewhere else to look for this title: an extension, a Stremio add-on, or all the Nuvio plugins. */
+    data class Place(val name: String, val kind: Kind, val api: MainAPI? = null, val addon: io.github.sherazi5110.cloudstream.StremioAddons.Addon? = null) {
+        enum class Kind { EXTENSION, ADDON, PLUGINS }
+    }
+    enum class PlaceState { SEARCHING, DONE, FAILED }
+    /** How the search in each [Place] is going, by its name; not here: not searched yet. */
+    val placeStates = androidx.compose.runtime.mutableStateMapOf<String, PlaceState>()
+
+    private val series get() = playable.episode != null
+
+    /** Everywhere this title can still be looked for, besides where it was opened from. */
+    val places: List<Place> by lazy {
+        // Discover asks every extension and add-on by itself.
+        if (api is io.github.sherazi5110.cloudstream.DiscoverApi) return@lazy emptyList()
+        val type = if (series) "series" else "movie"
+        fun byImdb(a: io.github.sherazi5110.cloudstream.StremioAddons.Addon) = a.manifest.serves("stream", type, "tt1")
+        // A Stremio catalog's own search already asks the add-ons and plugins. Else each is a place of its own, asked by
+        // the title's IMDb id; an add-on with streams under ids of its own is searched by name, like an extension.
+        val own = api is io.github.sherazi5110.cloudstream.StremioApi
+        val extensions = otherExtensions().filter { it !is io.github.sherazi5110.cloudstream.StremioApi || !own && !byImdb(it.addon) && it.addon.manifest.resources.any { r -> r.name == "stream" } }
+            .filter { e -> e.supportedTypes.any { it != com.lagradost.cloudstream3.TvType.NSFW } }
+        val addons = if (own) emptyList() else io.github.sherazi5110.cloudstream.StremioAddons.enabled().filter(::byImdb)
+        val plugins = !own && io.github.sherazi5110.cloudstream.NuvioPlugins.active(series).isNotEmpty()
+        (extensions.map { Place(it.name, Place.Kind.EXTENSION, api = it) } + addons.map { Place(it.manifest.name, Place.Kind.ADDON, addon = it) } +
+            (if (plugins) listOf(Place("Nuvio plugins", Place.Kind.PLUGINS)) else emptyList())).filter { it.name != api.name }.distinctBy { it.name }
+    }
+
+    /** Looks for this title in [where], all at once; their sources join the list as they come. */
+    fun look(where: List<Place>) {
+        where.filter { placeStates[it.name] != PlaceState.SEARCHING }.forEach { p ->
+            placeStates[p.name] = PlaceState.SEARCHING
+            placeJobs += scope.launch { searchIn(p) }
+        }
+    }
+    private val placeJobs = mutableListOf<Job>()
+    private var imdb: kotlinx.coroutines.Deferred<String?>? = null
+
+    /** This title's IMDb id, which add-ons and plugins know titles by (looked up once). */
+    private suspend fun imdbId(): String? = (imdb ?: scope.async(Dispatchers.IO) {
+        runCatching { io.github.sherazi5110.cloudstream.Metadata.details(response)?.imdbId?.takeIf { it.startsWith("tt") } }.getOrNull()
+    }.also { imdb = it }).await()
+
+    private suspend fun searchIn(place: Place) {
+        placeStates[place.name] = PlaceState.SEARCHING
+        // From any thread: the list itself is only touched on the main one.
+        fun link(link: ExtractorLink) { scope.launch {
+            if (!torrentPlayable(link) || links.any { it.url == link.url }) return@launch
+            sourceOf[link.url] = place.name; links.add(link); onNewLink()
+        } }
+        fun subtitle(s: SubtitleFile) { scope.launch { if (subtitles.none { it.url == s.url }) subtitles.add(s) } }
+        val ok = try {
+            withContext(Engine.dispatcher) {
+                kotlinx.coroutines.withTimeoutOrNull(if (place.kind == Place.Kind.PLUGINS) 90_000 else 60_000) {
+                    val other = place.api
+                    if (other != null) matchIn(other)?.let { p ->
+                        Engine.links(other, p.data).transformWhile { e -> emit(e); e !is LinkEvent.Done }.collect { e ->
+                            if (e is LinkEvent.Link) link(e.link) else if (e is LinkEvent.Subtitle) subtitle(e.subtitle)
+                        }
+                    } else imdbId()?.let { id ->
+                        val season = playable.season ?: 1; val type = if (series) "series" else "movie"
+                        if (place.addon != null) io.github.sherazi5110.cloudstream.addonStreams(place.addon, type, if (series) "$id:$season:${playable.episode}" else id, ::link)
+                        else io.github.sherazi5110.cloudstream.NuvioPlugins.links(io.github.sherazi5110.cloudstream.NuvioPlugins.Title(id, null, series, season.takeIf { series }, playable.episode), ::subtitle, ::link)
+                    }
+                    true
+                }
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Throwable) { null }
+        placeStates[place.name] = if (ok == null) PlaceState.FAILED else PlaceState.DONE
+    }
+
+    /** "Look again": every source is forgotten and asked for afresh, in the same places. */
+    fun lookAgain() {
+        if (current != null) return
+        val again = places.filter { it.name in placeStates }
+        placeJobs.forEach { it.cancel() }; placeJobs.clear(); placeStates.clear(); findJob?.cancel()
+        Engine.forget(api, playable.data)
+        links.clear(); sourceOf.clear(); tried.clear(); enginesTried.clear(); skippedTorrents = 0
+        searching = true; searchError = null
+        findJob = scope.launch { findSources() }
+        look(again)
+    }
+
+    /** A source that's still starting is given up: back to choosing one. */
+    fun stopStarting() {
+        if (started || released) return
+        autoPlay = false
+        grace?.cancel(); watchdog?.cancel(); mastersJob?.cancel(); closeTorrent()
+        current = null; error = null; debridStatus = null; buffering = true
+        // The engine may be opening it: a new one, so it can't start playing behind the list.
+        val view = engine.view
+        engine.release()
+        engine = firstEngine(api)
+        listen()
+        view?.let { attach(it) }
     }
 
     /** This title (and episode) in [other]: the search result with the same name, year and kind; null when unsure. */
@@ -530,6 +613,19 @@ class PlayerController(
      * official "Skip loading (N)"; the search itself ends after Settings → Player → Wait for sources.
      */
     private fun onNewLink() = Unit
+
+    /** Starts by itself only with a source in your language (Settings → Player); set by the screen. */
+    var languageOnly = false
+    /** None of the sources is in your language: the screen shows them all. */
+    var noneInLanguage by mutableStateOf(false)
+        private set
+
+    private fun startBest() {
+        if (!autoPlay || current != null) return
+        val list = ranked()
+        val best = (if (languageOnly) list.firstOrNull { Engine.inYourLanguage(it) } else null) ?: list.firstOrNull() ?: return
+        if (languageOnly && !Engine.inYourLanguage(best)) { autoPlay = false; noneInLanguage = true } else play(best)
+    }
 
     fun stopAutoPlay() { autoPlay = false; grace?.cancel() }
 
@@ -821,7 +917,8 @@ class PlayerController(
         links.clear(); tried.clear(); enginesTried.clear(); current = null
         searching = true; error = null
         App.toast("Those sources expired; looking again…")
-        scope.launch { findSources() }
+        findJob?.cancel()
+        findJob = scope.launch { findSources() }
         return true
     }
 
@@ -890,20 +987,22 @@ class PlayerController(
         // What you picked in this show's earlier episodes comes first.
         val (audioDone, subsDone) = applyRemembered()
         if (subsDone) onlineTried = true
-        val audio = Settings.audioLanguage.split(',').map { it.trim() }.filter { it.isNotBlank() }
-        if (audio.isNotEmpty() && !audioDone) audioTracks().filter { it.id != -1 }.firstOrNull { t ->
-            audio.any { w -> io.github.sherazi5110.cloudstream.OnlineSubtitles.matches(t.name, w) || t.name.contains(w, ignoreCase = true) }
-        }?.let { setAudio(it.id) }
+        // Your first language, and only without it your second…
+        if (!audioDone) Preferred.pick(audioTracks().filter { it.id != -1 }, Preferred.languages(Settings.audioLanguage)) { it.name }?.let { setAudio(it.id) }
         val subs = Settings.subtitleLanguage.split(',').map { it.trim() }.filter { it.isNotBlank() }
-        if (subs.isEmpty() || selectedSubtitle != null || subsDone) return
+        if (selectedSubtitle != null || subsDone) return
+        when (Settings.subtitleStart) {
+            "OFF" -> { if (spuTrack() != -1) setSpu(-1); return }
+            "VIDEO" -> return
+        }
+        if (subs.isEmpty()) return
         val OS = io.github.sherazi5110.cloudstream.OnlineSubtitles
         // Your languages in order: the first one found wins (in the video, else the source's files), then the next.
         val embeddedTracks = spuTracks().filter { it.id != -1 }
         for (w in subs) {
-            val name = OS.languageName(w)
-            embeddedTracks.firstOrNull { t -> t.name.contains(w, ignoreCase = true) && w.length > 2 || t.name.contains(name, ignoreCase = true) }
+            embeddedTracks.firstOrNull { t -> Preferred.speaks(t.name, w) }
                 ?.let { setSpu(it.id); return }
-            subtitles.firstOrNull { OS.matches(it.lang, w) }?.let { addSubtitle(it); return }
+            subtitles.firstOrNull { OS.matches(it.lang, w) || Preferred.speaks(it.lang, w) }?.let { addSubtitle(it); return }
         }
         // None of them here: OpenSubtitles (once per playback), again in your order.
         if (onlineTried || isLive || !Settings.subtitleOnline) return

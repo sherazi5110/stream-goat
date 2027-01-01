@@ -1,3 +1,4 @@
+// Copyright © 2026–2027 Syed Ali Hamza. Part of Stream Goat, under the GPL-3.0 with the terms in COPYRIGHT.md.
 package com.lagradost.cloudstream3.linux.ui
 
 import com.lagradost.cloudstream3.linux.yt.Yt
@@ -54,6 +55,9 @@ class CardGrid(private val wanted: Double = 270.0, private val gap: Double = 14.
         }
     }
 
+    /** How wide each card is when the grid is [width] wide. */
+    fun cardWidth(width: Double) = cell(width)
+
     private val shownCards: List<Node> get() = children.filter { it.isManaged }
 }
 
@@ -97,9 +101,9 @@ internal fun ytAvatar(name: String?, url: String?, size: Double, accent: Boolean
 
 /**
  * A video as on YouTube's TV app and on Android: the picture with rounded corners (its length or LIVE on it, how far you
- * watched along its foot), then the title and the channel under it with the channel's initial. A right click opens the channel.
+ * watched along its foot), then the title and the channel under it. A right click opens the channel.
  */
-class VideoCard(val item: Yt.Item, width: Double? = null, /** A Short: upright. */ tall: Boolean = false, /** On this channel's own page: its name isn't repeated. */ ofChannel: String? = null, action: (Yt.Item) -> Unit) : VBox(10.0) {
+class VideoCard(val item: Yt.Item, width: Double? = null, /** A Short: upright. */ tall: Boolean = false, /** On this channel's own page: its name isn't repeated. */ ofChannel: String? = null, /** In a list, with its words beside it. */ pictureOnly: Boolean = false, action: (Yt.Item) -> Unit) : VBox(10.0) {
     init {
         styleClass += "yt-card"
         width?.let { minWidth = it; prefWidth = it; maxWidth = it }
@@ -107,7 +111,7 @@ class VideoCard(val item: Yt.Item, width: Double? = null, /** A Short: upright. 
         val picture = AspectBox(if (tall) 16.0 / 9 else 9.0 / 16).apply { styleClass += "yt-picture"; children += view }
         view.fitWidthProperty().bind(picture.widthProperty())
         view.fitHeightProperty().bind(picture.heightProperty())
-        roundedClip(picture, 16.0)
+        roundedClip(picture, if (pictureOnly) 11.0 else 16.0)
         if (tall) Images.load(view, item.thumbnail?.let(::webAddress) ?: ytThumbnail(item), 220.0, 391.0, bias = 0.5)
         else Images.load(view, ytThumbnail(item), 360.0, 202.5, bias = 0.5)
         val badge = when {
@@ -133,8 +137,9 @@ class VideoCard(val item: Yt.Item, width: Double? = null, /** A Short: upright. 
         if (under.isNotBlank()) words.children += label(under, "muted", "small").apply { isWrapText = true; maxHeight = 34.0; alignment = Pos.TOP_LEFT }
         words.minWidth = 0.0
         HBox.setHgrow(words, Priority.ALWAYS)
-        children += listOf(picture, (if (ofChannel != null) HBox(words) else HBox(10.0, ytAvatar(item.subtitle.ifBlank { item.title }, null, 32.0, accent = true), words)).apply { padding = Insets(0.0, 2.0, 4.0, 2.0) })
-        onClick { action(item) }
+        children += picture
+        if (!pictureOnly) children += HBox(words).apply { padding = Insets(0.0, 2.0, 4.0, 2.0) }
+        if (!pictureOnly) onClick { action(item) }
         item.channel()?.takeIf { !item.isChannel && ofChannel == null }?.let { channel ->
             setOnContextMenuRequested { e -> Nav.window.push(YtChannelPage(channel)); e.consume() }
         }

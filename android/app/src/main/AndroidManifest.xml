@@ -60,6 +60,7 @@
             android:foregroundServiceType="dataSync" />
 
         <receiver android:name="io.github.sherazi5110.cloudstream.UpdateReceiver" android:exported="false" />
+        <receiver android:name="io.github.sherazi5110.cloudstream.SportsAlertReceiver" android:exported="false" />
         <service
             android:name="io.github.sherazi5110.cloudstream.RemoteService"
             android:exported="false"
