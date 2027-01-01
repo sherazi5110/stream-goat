@@ -174,6 +174,11 @@ The `.deb` and Flatpak bring everything they need (VLC is installed with the `.d
 - [docs/](docs/): setup guides (Google Drive, WeTrakr, server mode) and release notes.
 - Questions and ideas: [GitHub issues](https://github.com/sherazi5110/stream-goat/issues).
 
+## Community
+
+- **Telegram channel:** https://t.me/+ImOETIeVhZtmMTFl (news, and the free key for the locked sections, pinned there)
+- **Website:** https://sherazi5110.github.io/stream-goat/
+
 ## Support
 
 Stream Goat is free, with no ads and no tracking. If you enjoy it, you can support it here:
