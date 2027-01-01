@@ -1161,6 +1161,7 @@ private fun AboutSection() {
             shake = it; io.github.sherazi5110.cloudstream.Settings.shakeToReport = it
         }
     }
+    Hint("© 2026–2027 Syed Ali Hamza: Stream Goat's own design, interface and code. Built on CloudStream and other free software, © their authors.")
     Hint("GPL-3.0. Extensions and their content come from third parties; this app hosts nothing.")
 }
 

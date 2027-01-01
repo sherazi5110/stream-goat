@@ -182,6 +182,9 @@ Stream Goat is free, with no ads and no tracking. If you enjoy it, you can suppo
 
 ## License
 
+Copyright © 2026–2027 Syed Ali Hamza for Stream Goat's own design, interface and code; the parts from other
+projects are © their authors.
+
 GPL-3.0, the same as CloudStream, whose library sources this project compiles. Credits and the licences of the
 other free software it uses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 

@@ -1239,7 +1239,7 @@ class SettingsPage : StackPane(), Refreshable {
         section(AppInfo.NAME,
             row("Version ${AppInfo.VERSION}", "Movies, series, anime and Live TV from CloudStream extensions and Stremio add-ons, on Linux, Windows and Android. Free software under GPL-3.0.",
                 label("v${AppInfo.VERSION}", "tag", "accent")),
-            row("Created by", AppInfo.CREDIT, label("", "muted")),
+            row("Copyright", "© 2026–2027 ${AppInfo.CREDIT}: Stream Goat's own design, interface and code. Built on CloudStream and other free software, © their authors.", label("", "muted")),
             row("Built on", "The upstream CloudStream library, libVLC through vlcj (player), JavaFX. Online subtitles: OpenSubtitles via the Stremio addon protocol.", label("", "muted")),
             row("Report a glitch or problem", "Opens a short form, then GitHub's new-issue page with your version, system, last steps and the app's recent errors filled in (needs a GitHub account). " +
                 "To include a picture of a page, press ${if (com.lagradost.cloudstream3.linux.Os.isMac) "⌘⇧R" else "F12"} there, or choose Report a glitch in the profile menu.",
