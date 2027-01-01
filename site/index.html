@@ -2,467 +2,317 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Stream Goat</title>
-<meta name="description" content="Stream Goat: movies, series, anime and Live TV on Android, Android TV, Windows, Mac, Linux and in your browser. Runs CloudStream extensions and Stremio add-ons, with Google Drive backup. Created by Syed Ali Hamza.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Movies, series, anime, Live TV, YouTube and podcasts on Android, Android TV, Windows, Mac, Linux and in your browser. Free and open source. Try the app right on the website.">
 <meta property="og:title" content="Stream Goat">
 <meta property="og:description" content="Movies, series, anime, Live TV, YouTube and podcasts on Android, Android TV, Windows, Mac, Linux and in your browser. Free and open source. Try the app right on the website.">
-<meta property="og:image" content="screenshots/home.jpg">
-<meta name="theme-color" content="#0b0b0f">
+<meta property="og:image" content="https://sherazi5110.github.io/stream-goat/img/share.jpg">
+<meta name="theme-color" content="#07080b">
 <link rel="icon" href="logo.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="app/apple-touch-icon.png">
+<link rel="preload" href="fonts/figtree.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<link rel="stylesheet" href="demo.css">
 <script>
   // The web version used to live here: send its old links (…/#/home and so on) to its new place.
   if (location.hash.startsWith("#/")) location.replace("app/" + location.hash);
 </script>
-<style>
-:root {
-  --ink: #0b0b0f; --paper: #efefea; --white: #fff; --line: rgba(11,11,15,.08); --muted: #5c5c66;
-  --pink: #ff2e88; --lime: #c6ff3d; --blue: #2f5bff; --orange: #ff5a1f; --violet: #8b5cf6; --cyan: #22e4ff;
-  --mono: ui-monospace, "SF Mono", "JetBrains Mono", "Cascadia Mono", Menlo, Consolas, monospace;
-  --sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  --neon: linear-gradient(95deg, var(--pink), var(--orange) 45%, var(--lime));
-}
-* { box-sizing: border-box; }
-[hidden] { display: none !important; }
-html { scroll-behavior: smooth; }
-body { margin: 0; color: var(--ink); font: 16px/1.55 var(--sans); background-color: var(--paper);
-  background-image: linear-gradient(var(--line) 1px, transparent 1px), linear-gradient(90deg, var(--line) 1px, transparent 1px);
-  background-size: 64px 64px; -webkit-font-smoothing: antialiased; }
-a { color: inherit; }
-.wrap { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
-.lbl { font: 600 12px/1.2 var(--mono); letter-spacing: .08em; text-transform: uppercase; }
-.lbl b { color: var(--orange); font-weight: 700; }
-.btn { display: inline-flex; align-items: center; gap: 8px; padding: 14px 22px; border: 2px solid var(--ink); border-radius: 999px;
-  font: 700 15px var(--sans); text-decoration: none; background: var(--white); color: var(--ink); cursor: pointer;
-  box-shadow: 4px 4px 0 var(--ink); transition: transform .12s, box-shadow .12s; }
-.btn:hover { transform: translate(-2px,-2px); box-shadow: 6px 6px 0 var(--ink); }
-.btn.primary { background: var(--ink); color: var(--lime); }
-.btn.primary:hover { box-shadow: 6px 6px 0 var(--pink); }
-
-/* Top bar */
-header.top { position: sticky; top: 0; z-index: 40; background: rgba(239,239,234,.85); backdrop-filter: blur(12px); border-bottom: 2px solid var(--ink); }
-header.top .wrap { display: flex; align-items: center; gap: 12px; height: 62px; }
-header.top img { width: 30px; height: 30px; }
-header.top .name { font-weight: 900; letter-spacing: -.03em; font-size: 19px; }
-header.top nav { margin-left: auto; display: flex; gap: 4px; align-items: center; overflow-x: auto; scrollbar-width: none; }
-header.top nav a { font: 600 12px var(--mono); text-transform: uppercase; letter-spacing: .06em; text-decoration: none; padding: 8px 10px; border-radius: 8px; white-space: nowrap; }
-header.top nav a:hover { background: var(--ink); color: var(--lime); }
-header.top nav a.donate { background: var(--ink); color: var(--lime); border-radius: 999px; padding: 8px 14px; }
-
-/* Hero */
-.hero { padding: 42px 0 0; }
-.meta { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 26px; }
-.meta span { border: 1.5px solid var(--ink); padding: 6px 10px; background: var(--white); }
-.meta span.hot { background: var(--lime); }
-.hero h1 { margin: 0; font-weight: 900; font-size: clamp(64px, 13.5vw, 196px); line-height: .84; letter-spacing: -.065em; }
-.hero h1 .g { background: var(--neon); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.hero-row { display: grid; grid-template-columns: 1.3fr 1fr; gap: 28px; align-items: end; margin-top: 26px; }
-.lead { font-size: clamp(18px, 2vw, 22px); line-height: 1.4; margin: 0 0 6px; max-width: 640px; }
-.credit { margin: 0; color: var(--muted); }
-.cta { display: flex; flex-wrap: wrap; gap: 14px; justify-content: flex-end; }
-.pill { display: inline-flex; gap: 8px; align-items: center; text-decoration: none; background: var(--ink); color: #fff; padding: 8px 14px 8px 8px; border-radius: 999px; font-size: 14px; margin-bottom: 18px; }
-.pill b { background: var(--neon); color: var(--ink); padding: 3px 10px; border-radius: 999px; font-size: 12px; }
-.flex { display: flex; gap: 12px; align-items: center; margin-top: 18px; font-size: 14px; color: var(--muted); flex-wrap: wrap; }
-.flex a { font: 700 13px var(--mono); text-transform: uppercase; color: var(--ink); background: var(--cyan); border: 1.5px solid var(--ink); padding: 6px 10px; text-decoration: none; }
-.rate-top { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 10px; margin-top: 14px; justify-content: flex-end; }
-.rate-top .rate-msg { flex-basis: 100%; text-align: right; margin: 0; font-size: 13px; }
-.stars { display: inline-flex; gap: 2px; }
-.stars button { font-size: 30px; line-height: 1; background: none; border: 0; cursor: pointer; color: rgba(11,11,15,.22); padding: 2px 3px; transition: color .12s, transform .12s; }
-.stars button.on { color: var(--orange); }
-.stars button:hover { transform: scale(1.15); }
-.stars.done button { cursor: default; transform: none; }
-.rate-msg { color: var(--muted); min-height: 1.4em; }
-
-/* Demo stage */
-.stage { margin-top: 36px; background: var(--ink); color: #fff; border-radius: 28px; padding: 22px 22px 30px; position: relative; overflow: hidden; }
-.stage::before { content: ""; position: absolute; inset: -40% -10% auto; height: 80%; background:
-  radial-gradient(closest-side, rgba(255,46,136,.45), transparent), radial-gradient(closest-side at 80% 60%, rgba(47,91,255,.5), transparent); filter: blur(30px); pointer-events: none; }
-.stage > * { position: relative; }
-.controls { display: flex; flex-wrap: wrap; gap: 14px 22px; align-items: center; justify-content: space-between; margin-bottom: 20px; }
-.seg { display: inline-flex; border: 1.5px solid rgba(255,255,255,.3); border-radius: 999px; padding: 4px; gap: 4px; }
-.seg button { font: 700 12px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: #fff; background: none; border: 0; border-radius: 999px; padding: 9px 16px; cursor: pointer; }
-.seg button[aria-pressed="true"] { background: var(--lime); color: var(--ink); }
-.swatches { display: flex; gap: 8px; align-items: center; }
-.swatches button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); cursor: pointer; }
-.swatches button[aria-pressed="true"] { outline: 2px solid #fff; outline-offset: 3px; }
-.hint { font: 12px var(--mono); color: rgba(255,255,255,.65); text-align: center; margin: 16px 0 0; }
-.hint kbd { border: 1px solid rgba(255,255,255,.4); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; font: inherit; color: #fff; }
-.fit { margin: 0 auto; position: relative; }
-.frame { position: absolute; left: 0; top: 0; transform-origin: 0 0; background: #050507; box-shadow: 0 0 0 2px #2a2a33, 0 40px 90px rgba(0,0,0,.6); }
-.frame[data-dev="phone"] { padding: 14px; border-radius: 54px; }
-.frame[data-dev="phone"]::after { content: ""; position: absolute; top: 24px; left: 50%; width: 96px; height: 26px; margin-left: -48px; background: #000; border-radius: 20px; z-index: 5; }
-.frame[data-dev="tablet"] { padding: 24px; border-radius: 40px; }
-.frame[data-dev="tv"] { padding: 10px; border-radius: 10px; }
-.frame[data-dev="tv"]::after { content: ""; position: absolute; left: 50%; bottom: -46px; width: 280px; height: 46px; margin-left: -140px;
-  background: linear-gradient(#26262d, #111); clip-path: polygon(38% 0, 62% 0, 100% 100%, 0 100%); }
-.frame[data-dev="phone"] .app { border-radius: 40px; }
-.frame[data-dev="tablet"] .app { border-radius: 16px; }
-
-/* Ticker */
-.ticker { margin-top: 48px; background: var(--ink); color: var(--lime); border-block: 2px solid var(--ink); overflow: hidden; white-space: nowrap; transform: rotate(-1.2deg); }
-.ticker div { display: inline-block; padding: 16px 0; font: 900 clamp(22px, 3.2vw, 38px)/1 var(--sans); letter-spacing: -.02em; text-transform: uppercase; animation: tick 30s linear infinite; }
-.ticker span { color: var(--pink); margin: 0 18px; }
-@keyframes tick { to { transform: translateX(-50%); } }
-
-/* Sections */
-section { padding: 96px 0 24px; scroll-margin-top: 50px; }
-.sh { display: grid; grid-template-columns: 200px 1fr; gap: 24px; border-top: 2px solid var(--ink); padding-top: 18px; margin-bottom: 36px; }
-.sh h2 { margin: 0; font-size: clamp(44px, 7vw, 96px); line-height: .88; letter-spacing: -.055em; font-weight: 900; }
-.sh p { margin: 16px 0 0; max-width: 660px; color: var(--muted); font-size: 17px; }
-.platforms { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 22px; }
-.platform { background: var(--white); border: 2px solid var(--ink); border-radius: 22px; padding: 0 20px 20px; box-shadow: 6px 6px 0 var(--ink); position: relative; }
-.platform::before { content: ""; display: block; height: 14px; margin: 0 -20px 16px; border-radius: 20px 20px 0 0; border-bottom: 2px solid var(--ink); background: var(--c); }
-.platform[data-os="windows"] { --c: var(--blue); } .platform[data-os="mac"] { --c: var(--violet); }
-.platform[data-os="android"] { --c: var(--lime); } .platform[data-os="linux"] { --c: var(--orange); }
-.platform.mine { box-shadow: 8px 8px 0 var(--pink); }
-.platform h3 { margin: 0 0 6px; font-size: 26px; letter-spacing: -.03em; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.platform > p { margin: 0 0 12px; color: var(--muted); font-size: 15px; }
-.tag { display: none; font: 700 11px var(--mono); text-transform: uppercase; background: var(--pink); color: #fff; padding: 4px 8px; border-radius: 999px; }
-.mine .tag { display: inline-block; }
-.dl { display: block; padding: 12px 40px 12px 14px; margin-top: 8px; border: 1.5px solid var(--ink); border-radius: 14px; text-decoration: none; font-weight: 700; position: relative; background: var(--paper); }
-.dl::after { content: "↓"; position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 18px; }
-.dl:hover { background: var(--c); color: var(--ink); }
-.dl small { display: block; font: 500 12px var(--mono); color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
-.small { margin: 10px 0 0; font-size: 13px; }
-.boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; margin-top: 30px; }
-.box { background: var(--white); border: 2px solid var(--ink); border-radius: 22px; padding: 24px; }
-.box h3 { margin: 0 0 8px; font-size: 24px; letter-spacing: -.02em; }
-.box ol { padding-left: 20px; } .box li { margin: 8px 0; }
-.box .m { color: var(--muted); }
-.code { font: 800 22px var(--mono); background: var(--lime); border: 1.5px solid var(--ink); padding: 2px 10px; border-radius: 8px; display: inline-block; margin: 4px 0; }
-.code.s { font-size: 14px; padding: 1px 6px; font-weight: 700; }
-.note { color: var(--muted); max-width: 860px; }
-.dark { background: var(--ink); color: #fff; margin-top: 80px; padding-bottom: 96px; }
-.dark .sh { border-color: #fff; } .dark .sh p { color: rgba(255,255,255,.65); }
-.dark .sh h2 .g { background: var(--neon); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.news { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
-.new { border-radius: 22px; padding: 24px; background: #15151c; border: 1px solid #2a2a35; position: relative; overflow: hidden; }
-.new::before { content: ""; position: absolute; inset: 0 0 auto; height: 4px; background: var(--c, var(--pink)); }
-.new:nth-child(6n+2) { --c: var(--lime); } .new:nth-child(6n+3) { --c: var(--cyan); } .new:nth-child(6n+4) { --c: var(--orange); }
-.new:nth-child(6n+5) { --c: var(--violet); } .new:nth-child(6n) { --c: var(--blue); }
-.new .i { font-size: 30px; } .new h3 { margin: 10px 0 6px; font-size: 21px; letter-spacing: -.02em; } .new p { margin: 0; color: rgba(255,255,255,.7); font-size: 15px; }
-.more { margin-top: 30px; }
-.dark .btn { box-shadow: 4px 4px 0 var(--pink); }
-.feats { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); border-top: 2px solid var(--ink); border-left: 2px solid var(--ink); background: var(--white); }
-.feat { padding: 22px; border-right: 2px solid var(--ink); border-bottom: 2px solid var(--ink); transition: background .15s; }
-.feat:nth-child(5n+1):hover { background: var(--lime); } .feat:nth-child(5n+2):hover { background: var(--cyan); }
-.feat:nth-child(5n+3):hover { background: #ffb8d8; } .feat:nth-child(5n+4):hover { background: #ffc6a8; } .feat:nth-child(5n):hover { background: #cfc1ff; }
-.feat .i { font-size: 26px; } .feat h3 { margin: 6px 0 4px; font-size: 18px; } .feat p { margin: 0; color: #3a3a44; font-size: 15px; }
-.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 22px; }
-.blk { border-radius: 28px; padding: 40px; border: 2px solid var(--ink); box-shadow: 8px 8px 0 var(--ink); }
-.blk h2 { margin: 0 0 12px; font-size: clamp(34px, 4.4vw, 56px); line-height: .92; letter-spacing: -.05em; }
-.blk.web { background: var(--blue); color: #fff; } .blk.web .btn { box-shadow: 4px 4px 0 var(--ink); }
-.blk.sup { background: var(--pink); color: #fff; }
-.blk p { font-size: 17px; }
-.blk a:not(.btn) { color: #fff; }
-footer { background: var(--ink); color: rgba(255,255,255,.8); margin-top: 96px; padding: 56px 0 40px; font-size: 14px; }
-footer .big { font-weight: 900; font-size: clamp(56px, 12vw, 170px); letter-spacing: -.065em; line-height: .8; color: #fff; margin-bottom: 30px; }
-footer .big span { background: var(--neon); -webkit-background-clip: text; background-clip: text; color: transparent; }
-footer .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; }
-footer .fine { font-size: 12px; opacity: .7; margin: 0 0 10px; }
-footer img { width: 40px; height: 40px; }
-.rate-pop { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(11,11,15,.55); backdrop-filter: blur(4px); }
-.rate-card { position: relative; width: min(420px, 100%); background: var(--white); border: 2px solid var(--ink); border-radius: 24px; padding: 28px 24px 18px; text-align: center; box-shadow: 8px 8px 0 var(--pink); }
-.rate-card h3 { margin: 10px 0 4px; font-size: 24px; letter-spacing: -.02em; }
-.rate-card p { margin: 0 0 6px; color: var(--muted); }
-.rate-card .stars button { font-size: 42px; }
-.rate-close { position: absolute; top: 10px; right: 14px; background: none; border: 0; font-size: 28px; cursor: pointer; line-height: 1; }
-.rate-later { background: none; border: 0; color: var(--muted); font: inherit; font-size: 14px; cursor: pointer; padding: 8px 12px; text-decoration: underline; }
-@media (max-width: 860px) {
-  .hero-row, .boxes, .duo, footer .cols, .sh { grid-template-columns: 1fr; }
-  .cta, .rate-top { justify-content: flex-start; } .rate-top .rate-msg { text-align: left; }
-  .sh { gap: 6px; } .blk { padding: 28px; }
-  header.top .name { display: none; }
-  .stage { padding: 16px 12px 24px; border-radius: 22px; }
-}
-@media (prefers-reduced-motion: reduce) { .ticker div, .player .bg { animation: none; } * { scroll-behavior: auto !important; } }
-</style>
-<link rel="stylesheet" href="demo.css">
 </head>
 <body>
-<header class="top">
-  <div class="wrap">
-    <img src="logo.svg" alt="">
-    <span class="name">Stream Goat</span>
-    <nav>
-      <a href="#demo">Try it</a>
-      <a href="#download">Download</a>
-      <a href="#new">What's new</a>
-      <a href="#features">Features</a>
-      <a href="releases.html">Releases</a>
-      <a href="app/">Web version</a>
-      <a href="https://github.com/sherazi5110/stream-goat">GitHub</a>
-      <a class="donate" href="https://buymeacoffee.com/syedalihamza" target="_blank" rel="noopener">☕ Donate</a>
-    </nav>
+<header class="nav"><nav aria-label="Main">
+  <a class="logo" href="./"><img src="logo.svg" alt="">Stream Goat</a>
+  <a class="l" href="#demo">Try it</a><a class="l" href="#features">Features</a><a class="l" href="#download">Download</a><a class="l" href="releases.html">Releases</a>
+  <a class="gh l" href="https://github.com/sherazi5110/stream-goat" aria-label="Source code on GitHub"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.8a10.4 10.4 0 0 0-3.3 20.3c.5.1.7-.2.7-.5v-1.9c-2.9.6-3.5-1.3-3.5-1.3-.5-1.2-1.2-1.5-1.2-1.5-.9-.7.1-.6.1-.6 1 .1 1.6 1.1 1.6 1.1.9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.7-1.4-2.3-.3-4.7-1.2-4.7-5.2 0-1.1.4-2.1 1.1-2.8-.1-.3-.5-1.3.1-2.8 0 0 .9-.3 2.8 1.1a9.800 9.800 0 0 1 5.200 0c1.900-1.400 2.800-1.100 2.800-1.100.6 1.500.2 2.500.1 2.800.7.700 1.100 1.700 1.100 2.800 0 4-2.400 4.900-4.700 5.200.4.3.7 1 .7 1.900v2.900c0 .3.2.6.7.5A10.400 10.400 0 0 0 12 1.800z"/></svg></a>
+  <a class="web" href="app/">Open web app</a>
+  <details><summary>Menu</summary><div><a href="#demo">Try it</a><a href="#features">Features</a><a href="#download">Download</a><a href="releases.html">Releases</a><a href="#faq">Questions</a><a href="#support">Support</a><a href="https://github.com/sherazi5110/stream-goat">GitHub</a></div></details>
+</nav></header>
+<main>
+<section class="front dark">
+  <div class="w mid">
+    <h1>One app for every screen you own.</h1>
+    <p class="lead">Movies, series, anime and Live TV on your phone, your TV and your computer. Stream Goat runs CloudStream extensions and Stremio add-ons, with YouTube, podcasts, sports and music built in.</p>
+    <div class="bs"><a class="b" id="hero-download" href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg><span>Download</span></a><a class="b o" href="https://github.com/sherazi5110/stream-goat"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.8a10.4 10.4 0 0 0-3.3 20.3c.5.1.7-.2.7-.5v-1.9c-2.9.6-3.5-1.3-3.5-1.3-.5-1.2-1.2-1.5-1.2-1.5-.9-.7.1-.6.1-.6 1 .1 1.6 1.1 1.6 1.1.9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.7-1.4-2.3-.3-4.7-1.2-4.7-5.2 0-1.1.4-2.1 1.1-2.8-.1-.3-.5-1.3.1-2.8 0 0 .9-.3 2.8 1.1a9.800 9.800 0 0 1 5.200 0c1.900-1.400 2.800-1.100 2.800-1.100.6 1.500.2 2.500.1 2.800.7.700 1.100 1.700 1.100 2.800 0 4-2.400 4.900-4.700 5.200.4.3.7 1 .7 1.900v2.900c0 .3.2.6.7.5A10.400 10.400 0 0 0 12 1.800z"/></svg>Read the source</a></div>
+    <p class="fine">Free and open source under GPL-3.0. No ads, no tracking. Stream Goat does not host or provide any content.</p>
+    <div id="rate" class="rate" hidden>
+      <p>Rate Stream Goat</p>
+      <div class="stars" role="group" aria-label="Rating out of 5"><button type="button" data-stars="1" aria-label="1 star">★</button><button type="button" data-stars="2" aria-label="2 stars">★</button><button type="button" data-stars="3" aria-label="3 stars">★</button><button type="button" data-stars="4" aria-label="4 stars">★</button><button type="button" data-stars="5" aria-label="5 stars">★</button></div>
+      <p class="rate-msg" aria-live="polite"></p>
+    </div>
+    <div class="scene">
+      <div class="tv"><img src="img/tv-home.webp" width="1600" height="900" alt="Stream Goat on a TV: a featured film, with rows of posters below"></div>
+      <div class="handset"><img src="img/ph-home.webp" width="585" height="1230" alt="Stream Goat on a phone: the Home page"></div>
+    </div>
   </div>
-</header>
+  <svg class="ridge" viewBox="0 0 1600 700" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <path fill="#143440" d="M0 420 130 300l70 50 150-190 90 110 60-40 140 170 120-120 90 70 170-240 110 150 70-50 130 170 90-80 180 200v200H0z"/>
+  <path fill="#1d4a58" d="m350 160 90 110 60-40 60 73-66-18-44 34-62-70-60 24zM1020 110l110 150 70-50 48 63-60-14-50 42-78-84-66 34z"/>
+  <path fill="#0d2630" d="M0 560 170 420l120 90 160-150 130 120 110-60 180 160 210-190 130 110 150-130 240 200v130H0z"/>
+  <path fill="#07080b" d="M0 640l210-90 190 70 230-110 220 100 260-90 220 80 270-70v170H0z"/>
+</svg>
+</section>
+<div class="plats"><ul class="w"><li>Android</li><li>Android TV</li><li>Fire TV</li><li>Windows</li><li>macOS</li><li>Linux</li><li>Steam Deck</li><li>iPhone and iPad, in the browser</li></ul></div>
 
-<div class="hero">
-  <div class="wrap">
-    <div class="meta lbl">
-      <span class="hot">v14.0</span><span>Free &amp; open source</span><span>GPL-3.0</span><span>No ads · No tracking</span>
+<section class="band">
+  <div class="w">
+    <div class="mid"><h2>What it is like to use.</h2>
+      <p class="lead">You bring the sources. Stream Goat brings the artwork, the ratings, the subtitles and the memory of where you stopped, with the same look on every device.</p></div>
+    <div class="pair">
+      <div><h3>Live TV with a guide</h3><p>M3U playlists with a TV guide, Xtream Codes logins and Stremio TV add-ons. Filters, channels and the channel you picked sit side by side. YouTube, Twitch and Dailymotion channels play right in the app.</p></div>
+      <div class="tv"><img loading="lazy" src="img/tv-live.webp" width="1600" height="900" alt="Live TV: filters, a channel list and a preview of the selected channel"></div>
     </div>
-    <a class="pill" href="#new"><b>New in 14.0</b> YouTube built in, Podcasts, AI subtitles, a new Live TV →</a>
-    <h1>Stream <span class="g">Goat.</span></h1>
-    <div class="hero-row">
-      <div>
-        <p class="lead">Movies, series, anime and Live TV on <b>Android</b>, <b>Android TV</b>, <b>Windows</b>, <b>Mac</b>,
-          <b>Linux</b> and <b>in your browser</b>. Runs CloudStream extensions and Stremio add-ons.</p>
-        <p class="credit">Created by Syed Ali Hamza</p>
-        <div class="flex">
-          <a href="https://github.com/sherazi5110/FlexNet" target="_blank" rel="noopener">📱 FlexNet · Try it</a>
-          <span>Also from me: a simple streaming app for Android phones and tablets, powered by CloudStream extensions.</span>
-        </div>
-      </div>
-      <div>
-        <div class="cta">
-          <a class="btn primary" id="hero-download" href="#download">Download</a>
-          <a class="btn" href="app/">Open in your browser</a>
-        </div>
-        <div id="rate" class="rate-top" hidden>
-          <span class="lbl">Rate Stream Goat</span>
-          <div class="stars" role="radiogroup" aria-label="Rating out of 5">
-            <button type="button" data-stars="1" aria-label="1 star">★</button><button type="button" data-stars="2" aria-label="2 stars">★</button><button type="button" data-stars="3" aria-label="3 stars">★</button><button type="button" data-stars="4" aria-label="4 stars">★</button><button type="button" data-stars="5" aria-label="5 stars">★</button>
-          </div>
-          <p class="rate-msg" aria-live="polite"></p>
-        </div>
-      </div>
+    <div class="pair flip">
+      <div><h3>Everyone gets their own list</h3><p>Each person has a profile with their own history and My list. Kids profiles have a parent PIN, and My list can be split into as many lists as you like.</p></div>
+      <div class="handset"><img loading="lazy" src="img/ph-list.webp" width="585" height="1230" alt="My list on a phone, with six saved titles"></div>
     </div>
+    <div class="pair">
+      <div><h3>Every match in one place</h3><p>Live scores for the big sports, a match calendar, and Watch on Live TV. Follow leagues and teams and theirs come first.</p></div>
+      <div class="tv"><img loading="lazy" src="img/tv-sports.webp" width="1600" height="900" alt="The Sports page: sports to choose from, live matches and a calendar"></div>
+    </div>
+  </div>
+</section>
 
-    <div class="stage" id="demo">
+<section class="band dark">
+  <div class="w">
+    <div class="pair" style="margin-top:0">
+      <div><h2 class="big3">YouTube, podcasts and music, built in</h2>
+        <ul class="ticks"><li>Your YouTube account, subscriptions, Up next and comments, without ads</li><li>Podcasts to follow, with a queue, speed, trim silence and a sleep timer</li><li>Music with charts for your country and lyrics that follow the song</li></ul></div>
+      <div class="tv"><img loading="lazy" src="img/tv-yt.webp" width="1600" height="900" alt="The YouTube page on a TV"></div>
+    </div>
+    <div class="pair flip">
+      <div><h3>Playback with ExoPlayer and VLC</h3>
+        <ul class="ticks"><li>Plays almost any format; if one player can't, the other tries</li><li>Source switching, online subtitles and audio languages</li><li>Volume boost, 5.1 surround and zoom</li><li>Next episode by itself, with intros skipped in anime</li></ul></div>
+      <div class="handset"><img loading="lazy" src="img/ph-music.webp" width="585" height="1230" alt="Music on a phone"></div>
+    </div>
+  </div>
+</section>
+
+<section class="band dark" id="demo" style="padding-top:0">
+  <div class="w">
+    <h2>Try the app right here.</h2>
+    <p class="lead">A working copy of Stream Goat with made-up titles and posters. Pick a device and a theme, then tap anything.</p>
+    <div class="stage">
       <div class="controls">
-        <span class="lbl"><b>[ 01 ]</b> Try the app, right here</span>
-        <div class="seg" role="group" aria-label="Device">
-          <button type="button" data-dev="phone" aria-pressed="false">Phone</button>
-          <button type="button" data-dev="tablet" aria-pressed="true">Tablet</button>
-          <button type="button" data-dev="tv" aria-pressed="false">TV</button>
-        </div>
-        <div class="swatches" role="group" aria-label="Theme">
-          <span class="lbl" style="color:rgba(255,255,255,.6)">Theme</span>
-          <button type="button" data-theme="ocean" aria-label="Ocean Glass" aria-pressed="false" style="background:linear-gradient(135deg,#1f4fae,#6a1f55)"></button>
-          <button type="button" data-theme="aurora" aria-label="Aurora Glass" aria-pressed="false" style="background:linear-gradient(135deg,#2a1f7a,#8b5cf6)"></button>
-          <button type="button" data-theme="rose" aria-label="Rose Glass" aria-pressed="false" style="background:linear-gradient(135deg,#5a1a5e,#ec4899)"></button>
-          <button type="button" data-theme="matchday" aria-label="Matchday" aria-pressed="false" style="background:linear-gradient(135deg,#f97316,#6a1458)"></button>
-          <button type="button" data-theme="gold" aria-label="Goat Gold" aria-pressed="false" style="background:linear-gradient(135deg,#0e0d10 40%,#facc15)"></button>
-          <button type="button" data-theme="emerald" aria-label="Emerald Black" aria-pressed="false" style="background:linear-gradient(135deg,#000 40%,#10b981)"></button>
-          </div>
-      </div>
-      <div class="fit" id="fit">
-        <div class="frame" id="frame" data-dev="tablet">
-          <div class="app" id="app" data-dev="tablet">
-            <div class="bgimg" id="bgimg"></div>
-            <div class="top" id="top"></div>
-            <div class="scr" id="scr"></div>
-            <nav class="pnav" id="pnav" aria-label="App tabs"></nav>
-            <div class="toast" id="toast"></div>
-          </div>
+        <div class="seg" role="group" aria-label="Device"><button type="button" data-dev="phone" aria-pressed="false">Phone</button><button type="button" data-dev="tablet" aria-pressed="true">Tablet</button><button type="button" data-dev="tv" aria-pressed="false">TV</button></div>
+        <div class="swatches" role="group" aria-label="Theme"><span>Theme</span>
+          <button type="button" data-theme="ocean" aria-label="Ocean Glass" aria-pressed="false" style="background-image:linear-gradient(135deg,#1f4fae,#6a1f55)"></button>
+          <button type="button" data-theme="aurora" aria-label="Aurora Glass" aria-pressed="false" style="background-image:linear-gradient(135deg,#2a1f7a,#8b5cf6)"></button>
+          <button type="button" data-theme="rose" aria-label="Rose Glass" aria-pressed="false" style="background-image:linear-gradient(135deg,#5a1a5e,#ec4899)"></button>
+          <button type="button" data-theme="matchday" aria-label="Matchday" aria-pressed="false" style="background-image:linear-gradient(135deg,#f97316,#6a1458)"></button>
+          <button type="button" data-theme="gold" aria-label="Goat Gold" aria-pressed="false" style="background-image:linear-gradient(135deg,#0e0d10 40%,#facc15)"></button>
+          <button type="button" data-theme="emerald" aria-label="Emerald Black" aria-pressed="false" style="background-image:linear-gradient(135deg,#000 40%,#10b981)"></button>
         </div>
       </div>
+      <div class="fit" id="fit"><div class="frame" id="frame" data-dev="tablet"><div class="app" id="app" data-dev="tablet">
+        <div class="bgimg" id="bgimg"></div><div class="top" id="top"></div><div class="scr" id="scr"></div><nav class="pnav" id="pnav" aria-label="App tabs"></nav><div class="toast" id="toast"></div>
+      </div></div></div>
       <p class="hint" id="hint">Tap anything: it's a working demo with made-up titles and posters. No real videos play.</p>
     </div>
   </div>
-  <div class="ticker" aria-hidden="true"><div>Movies<span>✦</span>Series<span>✦</span>Anime<span>✦</span>Live TV<span>✦</span>YouTube<span>✦</span>Podcasts<span>✦</span>Sports<span>✦</span>Music<span>✦</span>Movies<span>✦</span>Series<span>✦</span>Anime<span>✦</span>Live TV<span>✦</span>YouTube<span>✦</span>Podcasts<span>✦</span>Sports<span>✦</span>Music<span>✦</span></div></div>
+</section>
+
+<section class="band">
+  <div class="w">
+    <h2>It plugs into what you already use.</h2>
+    <p class="lead">Sources come from the extensions, add-ons and playlists you add. Ratings, artwork and tracking come from the services you already have.</p>
+    <ul class="names">
+      <li><b>Sources</b><span>CloudStream extensions<br>Stremio add-ons<br>M3U and Xtream Codes</span></li>
+      <li><b>Ratings and lists</b><span>TMDB<br>IMDb<br>AniList<br>MDBList</span></li>
+      <li><b>Tracking and backup</b><span>WeTrakr<br>MyAnimeList<br>Simkl<br>Google Drive</span></li>
+      <li><b>Debrid</b><span>Real-Debrid<br>TorBox<br>AllDebrid<br>Premiumize</span></li>
+    </ul>
+  </div>
+</section>
+
+<section class="band" id="features">
+  <div class="w">
+    <h2>And the small things.</h2>
+    <div class="three"><div><h3>Google Drive backup</h3><p>Everything backed up to your own Google Drive automatically, and restored on any device. The app only sees the files it made.</p></div>
+<div><h3>Add from phone</h3><p>Send links to your TV by scanning a QR code: Stremio add-ons, CloudStream repositories and Live TV playlists.</p></div>
+<div><h3>Phone remote</h3><p>Control the app on your TV from your phone's browser, with a full keyboard. Nothing to install on the phone.</p></div>
+<div><h3>Extensions and add-ons</h3><p>Add CloudStream repositories and Stremio add-ons by link, exactly as in the official apps.</p></div>
+<div><h3>Search suggestions</h3><p>Titles drop down as you type; arrow keys and Enter pick one.</p></div>
+<div><h3>Discover</h3><p>What's trending, popular and new, by genre and streaming service. Or describe a film in your own words.</p></div>
+<div><h3>Translate subtitles</h3><p>Into 24 languages, including Hindi, Urdu, Chinese, Arabic, Spanish and French, keeping every line's timing.</p></div>
+<div><h3>AI on your own key</h3><p>Subtitles translated by Claude, Gemini or OpenAI-compatible services, and live subtitles for podcasts.</p></div>
+<div><h3>Anime enhance</h3><p>On Windows and Linux, low-resolution animation is enlarged with Lanczos, so line art stays crisp.</p></div>
+<div><h3>HDR</h3><p>Real HDR10, HLG and Dolby Vision on HDR Android screens; colour correction for HDR on desktop.</p></div>
+<div><h3>Downloads</h3><p>8 connections at once, the source, quality and audio language you choose, resume after pauses, with subtitles.</p></div>
+<div><h3>Skip intro</h3><p>Skip intros, recaps and credits in anime, and a countdown to the next episode.</p></div>
+<div><h3>Ratings and artwork</h3><p>TMDB, IMDb and AniList ratings, cast, trailers and backdrops.</p></div>
+<div><h3>Ping</h3><p>See how fast every source and extension answers, and put the fastest first.</p></div>
+<div><h3>A picture for every profile</h3><p>Choose one for each person at home, with any colour behind it.</p></div>
 </div>
+  </div>
+</section>
 
-<section id="download">
-  <div class="wrap">
-    <div class="sh">
-      <span class="lbl"><b>[ 02 ]</b> Download</span>
-      <div><h2>Get it on every screen.</h2>
-        <p>Pick your device. Every file is also on the <a href="https://github.com/sherazi5110/stream-goat/releases/latest">latest release</a> page.</p></div>
-    </div>
-    <div class="platforms">
-      <div class="platform" data-os="windows">
-        <h3>Windows <span class="tag">Your device</span></h3>
-        <p>Windows 10 and 11. Java, mpv and VLC are included, so there's nothing else to install.</p>
-        <a class="dl" href="https://github.com/sherazi5110/stream-goat/releases/latest/download/streamgoat-windows-14.0.3.msi">Installer (.msi)<small>installs for your user, no admin needed</small></a>
-        <a class="dl" href="https://github.com/sherazi5110/stream-goat/releases/latest/download/streamgoat-windows-14.0.3-portable.zip">Portable (.zip)<small>Unzip anywhere and run Stream Goat.exe</small></a>
-        <p class="small">If Windows says "Windows protected your PC", click <b>More info → Run anyway</b> (the installer isn't signed yet).</p>
-      </div>
-      <div class="platform" data-os="mac">
-        <h3>Mac <span class="tag">Your device</span></h3>
-        <p>Apple Silicon Macs (M1 and newer). Java, mpv and VLC are included. <b>Intel Macs:</b> use the Intel download below.</p>
-        <a class="dl" href="https://github.com/sherazi5110/stream-goat/releases/latest/download/streamgoat-macos-arm64-14.0.3.dmg">Mac app (.dmg)<small>drag Stream Goat to Applications</small></a>
-        <a class="dl" href="https://github.com/sherazi5110/stream-goat/releases/latest/download/streamgoat-macos-intel-14.0.3.dmg">Mac app for Intel (.dmg)<small>Macs with an Intel chip</small></a>
-        <p class="small">The first time, macOS blocks it (not signed with an Apple certificate yet): open <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>.</p>
-      </div>
-      <div class="platform" data-os="android">
-        <h3>Android &amp; TV <span class="tag">Your device</span></h3>
-        <p>Phones and tablets (touch) and TVs like the Google TV Streamer (remote and mouse), with ExoPlayer and VLC and real HDR on HDR screens.</p>
-        <a class="dl" href="https://github.com/sherazi5110/stream-goat/releases/latest/download/streamgoat-android-arm64-v8a.apk">Phones and tablets<small>streamgoat-android-arm64-v8a.apk</small></a>
-        <a class="dl" href="https://github.com/sherazi5110/stream-goat/releases/latest/download/streamgoat-android-armeabi-v7a.apk">Android TV, Fire TV, TV boxes<small>streamgoat-android-armeabi-v7a.apk</small></a>
-        <a class="dl" href="https://github.com/sherazi5110/stream-goat/releases/latest/download/streamgoat-android-universal.apk">Not sure? Universal<small>Runs on any device (bigger download)</small></a>
-        <a class="dl" href="#tv">On a TV? Downloader code 4564305<small>Type 4564305 in the Downloader app</small></a>
-      </div>
-      <div class="platform" data-os="linux">
-        <h3>Linux <span class="tag">Your device</span></h3>
-        <p>Ubuntu, Debian, Mint, Fedora, Arch, Steam Deck, ChromeOS and more.</p>
-        <a class="dl" href="https://github.com/sherazi5110/stream-goat/releases/latest">Ubuntu, Debian, Mint, ChromeOS (.deb)<small>sudo apt install ./streamgoat-linux_…_amd64.deb</small></a>
-        <a class="dl" href="https://github.com/sherazi5110/stream-goat/releases/latest/download/streamgoat-linux.flatpak">Any distro (Flatpak)<small>flatpak install --user streamgoat-linux.flatpak</small></a>
+<section class="band" id="download">
+  <div class="w">
+    <h2>Pick your screen.</h2>
+    <p class="lead">Choose yours and the download is right there. Every file is also on the <a href="https://github.com/sherazi5110/stream-goat/releases/latest">latest release</a> page.</p>
+    <div class="tabs" role="tablist" aria-label="Device"><button type="button" role="tab" data-tab="phone" id="tab-phone" aria-controls="p-phone">Phone</button><button type="button" role="tab" data-tab="tv" id="tab-tv" aria-controls="p-tv">TV</button><button type="button" role="tab" data-tab="pc" id="tab-pc" aria-controls="p-pc">Computer</button><button type="button" role="tab" data-tab="web" id="tab-web" aria-controls="p-web">Browser</button></div>
+
+    <div class="panel" id="p-phone" role="tabpanel" aria-labelledby="tab-phone">
+      <h3 class="big3">Stream Goat for Android</h3>
+      <p>Phones and tablets, with ExoPlayer and VLC, and real HDR on HDR screens.</p>
+      <div class="cols">
+        <div><a class="file first" href="https://github.com/sherazi5110/stream-goat/releases/download/V14.0.6/streamgoat-android-arm64-v8a.apk" data-file="streamgoat-android-arm64-v8a.apk"><span>Phones and tablets<small>streamgoat-android-arm64-v8a.apk</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></a><a class="file" href="https://github.com/sherazi5110/stream-goat/releases/download/V14.0.6/streamgoat-android-universal.apk" data-file="streamgoat-android-universal.apk"><span>Not sure? Universal<small>Runs on any device (bigger download)</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></a></div>
+        <div><h3>Google Play Protect warning?</h3><p>Press <b>More details</b>, then <b>Install anyway</b>. <a href="#playprotect">Why it appears, and what to do if it blocks the app</a>.</p></div>
       </div>
     </div>
 
-    <div class="boxes">
-      <div class="box" id="tv">
-        <h3>📺 On a TV with the Downloader app</h3>
-        <p class="m" style="margin:0">The easiest way on Android TV, Google TV, Fire TV and TV boxes: no computer, no USB stick.</p>
-        <ol>
-          <li>Install <b>Downloader</b> (by AFTVnews) from the TV's app store (Google Play or the Amazon Appstore).</li>
-          <li>Let it install apps:
-            <b>Google TV / Android TV:</b> Settings → Apps → Security &amp; restrictions → Unknown sources → Downloader → On.
-            <b>Fire TV:</b> Settings → My Fire TV → Developer options → Install unknown apps → Downloader → On
-            (no Developer options? Settings → My Fire TV → About → press the device name 7 times).</li>
-          <li>Open Downloader and type this code in the box, then press <b>Go</b>:<br>
-            <span class="code">4564305</span><br>
-            <span class="m" style="font-size:14px">or the address <span class="code s">sherazi5110.github.io/stream-goat/tv</span></span></li>
-          <li>When it has downloaded, press <b>Install</b>, then <b>Open</b>. Downloader offers to delete the file afterwards: press <b>Delete</b>, it isn't needed any more.</li>
+    <div class="panel" id="p-tv" role="tabpanel" aria-labelledby="tab-tv">
+      <span id="tv"></span>
+      <h3 class="big3">Android TV, Google TV, Fire TV and TV boxes</h3>
+      <p>The easiest way is the Downloader app: no computer, no USB stick. It always gets the newest version.</p>
+      <div class="cols">
+        <div><p style="margin:0">Type this code in Downloader</p><p class="code">4564305</p>
+          <p>or the address <code>sherazi5110.github.io/stream-goat/tv</code></p>
+          <a class="file" href="https://github.com/sherazi5110/stream-goat/releases/download/V14.0.6/streamgoat-android-armeabi-v7a.apk" data-file="streamgoat-android-armeabi-v7a.apk"><span>Download the TV file<small>streamgoat-android-armeabi-v7a.apk</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></a></div>
+        <ol class="steps" style="margin:0">
+          <li>Install <b>Downloader</b> (by AFTVnews) from the TV's app store: Google Play or the Amazon Appstore.</li>
+          <li>Let it install apps. <b>Google TV, Android TV:</b> Settings → Apps → Security &amp; restrictions → Unknown sources → Downloader → On. <b>Fire TV:</b> Settings → My Fire TV → Developer options → Install unknown apps → Downloader → On. No Developer options? Settings → My Fire TV → About, then press the device name 7 times.</li>
+          <li>Open Downloader, type the code and press <b>Go</b>.</li>
+          <li>When it has downloaded, press <b>Install</b>, then <b>Open</b>. When Downloader offers to delete the file, press <b>Delete</b>: it isn't needed any more.</li>
         </ol>
-        <p class="m" style="margin:10px 0 0;font-size:14px">It always gets the newest version. If the TV says "App not installed", uninstall the old Stream Goat first
-          (back up first: Settings → Updates and backup), or type the code <span class="code s">2193283</span> instead (the universal version: works on every device, bigger download; or the address <span class="code s">sherazi5110.github.io/stream-goat/apk</span>).</p>
       </div>
-      <div class="box" id="playprotect">
-        <h3>🛡️ Google Play Protect warning or block</h3>
-        <p class="m" style="margin:0">On some phones and TVs, Google Play Protect warns that Stream Goat "can install harmful apps",
-          blocks the install or its updates, or later disables or removes the app by itself (it "disappears" from the TV).</p>
-        <p style="margin:10px 0 0"><b>Why:</b> Stream Goat isn't on the Play Store, it installs its own updates (so it needs Android's
-          "install unknown apps" permission), and it downloads extensions, like CloudStream. Play Protect flags apps that work this way.
-          Stream Goat is free and open source: anyone can read its code on GitHub.</p>
-        <ol>
-          <li><b>At the warning:</b> press <b>More details</b>, then <b>Install anyway</b>.</li>
-          <li><b>Still blocked, or the app keeps disappearing?</b> Turn off Play Protect's scanning:
-            <b>Phone or tablet:</b> Play Store → your profile picture → Play Protect → ⚙ (top right) → turn off <b>Scan apps with Play Protect</b>.
-            <b>Google TV / Android TV:</b> Play Store → your profile → Settings → Google Play Protect → turn off scanning.
-            Then install Stream Goat again.</li>
-          <li><b>App gone from the TV?</b> Settings → Apps → See all apps: if Stream Goat is there but disabled, press <b>Enable</b>;
-            if it isn't there, install it again.</li>
-        </ol>
-        <p class="m" style="margin:10px 0 0;font-size:14px">Turning Play Protect off is your choice: it also stops it checking
-          other apps. If you turn it back on, it may disable or remove Stream Goat again. Only download Stream Goat from this website or
-          its GitHub page.</p>
+      <p style="margin-top:32px;max-width:60em">If the TV says "App not installed", uninstall the old Stream Goat first (back up before: Settings → Updates and backup), or type <b>2193283</b> instead. That's the universal version: it works on every device but is a bigger download. Its address is <code>sherazi5110.github.io/stream-goat/apk</code>.</p>
+    </div>
+
+    <div class="panel" id="p-pc" role="tabpanel" aria-labelledby="tab-pc">
+      <h3 class="big3">Windows, Mac and Linux</h3>
+      <p>On Windows and Mac, Java, mpv and VLC are included, so there's nothing else to install.</p>
+      <div class="cols">
+        <div><h3>Windows 10 and 11</h3><a class="file first" href="https://github.com/sherazi5110/stream-goat/releases/download/V14.0.6/streamgoat-windows-14.0.6.msi" data-file="streamgoat-windows-14.0.6.msi"><span>Installer (.msi)<small>Installs for your user, no admin needed</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></a><a class="file" href="https://github.com/sherazi5110/stream-goat/releases/download/V14.0.6/streamgoat-windows-14.0.6-portable.zip" data-file="streamgoat-windows-14.0.6-portable.zip"><span>Portable (.zip)<small>Unzip anywhere and run Stream Goat.exe</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></a>
+          <p style="margin-top:16px">If Windows says "Windows protected your PC", click <b>More info → Run anyway</b>. The installer isn't signed yet.</p></div>
+        <div><h3>Mac</h3><a class="file first" href="https://github.com/sherazi5110/stream-goat/releases/download/V14.0.6/streamgoat-macos-arm64-14.0.6.dmg" data-file="streamgoat-macos-arm64-14.0.6.dmg"><span>Apple Silicon (.dmg)<small>M1 and newer. Drag Stream Goat to Applications</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></a><a class="file" href="https://github.com/sherazi5110/stream-goat/releases/download/V14.0.6/streamgoat-macos-intel-14.0.6.dmg" data-file="streamgoat-macos-intel-14.0.6.dmg"><span>Intel (.dmg)<small>Macs with an Intel chip</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></a>
+          <p style="margin-top:16px">macOS blocks it the first time, as it isn't signed with an Apple certificate yet. Open <b>System Settings → Privacy &amp; Security</b> and click <b>Open Anyway</b>.</p></div>
+        <div><h3>Linux</h3><a class="file first" href="https://github.com/sherazi5110/stream-goat/releases/download/V14.0.6/streamgoat-linux_14.0.6_amd64.deb" data-file="streamgoat-linux_14.0.6_amd64.deb"><span>Ubuntu, Debian, Mint, ChromeOS (.deb)<small>sudo apt install ./streamgoat-linux_…_amd64.deb</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></a><a class="file" href="https://github.com/sherazi5110/stream-goat/releases/download/V14.0.6/streamgoat-linux.flatpak" data-file="streamgoat-linux.flatpak"><span>Any distro (Flatpak)<small>flatpak install --user streamgoat-linux.flatpak</small></span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg></a>
+          <p style="margin-top:16px">The Flatpak runs on Fedora, Arch, Steam Deck and more.</p></div>
+      </div>
+      <p style="margin-top:32px;font-size:15px">The Mac and Linux apps are built and checked automatically but haven't been tested by hand yet.</p>
+    </div>
+
+    <div class="panel" id="p-web" role="tabpanel" aria-labelledby="tab-web">
+      <h3 class="big3">No install? Use it in your browser</h3>
+      <p>The web version runs on any phone or computer, including iPhone and iPad, with Stremio add-ons. It has Continue Watching, a full player with subtitles, audio and speed, automatic backups in your browser and Google Drive sign-in.</p>
+      <div class="bs dark" style="background:none"><a class="b" href="app/">Open the web version</a></div>
+      <p style="margin-top:24px">On an iPhone or iPad, add it to your home screen to open it like an app.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band dark" id="new">
+  <div class="w">
+    <h2>New in 14.0.6</h2>
+    <div class="three"><div><h3>Updates inside the app</h3><p>On Windows, Mac and Linux a new version is a small download of about 12 MB, installed from a card in the app.</p></div>
+<div><h3>YouTube and Music on computers</h3><p>The same sections as on Android: subscriptions, comments, captions, a mini player, your library and charts.</p></div>
+<div><h3>Discover on computers</h3><p>Trending, popular and new titles, found in all your extensions at once.</p></div>
+<div><h3>A real record player</h3><p>Press Play in Music and the arm swings onto the record. Add your own lyrics to any song, with eight animations.</p></div>
+<div><h3>Channel pages and comments</h3><p>YouTube channels with banner, tabs, search and sort. Comments open beside the video on tablets and TVs.</p></div>
+<div><h3>Glass in your colour</h3><p>The whole look follows the colour you choose: background, bars, panels and menus.</p></div>
+</div>
+    <h2 style="margin-top:72px">Coming in 14.0.7</h2>
+    <p class="lead">Nearly ready, and being tested now.</p>
+    <div class="three"><div><h3>A new look on phones</h3><p>Five buttons at the bottom, rounder cards and one style everywhere. The demo on this page already has it.</p></div>
+<div><h3>New profile pictures</h3><p>70 people to choose from, each in front of any colour or one of 20 patterns, from Ajrak to Tartan.</p></div>
+<div><h3>Your own font</h3><p>Ten fonts, or a font file of yours. Each is fitted to the app, so pages and buttons keep their size.</p></div>
+<div><h3>Podcasts and YouTube, redesigned</h3><p>Everything in one bar, saved episodes, a mini player beside the sections, and bigger pictures.</p></div>
+<div><h3>Nuvio plugins</h3><p>Add a plugin repository by its link, switch its plugins on and off, and see how each one does.</p></div>
+<div><h3>Easier with a mouse</h3><p>On computers, Back is always at the top left, and a mouse's own Back button works everywhere.</p></div>
+<div><h3>A new logo</h3><p>The goat now stands on its rock, with STREAM in its body: on the app's icon, the start screen and here.</p></div>
+<div><h3>Sports, redesigned</h3><p>Choose the game, then see live scores, the match schedule and highlights in one place.</p></div>
+<div><h3>Full updates</h3><p>The app downloads the whole new version on every system, checks it, and opens its installer.</p></div>
+</div>
+    <div class="bs" style="margin-top:52px"><a class="b o" href="releases.html">All release notes</a></div>
+  </div>
+</section>
+
+<section class="band">
+  <div class="w open">
+    <div><h2>Made in the open.</h2>
+      <p class="lead">All of Stream Goat is public on GitHub under GPL-3.0. Read it, build it yourself, or send a fix.</p>
+      <div class="stat"><b id="stars">402</b><span>Stars on GitHub</span></div>
+      <div class="stat"><b data-ver>14.0.6</b><span>Latest version, <span id="when">30 December 2026</span></span></div>
+      <div class="bs"><a class="b o" href="https://github.com/sherazi5110/stream-goat"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.8a10.4 10.4 0 0 0-3.3 20.3c.5.1.7-.2.7-.5v-1.9c-2.9.6-3.5-1.3-3.5-1.3-.5-1.2-1.2-1.5-1.2-1.5-.9-.7.1-.6.1-.6 1 .1 1.6 1.1 1.6 1.1.9 1.6 2.4 1.1 3 .9.1-.7.4-1.1.7-1.4-2.3-.3-4.7-1.2-4.7-5.2 0-1.1.4-2.1 1.1-2.8-.1-.3-.5-1.3.1-2.8 0 0 .9-.3 2.8 1.1a9.800 9.800 0 0 1 5.200 0c1.900-1.400 2.800-1.100 2.800-1.100.6 1.500.2 2.500.1 2.800.7.700 1.100 1.700 1.100 2.800 0 4-2.400 4.900-4.700 5.200.4.3.7 1 .7 1.900v2.900c0 .3.2.6.7.5A10.400 10.400 0 0 0 12 1.800z"/></svg>Open on GitHub</a></div></div>
+    <div class="links" id="community">
+      <a href="https://t.me/+dZfZN0ta25lkZjU1"><b>Telegram</b><span>News, test builds and help from the group</span></a>
+      <a href="https://www.reddit.com/r/StreamGoatplayer/"><b>Reddit</b><span>r/StreamGoatplayer</span></a>
+      <a href="https://github.com/sherazi5110/stream-goat/issues"><b>Issues</b><span>Report a problem or suggest an idea</span></a>
+      <a href="https://github.com/sherazi5110/stream-goat/blob/main/INSTALL.md"><b>Install guide</b><span>Step by step for every device, and building from source</span></a>
+      <a href="releases.html"><b>Release notes</b><span>What changed in every version</span></a>
+      <a href="https://github.com/sherazi5110/FlexNet"><b>FlexNet</b><span>Also from me: a simple streaming app for Android phones and tablets, powered by CloudStream extensions</span></a>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="support">
+  <div class="w open">
+    <h2>Free, and kept going by coffee.</h2>
+    <div><p style="font-size:20px">Stream Goat is free, with no ads and no tracking, and made in my spare time. If you enjoy it, a coffee helps keep the updates coming. Thank you!</p>
+      <div class="bs"><a class="b" href="https://buymeacoffee.com/syedalihamza" target="_blank" rel="noopener">Buy me a coffee</a><a class="b o" href="https://www.paypal.com/qrcodes/p2pqrc/NA5XLSRVHXYHS" target="_blank" rel="noopener">Donate with PayPal</a></div></div>
+  </div>
+</section>
+
+<section class="band" id="faq">
+  <div class="w faq">
+    <h2>Questions.</h2>
+    <div>
+<details id="playprotect"><summary>Google Play Protect warns about the app, or blocks it</summary><div class="a"><p>On some phones and TVs, Play Protect warns that Stream Goat "can install harmful apps", blocks the install or its updates, or later disables or removes the app by itself, so it "disappears" from the TV.</p>
+<p><b>Why:</b> Stream Goat isn't on the Play Store, it installs its own updates (so it needs Android's "install unknown apps" permission), and it downloads extensions, like CloudStream. Play Protect flags apps that work this way. Stream Goat is free and open source: anyone can read its code on GitHub.</p>
+<ol><li><b>At the warning:</b> press <b>More details</b>, then <b>Install anyway</b>.</li>
+<li><b>Still blocked, or the app keeps disappearing?</b> Turn off Play Protect's scanning. <b>Phone or tablet:</b> Play Store → your profile picture → Play Protect → the gear at the top right → turn off <b>Scan apps with Play Protect</b>. <b>Google TV, Android TV:</b> Play Store → your profile → Settings → Google Play Protect → turn off scanning. Then install Stream Goat again.</li>
+<li><b>App gone from the TV?</b> Settings → Apps → See all apps. If Stream Goat is there but disabled, press <b>Enable</b>; if it isn't there, install it again.</li></ol>
+<p>Turning Play Protect off is your choice: it also stops it checking other apps. If you turn it back on, it may disable or remove Stream Goat again. Only download Stream Goat from this website or its GitHub page.</p></div></details>
+<details><summary>How do I update?</summary><div class="a"><p>New versions install over the old one from inside the app: Settings → Updates and backup. Everything stays.</p><p>Coming from 9.x on Android, uninstall once first. Back up before (Settings → Updates and backup) and restore after installing.</p></div></details>
+<details><summary>Is there an iPhone or iPad app?</summary><div class="a"><p>Use the <a href="app/">web version</a> and add it to your home screen.</p></div></details>
+<details><summary>Does it come with films or channels?</summary><div class="a"><p>No. Stream Goat ships with no content sources. What you watch comes from the extensions, add-ons and playlists you choose to add.</p></div></details>
+<details><summary>Which languages is the app in?</summary><div class="a"><p>English, Urdu, Arabic, Hindi, Spanish, French, Portuguese, Turkish and Indonesian.</p></div></details>
+<details><summary>Something not working?</summary><div class="a"><p>Open an issue on <a href="https://github.com/sherazi5110/stream-goat/issues">GitHub</a>, or ask in the <a href="https://t.me/+dZfZN0ta25lkZjU1">Telegram group</a>. The <a href="https://github.com/sherazi5110/stream-goat/blob/main/INSTALL.md">install guide</a> has step-by-step help for every device.</p></div></details>
+    </div>
+  </div>
+</section>
+
+<section class="band dark" style="padding-bottom:clamp(48px,6vw,80px)">
+  <div class="w">
+    <div class="mid"><h2>Put it on the TV tonight.</h2><p class="lead">Type 4564305 in the Downloader app, or pick another screen.</p>
+      <div class="bs"><a class="b" href="#download"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7 11l5 5 5-5M5 20h14"/></svg>Get Stream Goat</a><a class="b o" href="app/">Open the web version</a></div></div>
+    <div class="not">
+      <h3>What Stream Goat is not.</h3>
+      <div>
+        <p>Stream Goat is only a media player and organiser. It does not host, provide or link to any content, ships with no content sources, and is not affiliated with any extension, add-on, repository, playlist or website. You add your own and are responsible for having the rights to what you add and play where you live.</p>
+        <p>Please use legal, licensed sources: piracy hurts the people who make what you watch. The developer doesn't control or support third-party sources and doesn't build pirated sites into the app.</p>
+        <p>The titles and posters in the pictures and the demo on this page are made up. Rights holders with a concern: <a href="https://github.com/sherazi5110/stream-goat/issues/new">open an issue</a>.</p>
+        <p>The Stream Goat name and logo identify the official app. Forks are welcome under the GPL-3.0 with their own name and icon: see the <a href="https://github.com/sherazi5110/stream-goat/blob/main/TRADEMARK.md">trademark notice</a>.</p>
       </div>
     </div>
-    <p class="note">Step-by-step help for every device: <a href="https://github.com/sherazi5110/stream-goat/blob/main/INSTALL.md">install guide</a>.
-      iPhone and iPad: use the <a href="app/">web version</a> and add it to your home screen.</p>
-    <p class="note"><b>Updating?</b> From 10.0.0 on, new versions install over the old one from inside the app (Settings → Updates
-      and backup), keeping everything. Coming from 9.x on Android, uninstall once first: back up before (Settings → Updates and backup)
-      and restore after installing.</p>
   </div>
 </section>
-
-<section id="new" class="dark">
-  <div class="wrap">
-    <div class="sh">
-      <span class="lbl"><b>[ 03 ]</b> What's new in 14.0</span>
-      <div><h2>The biggest <span class="g">Android update</span> yet.</h2>
-        <p>YouTube and Podcasts built in, AI subtitles, and a redesigned Live TV. The computer apps get fixes. Every change is on the <a href="releases.html" style="color:#fff">Releases</a> page.</p></div>
-    </div>
-    <div class="news">
-      <div class="new"><div class="i">▶️</div><h3>YouTube, built in</h3><p>Your account, subscriptions, Up next and comments, smooth live streams, mixes that play straight through, and a full-screen player with double-tap to skip and swipes for brightness and volume.</p></div>
-      <div class="new"><div class="i">🎙️</div><h3>Podcasts</h3><p>Search and follow shows, recommendations from what you listen to, video podcasts, a half-screen player with a queue, speed, trim silence and a sleep timer.</p></div>
-      <div class="new"><div class="i">🤖</div><h3>AI subtitles on your own key</h3><p>Translate subtitles with Claude, OpenAI-compatible services or Gemini, and live subtitles for podcasts, as they're spoken.</p></div>
-      <div class="new"><div class="i">📡</div><h3>Live TV, redesigned</h3><p>Filters, channels and the selected channel side by side, country filters, a TV guide grid, faster previews, and Samsung TV Plus and Plex channels that play.</p></div>
-      <div class="new"><div class="i">⬇️</div><h3>Downloads, done right</h3><p>Pick the audio language, get the quality you chose, and convert to a plain MP4 that plays in VLC.</p></div>
-      <div class="new"><div class="i">🎮</div><h3>The remote everywhere</h3><p>Every new screen checked with the remote and the mouse, voice search on more devices, and the screen stays on while you watch.</p></div>
-    </div>
-    <p class="more"><a class="btn" href="releases.html">All release notes</a></p>
-  </div>
-</section>
-
-<section id="features">
-  <div class="wrap">
-    <div class="sh">
-      <span class="lbl"><b>[ 04 ]</b> Features</span>
-      <div><h2>Everything in one app.</h2><p>The same app and the same look on every device.</p></div>
-    </div>
-    <div class="feats">
-      <div class="feat"><div class="i">☁️</div><h3>Google Drive backup</h3><p>Everything backed up to your own Google Drive automatically, and restored on any device. The app only sees the files it made.</p></div>
-      <div class="feat"><div class="i">📲</div><h3>Add from phone</h3><p>Send links to your TV by scanning a QR code: Stremio add-ons, CloudStream repositories and Live TV playlists.</p></div>
-      <div class="feat"><div class="i">🧩</div><h3>Extensions and add-ons</h3><p>Add CloudStream repositories and Stremio add-ons by link, exactly as in the official apps.</p></div>
-      <div class="feat"><div class="i">🔎</div><h3>Search suggestions</h3><p>Titles drop down as you type; arrow keys and Enter pick one.</p></div>
-      <div class="feat"><div class="i">🌍</div><h3>Translate subtitles</h3><p>Into 24 languages, including Hindi, Urdu, Chinese, Arabic, Spanish and French, keeping every line's timing.</p></div>
-      <div class="feat"><div class="i">✨</div><h3>Anime enhance</h3><p>On Windows and Linux, low-resolution animation is enlarged with Lanczos, so line art stays crisp instead of soft.</p></div>
-      <div class="feat"><div class="i">🌈</div><h3>HDR</h3><p>Real HDR10, HLG and Dolby Vision on HDR Android screens; colour correction for HDR on desktop.</p></div>
-      <div class="feat"><div class="i">📺</div><h3>Live TV</h3><p>M3U playlists with a TV guide, Xtream Codes logins and Stremio TV add-ons. YouTube, Twitch and Dailymotion channels play right in the app.</p></div>
-      <div class="feat"><div class="i">⬇️</div><h3>Downloads</h3><p>Like a download manager: 8 connections at once, the source and quality you choose, resume after pauses, with subtitles.</p></div>
-      <div class="feat"><div class="i">⏭️</div><h3>Skip intro</h3><p>Skip intros, recaps and credits in anime, and a countdown to the next episode.</p></div>
-      <div class="feat"><div class="i">👨‍👩‍👧</div><h3>Profiles and kids mode</h3><p>Everyone gets their own history and list; kids profiles with a parent PIN.</p></div>
-      <div class="feat"><div class="i">⭐</div><h3>Ratings and artwork</h3><p>TMDB, IMDb and AniList ratings, cast, trailers and backdrops.</p></div>
-      <div class="feat"><div class="i">▶️</div><h3>ExoPlayer and VLC built in</h3><p>Plays almost any format, with source switching, online subtitles, audio languages, volume boost, 5.1 surround and zoom.</p></div>
-      <div class="feat"><div class="i">🎨</div><h3>Your look</h3><p>Cinema, dark, AMOLED, midnight and liquid glass backgrounds, ready-made themes, any accent colour and your own saved themes. The goat logo in rainbow or your colour.</p></div>
-      <div class="feat"><div class="i">🧑‍🎨</div><h3>Avatars you make</h3><p>48 ready-made avatars in four styles, each one customisable, with any background colour.</p></div>
-    </div>
-  </div>
-</section>
-
-<section id="support">
-  <div class="wrap duo">
-    <div class="blk web">
-      <span class="lbl"><b style="color:var(--lime)">[ 05 ]</b> Web version</span>
-      <h2>No install? Use it in your browser.</h2>
-      <p>The web version runs on any phone or computer, including iPhone and iPad, with Stremio add-ons:
-        Continue Watching, a full player (subtitles, audio, speed), automatic backups in your browser and Google Drive sign-in.</p>
-      <a class="btn primary" href="app/">Open the web version</a>
-    </div>
-    <div class="blk sup">
-      <span class="lbl"><b style="color:var(--lime)">[ 06 ]</b> Support</span>
-      <h2>Support Stream Goat.</h2>
-      <p>Stream Goat is free, with no ads and no tracking, and made in my spare time.
-        If you enjoy it, a coffee helps keep the updates coming. Thank you! 🐐</p>
-      <a class="btn" href="https://buymeacoffee.com/syedalihamza" target="_blank" rel="noopener">☕ Buy me a coffee</a>
-      <p style="font-size:15px;margin-top:20px">Questions, ideas or something not working? Open an issue on <a href="https://github.com/sherazi5110/stream-goat/issues">GitHub</a>.</p>
-    </div>
-  </div>
-</section>
-
+</main>
 <footer>
-  <div class="wrap">
-    <div class="big">Stream <span>Goat.</span></div>
-    <div class="cols">
-      <div>
-        <img src="logo.svg" alt=""><br>
-        <b>Stream Goat</b>, created by <b>Syed Ali Hamza</b>.<br>
-        Free software under GPL-3.0 · <a href="https://github.com/sherazi5110/stream-goat">Source code on GitHub</a><br>
-        Stream Goat doesn't host any content: what you watch comes from the extensions and add-ons you choose to install.<br>
-        <a href="privacy.html">Privacy policy</a> · <a href="https://buymeacoffee.com/syedalihamza" target="_blank" rel="noopener">Buy me a coffee</a>
-      </div>
-      <div>
-        <p class="fine"><b>Disclaimer: use legal sources.</b> Stream Goat is only a media player and organiser. It does not host, provide or link to any content, ships with no content sources, and is not affiliated with any extension, add-on, repository, playlist or website. You add your own and are responsible for having the rights to what you add and play where you live. Please use legal, licensed sources: piracy hurts the people who make what you watch. The developer doesn't control or support third-party sources and doesn't build pirated sites into the app. The titles and posters in the demo on this page are made up; channel logos and artwork elsewhere belong to their owners and appear only to show how the app looks. Rights holders with a concern: <a href="https://github.com/sherazi5110/stream-goat/issues/new">open an issue</a>.</p>
-        <p class="fine">The Stream Goat name and logo identify the official app: forks are welcome under the GPL-3.0 with their own name and icon (<a href="https://github.com/sherazi5110/stream-goat/blob/main/TRADEMARK.md">trademark notice</a>).</p>
-        <p class="fine">Notes (14.0): the Mac and Linux apps are built and checked automatically but haven't been tested by hand yet.</p>
-      </div>
-    </div>
+  <div class="w foot">
+    <div><a class="logo" href="./"><img src="logo.svg" alt="">Stream Goat</a>
+      <p>Created by Syed Ali Hamza.<br>Free software under GPL-3.0.<br>Version <span data-ver>14.0.6</span></p></div>
+    <div><b>App</b><a href="#download">Download</a><a href="app/">Web version</a><a href="#demo">Try the demo</a><a href="releases.html">Release notes</a></div>
+    <div><b>Help</b><a href="https://github.com/sherazi5110/stream-goat/blob/main/INSTALL.md">Install guide</a><a href="#faq">Questions</a><a href="https://github.com/sherazi5110/stream-goat/issues">Report a problem</a><a href="https://github.com/sherazi5110/stream-goat/tree/main/docs">Setup guides</a></div>
+    <div><b>Community</b><a href="https://t.me/+dZfZN0ta25lkZjU1">Telegram</a><a href="https://www.reddit.com/r/StreamGoatplayer/">Reddit</a><a href="https://github.com/sherazi5110/stream-goat">GitHub</a><a href="https://github.com/sherazi5110/FlexNet">FlexNet</a></div>
+    <div><b>More</b><a href="#support">Donate</a><a href="privacy.html">Privacy</a><a href="https://github.com/sherazi5110/stream-goat/blob/main/TRADEMARK.md">Name and logo</a><a href="https://github.com/sherazi5110/stream-goat/blob/main/THIRD_PARTY_NOTICES.md">Credits</a></div>
   </div>
 </footer>
-
-<script>
-// Highlight the visitor's own device and point the main button at it.
-const ua = navigator.userAgent.toLowerCase();
-const os = /android/.test(ua) ? "android" : /windows/.test(ua) ? "windows" : /macintosh|mac os x/.test(ua) ? "mac" : /linux|cros/.test(ua) ? "linux" : null;
-if (os) {
-  const card = document.querySelector(`.platform[data-os="${os}"]`);
-  card.classList.add("mine");
-  card.parentNode.prepend(card);
-  document.getElementById("hero-download").textContent =
-    "Download for " + { android: "Android", windows: "Windows", mac: "Mac", linux: "Linux" }[os];
-}
-</script>
-
-<script src="demo.js"></script>
 
 <div id="rate-pop" class="rate-pop" hidden role="dialog" aria-modal="true" aria-labelledby="rate-pop-title">
   <div class="rate-card">
     <button type="button" class="rate-close" aria-label="Close">×</button>
-    <img src="logo.svg" alt="" width="56" height="56">
+    <img src="logo.svg" alt="" width="64" height="64">
     <h3 id="rate-pop-title">Enjoying Stream Goat?</h3>
     <p>Rate the app out of 5. One tap, no sign-in.</p>
-    <div class="stars" role="radiogroup" aria-label="Rating out of 5">
-      <button type="button" data-stars="1" aria-label="1 star">★</button><button type="button" data-stars="2" aria-label="2 stars">★</button><button type="button" data-stars="3" aria-label="3 stars">★</button><button type="button" data-stars="4" aria-label="4 stars">★</button><button type="button" data-stars="5" aria-label="5 stars">★</button>
-    </div>
+    <div class="stars" role="group" aria-label="Rating out of 5"><button type="button" data-stars="1" aria-label="1 star">★</button><button type="button" data-stars="2" aria-label="2 stars">★</button><button type="button" data-stars="3" aria-label="3 stars">★</button><button type="button" data-stars="4" aria-label="4 stars">★</button><button type="button" data-stars="5" aria-label="5 stars">★</button></div>
     <p class="rate-msg" aria-live="polite"></p>
     <button type="button" class="rate-later">Not now</button>
   </div>
 </div>
+<script src="demo.js"></script>
+<script src="site.js"></script>
 <script src="rating-config.js"></script>
 <script>
 // Rate the app: 1 to 5 stars, sent to the counter (packaging/rating-worker); hidden until it's set up.
