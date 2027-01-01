@@ -7,7 +7,7 @@ import androidx.compose.runtime.setValue
 
 /**
  * Extras: Sports, YouTube, Settings → Appearance and the profile picture patterns open with the key pinned in the
- * Telegram group. Free, and the same key for everyone; the app knows only its fingerprint and checks it on the device,
+ * Telegram channel. Free, and the same key for everyone; the app knows only its fingerprint and checks it on the device,
  * without asking any server. Language, text size, layout, tabs and memory use stay open to everyone.
  */
 object Extras {

@@ -1195,7 +1195,7 @@ private fun AboutSection() {
 }
 
 internal const val PAYPAL_URL = "https://www.paypal.com/qrcodes/p2pqrc/NA5XLSRVHXYHS"
-internal const val TELEGRAM_URL = "https://t.me/+dZfZN0ta25lkZjU1"
+internal const val TELEGRAM_URL = "https://t.me/+ImOETIeVhZtmMTFl"
 
 /** A link as a QR code to scan with a phone, with its name under it; selecting it opens the link here. */
 @Composable

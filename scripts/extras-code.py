@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Makes a new key for Extras (the sections opened from the Telegram group) and its fingerprint.
+"""Makes a new key for Extras (the sections opened from the Telegram channel) and its fingerprint.
 
-Pin the key in the Telegram group; put only the fingerprint first in CODES in both Extras.kt files. Never commit the key.
+Pin the key in the Telegram channel; put only the fingerprint first in CODES in both Extras.kt files. Never commit the key.
 """
 import hashlib
 import secrets

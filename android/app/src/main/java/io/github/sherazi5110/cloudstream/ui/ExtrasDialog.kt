@@ -34,7 +34,7 @@ import androidx.compose.ui.window.DialogProperties
 import io.github.sherazi5110.cloudstream.App
 import io.github.sherazi5110.cloudstream.Extras
 
-/** "Unlock premium features": join the Telegram group, and enter the key pinned there. */
+/** "Unlock premium features": join the Telegram channel, and enter the key pinned there. */
 object ExtrasUi {
     var show by mutableStateOf(false)
         private set
@@ -61,7 +61,7 @@ fun ExtrasDialog() {
         Column(Modifier.padding(16.dp).widthIn(max = 460.dp).fillMaxWidth().glassPanel(RoundedCornerShape(22.dp), blur = false).verticalScroll(rememberScrollState()).padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally) {
             Text("Unlock premium features", style = MaterialTheme.typography.headlineSmall)
-            Text("Free: join our Telegram group and enter the key pinned there. Once is enough.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted,
+            Text("Free: join our Telegram channel and enter the key pinned there. Once is enough.", style = MaterialTheme.typography.bodyMedium, color = Palette.muted,
                 textAlign = TextAlign.Center, modifier = Modifier.padding(top = 6.dp))
             Column(Modifier.padding(top = 12.dp).fillMaxWidth()) { Extras.Extra.entries.forEach { Text("•  " + it.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(vertical = 2.dp)) } }
             if (qr != null) Image(qr, "Telegram QR code", Modifier.padding(top = 12.dp).size(150.dp).clip(RoundedCornerShape(12.dp)).background(Color.White))
@@ -101,7 +101,7 @@ internal fun LockedCard(title: String, text: String, modifier: Modifier = Modifi
     }
 }
 
-private const val WHERE = "It opens with the free key pinned in our Telegram group."
+private const val WHERE = "It opens with the free key pinned in our Telegram channel."
 
 /** A tab the key opens: the page itself once it was entered. */
 @Composable
@@ -116,4 +116,4 @@ internal fun LockedTab(tab: Tab, page: @Composable () -> Unit) {
 
 /** Settings → Appearance while it's locked; what everyone needs to read and use the app follows it. */
 @Composable
-internal fun LockedAppearance() = Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { LockedCard("Appearance", "Themes, fonts and backgrounds open with the free key pinned in our Telegram group. What you already chose stays.") }
+internal fun LockedAppearance() = Box(Modifier.fillMaxWidth().padding(vertical = 12.dp), contentAlignment = Alignment.Center) { LockedCard("Appearance", "Themes, fonts and backgrounds open with the free key pinned in our Telegram channel. What you already chose stays.") }

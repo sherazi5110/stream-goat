@@ -319,7 +319,7 @@ class SettingsPage : StackPane(), Refreshable {
     }
 
     private fun appearance(): List<Node> {
-        if (!com.lagradost.cloudstream3.linux.Extras.open) return listOf(ExtrasPrompt.card("Appearance", "Themes, fonts and wallpaper open with the free key pinned in our Telegram group. What you already chose stays.") { renderNav(); open("appearance") })
+        if (!com.lagradost.cloudstream3.linux.Extras.open) return listOf(ExtrasPrompt.card("Appearance", "Themes, fonts and wallpaper open with the free key pinned in our Telegram channel. What you already chose stays.") { renderNav(); open("appearance") })
         val presets = FlowPane(10.0, 10.0).apply {
             ThemePreset.entries.forEach { p ->
                 val bg = when (p.mode) {
@@ -1243,7 +1243,7 @@ class SettingsPage : StackPane(), Refreshable {
         section(AppInfo.NAME,
             row("Version ${AppInfo.VERSION}", "Movies, series, anime and Live TV from CloudStream extensions and Stremio add-ons, on Linux, Windows and Android. Free software under GPL-3.0.",
                 label("v${AppInfo.VERSION}", "tag", "accent")),
-            row("Premium features", if (com.lagradost.cloudstream3.linux.Extras.open) "Unlocked. Thank you for joining!" else "YouTube, Appearance and patterns for your profile picture: free, with the key pinned in our Telegram group.",
+            row("Premium features", if (com.lagradost.cloudstream3.linux.Extras.open) "Unlocked. Thank you for joining!" else "YouTube, Appearance and patterns for your profile picture: free, with the key pinned in our Telegram channel.",
                 if (com.lagradost.cloudstream3.linux.Extras.open) label("Unlocked", "tag", "accent") else button("Unlock", Icons.LOCK, "btn-ghost", "btn-small") { ExtrasPrompt.use { open("about") } }),
             row("Copyright", "© 2026–2027 ${AppInfo.CREDIT}: Stream Goat's own design, interface and code. Built on CloudStream and other free software, © their authors.", label("", "muted")),
             row("Built on", "The upstream CloudStream library, libVLC through vlcj (player), JavaFX. Online subtitles: OpenSubtitles via the Stremio addon protocol.", label("", "muted")),
