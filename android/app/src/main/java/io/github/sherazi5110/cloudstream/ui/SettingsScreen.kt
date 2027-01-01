@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.runtime.collectAsState
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.ui.focus.focusProperties
@@ -172,52 +173,44 @@ private fun TvCalmScroll(content: @Composable () -> Unit) {
 
 @Composable
 private fun SettingsScreenContent() {
+    if (!isWide) { PhoneSettings(); return }
     var selected by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(Section.PROFILES) }
-    val wide = isWide
     // Back inside a section goes to the section list first (it used to leave Settings for Home at once).
     val selectedRow = remember { androidx.compose.ui.focus.FocusRequester() }
     val (content, list) = backToHeaderPair(selectedRow)
     // TV: opening Settings (the gear at the top) selects the open section in the list on the left; the selection
     // stayed on the gear, and it took several presses to reach the list. Not when Back returns to its own place.
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (isTv && wide && !FocusKeeper.returning) runCatching { kotlinx.coroutines.delay(50); selectedRow.requestFocus() }
+        if (isTv && !FocusKeeper.returning) runCatching { kotlinx.coroutines.delay(50); selectedRow.requestFocus() }
     }
     Row(Modifier.fillMaxSize().topSafe()) {
-        Column(list.then(if (wide) Modifier.width(300.dp) else Modifier.fillMaxWidth()).fillMaxHeight()
-            .verticalScroll(rememberScrollState()).padding(16.dp).padding(bottom = LocalBottomInset.current), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 12.dp)) {
-                Text("Settings", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
-                if (!wide) ProfileButton(32.dp)
-            }
+        Column(list.width(300.dp).fillMaxHeight()
+            .verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text("Settings", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(bottom = 12.dp))
             var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
             androidx.compose.material3.OutlinedTextField(query, { query = it }, singleLine = true,
                 modifier = Modifier.tvKeyboard().remoteStop().fillMaxWidth().padding(bottom = 8.dp),
                 placeholder = { Text("Search settings") },
                 leadingIcon = { Icon(Icons.Filled.Search, null) },
                 trailingIcon = if (query.isNotEmpty()) ({ androidx.compose.material3.IconButton({ query = "" }) { Icon(Icons.Filled.Close, "Clear") } }) else null)
-            fun open(s: Section) = when {
-                s == Section.EXTENSIONS -> Nav.select(Tab.EXTENSIONS)
-                wide -> selected = s
-                else -> Nav.open(Screen.SettingsPage(s.name))
-            }
+            fun open(s: Section) { if (s == Section.EXTENSIONS) Nav.select(Tab.EXTENSIONS) else selected = s }
             if (query.isNotBlank()) {
                 val found = remember(query) { searchSettings(query) }
                 if (found.isEmpty()) Text("Nothing in Settings matches \"${query.trim()}\"", style = MaterialTheme.typography.bodyMedium,
                     color = Palette.muted, modifier = Modifier.padding(12.dp))
                 found.forEach { (name, s) ->
                     Row(Modifier.fillMaxWidth().card(RoundedCornerShape(10.dp), focusScale = 1.02f) { open(s) }
-                        .background(if (wide && s == selected) Palette.accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(10.dp)).padding(12.dp),
+                        .background(if (s == selected) Palette.accent.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(10.dp)).padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         Icon(s.icon, null, tint = Palette.muted)
                         Column(Modifier.weight(1f).padding(start = 14.dp)) {
                             Text(name, style = MaterialTheme.typography.titleMedium)
                             if (name != s.title) Text("in ${s.title}", style = MaterialTheme.typography.bodySmall, color = Palette.muted)
                         }
-                        if (!wide) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Palette.muted)
                     }
                 }
             } else Section.entries.forEach { s ->
-                val on = wide && s == selected
+                val on = s == selected
                 Row(
                     Modifier.fillMaxWidth().then(if (on) Modifier.focusRequester(selectedRow) else Modifier).card(RoundedCornerShape(10.dp), focusScale = 1.02f) {
                         open(s)
@@ -225,17 +218,13 @@ private fun SettingsScreenContent() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(s.icon, null, tint = if (on) Palette.accent else Palette.muted)
-                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text(s.title, style = MaterialTheme.typography.titleMedium)
-                        if (!wide) Text(s.text, style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (!wide) Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = Palette.muted)
+                    Text(s.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 14.dp))
                 }
             }
         }
         // TV: ↑/↓ move one line at a time inside the section (the usual search skipped lines).
         var area by remember { mutableStateOf<androidx.compose.ui.geometry.Rect?>(null) }
-        if (wide) Column(content.weight(1f).fillMaxHeight()
+        Column(content.weight(1f).fillMaxHeight()
             .onGloballyPositioned { area = it.boundsInRoot() }
             .onPreviewKeyEvent { e ->
                 val k = e.nativeKeyEvent.keyCode
@@ -250,13 +239,80 @@ private fun SettingsScreenContent() {
     }
 }
 
+/** The phone's Settings: who's watching, Extensions, and the sections in groups; the field finds any setting by its name. */
+@Composable
+private fun PhoneSettings() {
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
+    val edge = phoneEdge
+    fun open(s: Section) { if (s == Section.EXTENSIONS) Nav.select(Tab.EXTENSIONS) else Nav.open(Screen.SettingsPage(s.name)) }
+    val groups = listOf(
+        "Sources" to listOf(Section.PROVIDERS, Section.METADATA),
+        "Watching and listening" to listOf(Section.PLAYER, Section.LIVETV, Section.MUSIC, Section.YOUTUBE),
+        "Personal" to listOf(Section.PROFILES, Section.APPEARANCE, Section.HIDDEN),
+        "Sync and devices" to listOf(Section.WETRAKR, Section.TRACKING, Section.REMOTE),
+        "App" to listOf(Section.GENERAL, Section.BACKUP, Section.NETWORK, Section.LOGS, Section.ABOUT),
+    )
+    // A section added later and left out above still shows.
+    val rest = Section.entries - groups.flatMap { it.second }.toSet() - Section.EXTENSIONS
+    PhonePage(Unit, header = { PhoneTitle("Settings", back = true) }) {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = edge).padding(top = 4.dp, bottom = 20.dp + LocalBottomInset.current)) {
+            PhoneField(query, { query = it }, "Search settings")
+            if (query.isNotBlank()) {
+                val found = remember(query) { searchSettings(query) }
+                if (found.isEmpty()) Text("No setting matches. Try another word.", style = MaterialTheme.typography.bodyLarge, color = Palette.muted, modifier = Modifier.padding(vertical = 20.dp))
+                else PhoneGroup(Modifier.padding(top = 16.dp)) { found.forEach { (name, s) -> SettingsRow(s.icon, name, if (name != s.title) "in ${s.title}" else s.text) { open(s) } } }
+                return@Column
+            }
+            val me = ProfileUi.current
+            Row(Modifier.padding(top = 16.dp).fillMaxWidth().card(RoundedCornerShape(20.dp), focusScale = 1f) { ProfileUi.picker = true }.padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(me.avatar, 56.dp)
+                Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                    Text(me.name, style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+                    Text("Switch profile", style = MaterialTheme.typography.bodyMedium)
+                }
+                Icon(PhoneIcons.Next, null, tint = Palette.muted, modifier = Modifier.size(20.dp))
+            }
+            val version by PluginManager.version.collectAsState()
+            val installed = remember(version) { PluginManager.installed().size }
+            val repositories = remember(version) { io.github.sherazi5110.cloudstream.RepositoryManager.getRepositories().size }
+            val blue = Palette.extensionsCard
+            Row(Modifier.padding(top = 14.dp).fillMaxWidth().card(RoundedCornerShape(20.dp), focusScale = 1f) { open(Section.EXTENSIONS) }
+                .background(blue, RoundedCornerShape(20.dp)).padding(horizontal = 18.dp, vertical = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(PhoneIcons.Extension, null, tint = Color.White, modifier = Modifier.size(28.dp))
+                Column(Modifier.weight(1f).padding(start = 16.dp)) {
+                    Text("Extensions", style = MaterialTheme.typography.titleMedium, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = Color.White)
+                    Text(if (installed == 0 && repositories == 0) "Repositories, Stremio add-ons, Nuvio plugins"
+                        else "$installed installed from $repositories ${if (repositories == 1) "repository" else "repositories"}", style = MaterialTheme.typography.bodyMedium, color = Color(0xFFDCE7FF))
+                }
+                Icon(PhoneIcons.Next, null, tint = Color.White, modifier = Modifier.size(20.dp))
+            }
+            (groups + listOfNotNull(rest.takeIf { it.isNotEmpty() }?.let { "More" to it })).forEach { (title, sections) ->
+                Text(title, style = MaterialTheme.typography.labelLarge, color = Palette.muted, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp, start = 4.dp))
+                PhoneGroup { sections.forEach { s -> SettingsRow(s.icon, s.title, s.text) { open(s) } } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsRow(icon: ImageVector, title: String, text: String, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().card(RoundedCornerShape(14.dp), focusScale = 1f, onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(icon, null, tint = Palette.accentText, modifier = Modifier.size(24.dp))
+        Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(text, style = MaterialTheme.typography.bodySmall)
+        }
+        Icon(PhoneIcons.Next, null, tint = Palette.muted, modifier = Modifier.size(18.dp))
+    }
+}
+
 /** Portrait: one section on its own page. */
 @Composable
 fun SettingsPageScreen(screen: Screen.SettingsPage) {
     val section = Section.valueOf(screen.section)
     TvCalmScroll { Column(Modifier.fillMaxSize()) {
         BackBar(section.title)
-        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) { SectionContent(section) }
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = if (isWide) 16.dp else phoneEdge, vertical = 8.dp).padding(bottom = 16.dp)) { SectionContent(section) }
     } }
 }
 

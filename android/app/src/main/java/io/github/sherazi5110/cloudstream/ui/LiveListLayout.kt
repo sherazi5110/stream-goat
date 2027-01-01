@@ -1,5 +1,7 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -269,3 +271,54 @@ private fun Inspector(c: LiveTv.Channel, number: Int, now: Long, guideVersion: I
 }
 
 private fun clock(t: Long) = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(t))
+
+/**
+ * The phone's channel list (the phone design): logo, name, what's on and how long is left, a progress line, and the
+ * star. A tap opens the channel's panel from the bottom (Watch now, its guide), holding one its menu.
+ */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun PhoneLiveList(
+    title: String, shown: List<LiveTv.Channel>, favourites: Set<String>, numberOf: (LiveTv.Channel) -> Int, now: Long, guideVersion: Int,
+    onPlay: (LiveTv.Channel) -> Unit, onMenu: (LiveTv.Channel) -> Unit, onFavourite: (LiveTv.Channel) -> Unit,
+) {
+    var sheet by remember { mutableStateOf<LiveTv.Channel?>(null) }
+    val edge = phoneEdge
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = edge, end = edge, top = 8.dp, bottom = 16.dp + LocalBottomInset.current)) {
+        item(key = "|title") { PhoneHeading(title, Modifier.padding(bottom = 4.dp)) { Text("${shown.size}", style = MaterialTheme.typography.bodyMedium) } }
+        if (shown.isEmpty()) item(key = "|none") {
+            Text("No matching live channels", style = MaterialTheme.typography.bodyLarge, color = Palette.muted, modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp))
+        }
+        items(shown, key = { it.key }) { c -> PhoneChannel(c, now, guideVersion, c.key in favourites, { onFavourite(c) }, { onMenu(c) }) { sheet = c } }
+    }
+    sheet?.let { c ->
+        androidx.compose.material3.ModalBottomSheet(onDismissRequest = { sheet = null }, containerColor = Palette.surface.copy(alpha = 1f)) {
+            Box(Modifier.padding(horizontal = edge).padding(bottom = 24.dp)) {
+                Inspector(c, numberOf(c), now, guideVersion, c.key in favourites, { onFavourite(c) }, guideRows = 3) { sheet = null; onPlay(c) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PhoneChannel(c: LiveTv.Channel, now: Long, guideVersion: Int, favourite: Boolean, onFavourite: () -> Unit, onLongClick: () -> Unit, onClick: () -> Unit) {
+    val onNow = remember(c.key, guideVersion, now / 60_000) { LiveTv.nowNext(c, now).first }
+    val dead = remember(c.key, guideVersion) { LiveTv.health(c)?.ok == false }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).card(RoundedCornerShape(14.dp), focusScale = 1f, onLongClick = onLongClick, onClick = onClick).padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+            ChannelLogo(c, 56.dp)
+            Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                Text(c.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val left = onNow?.let { ((it.stop - now) / 60_000).coerceAtLeast(0) }
+                // The time left keeps its room: a long programme name gives way.
+                Row {
+                    Text(if (dead) "Not working" else onNow?.title ?: c.groupLabel ?: "Live", style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                    if (left != null && !dead) Text(" · $left min left", style = MaterialTheme.typography.bodyMedium, maxLines = 1, softWrap = false)
+                }
+                if (onNow != null) PhoneProgress((now - onNow.start).toFloat() / (onNow.stop - onNow.start).coerceAtLeast(1), Modifier.padding(top = 7.dp))
+            }
+        }
+        IconAction(if (favourite) Icons.Filled.Star else Icons.Filled.StarBorder, if (favourite) "Remove from favourites" else "Add to favourites",
+            tint = if (favourite) Palette.text else Palette.muted) { onFavourite() }
+    }
+}

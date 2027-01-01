@@ -19,14 +19,18 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
@@ -464,10 +468,16 @@ private fun VideoStage(
                 Text("Audio mode: no picture, less data", color = Color.White, modifier = Modifier.align(Alignment.Center))
             }
             if (height > 0) Text(if (height >= 2160) "${height}p 4K" else "${height}p", style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFFFF8888), modifier = Modifier.align(Alignment.TopStart).padding(10.dp).background(Palette.accent.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                color = Color(0xFFFF8888), modifier = Modifier.align(Alignment.TopStart).padding(start = if (full || isTv) 10.dp else 106.dp, top = if (full || isTv) 10.dp else 15.dp).background(Palette.accent.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
                     .border(1.dp, Palette.accent.copy(alpha = 0.5f), RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
             if (item.live || meta?.isLive == true) Text("● LIVE", style = MaterialTheme.typography.labelSmall, color = Color.White, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.TopEnd).padding(10.dp).background(Palette.live, RoundedCornerShape(6.dp)).padding(horizontal = 8.dp, vertical = 3.dp))
+            // Back to the videos without the Back gesture; this one carries on in the small player (a TV's remote has Back).
+            if (!full && !isTv) Row(Modifier.align(Alignment.TopStart).padding(8.dp).card(RoundedCornerShape(50)) { Nav.back() }.background(Color.Black.copy(alpha = 0.62f), RoundedCornerShape(50))
+                .heightIn(min = 40.dp).padding(start = 8.dp, end = 15.dp), verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Filled.KeyboardArrowDown, null, tint = Color.White, modifier = Modifier.size(22.dp))
+                Text("Hide", style = MaterialTheme.typography.labelLarge, color = Color.White, modifier = Modifier.padding(start = 3.dp))
+            }
             if (!playing) error?.let { YtErrorBox(it, Modifier.align(Alignment.Center)) }
             // Only while loading: a live video has no length, and the circle used to spin over it the whole time.
             if (YtSession.loading && error == null) Spinner(Modifier.align(Alignment.Center))

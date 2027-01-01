@@ -215,7 +215,7 @@ tasks.withType<Test>().configureEach { reports.html.required.set(false) }
 // that process with Paparazzi's renderer: it gets a process of its own, right after the other unit tests.
 afterEvaluate {
     val unit = tasks.named<Test>("testDebugUnitTest")
-    unit.configure { filter { excludeTestsMatching("*TorrentStreamingTest"); excludeTestsMatching("*ui.FocusTest"); excludeTestsMatching("*ui.TvScrollMeasureTest"); excludeTestsMatching("*ui.TvScreensTest"); excludeTestsMatching("*ui.NewestFirstTest"); excludeTestsMatching("*ui.SafeAreaTest"); isFailOnNoMatchingTests = false } }
+    unit.configure { filter { excludeTestsMatching("*TorrentStreamingTest"); excludeTestsMatching("*ui.FocusTest"); excludeTestsMatching("*ui.TvScrollMeasureTest"); excludeTestsMatching("*ui.TvScreensTest"); excludeTestsMatching("*ui.NewestFirstTest"); excludeTestsMatching("*ui.SafeAreaTest"); excludeTestsMatching("*ui.PhoneNavTest"); isFailOnNoMatchingTests = false } }
     // The remote-control tests run in Robolectric's simulated Android, which leaves Paparazzi's renderer unable to
     // start in the same process: they get one of their own too.
     val focus = tasks.register<Test>("focusUnitTest") {
@@ -224,7 +224,7 @@ afterEvaluate {
         classpath = base.classpath
         jvmArgs(base.allJvmArgs.filter { it.startsWith("--add-opens") || it.startsWith("-D") })
         systemProperties(base.systemProperties)
-        filter { includeTestsMatching("*ui.FocusTest"); includeTestsMatching("*ui.TvScrollMeasureTest"); includeTestsMatching("*ui.TvScreensTest"); includeTestsMatching("*ui.NewestFirstTest"); includeTestsMatching("*ui.SafeAreaTest"); isFailOnNoMatchingTests = false }
+        filter { includeTestsMatching("*ui.FocusTest"); includeTestsMatching("*ui.TvScrollMeasureTest"); includeTestsMatching("*ui.TvScreensTest"); includeTestsMatching("*ui.NewestFirstTest"); includeTestsMatching("*ui.SafeAreaTest"); includeTestsMatching("*ui.PhoneNavTest"); isFailOnNoMatchingTests = false }
         dependsOn(base.dependsOn)
     }
     unit.configure { finalizedBy(focus) }

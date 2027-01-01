@@ -54,7 +54,7 @@ fun OfflineState(modifier: Modifier = Modifier, onRetry: () -> Unit) {
         Text("You're offline", style = MaterialTheme.typography.titleLarge)
         Text("Stream Goat can't reach the internet. Check your Wi-Fi, then try again. Downloaded titles still play.",
             style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center, color = Palette.muted)
-        Row(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        androidx.compose.foundation.layout.FlowRow(Modifier.padding(top = 8.dp), horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             PillButton("Try again", Icons.Filled.Refresh, compact = true) { onRetry() }
             PillButton("Downloads", Icons.Filled.Download, primary = false, compact = true) { openLibraryDownloads = true; Nav.select(Tab.LIBRARY) }
         }

@@ -120,6 +120,8 @@ private object SportsState {
     var newsLoading by mutableStateOf(false)
     /** The match or story open in a pop-up. */
     var openMatch by mutableStateOf<Sports.Match?>(null)
+    /** The match whose channels are being picked (Watch live on its card). */
+    var watching by mutableStateOf<Sports.Match?>(null)
     var reading by mutableStateOf<Pair<String, String>?>(null)   // title to address
 
     suspend fun refresh() {
@@ -166,15 +168,19 @@ fun SportsScreen() {
     val live = remember(all) { all.filter { it.live }.sortedBy { it.start } }
     val upcoming = remember(all) { val now = System.currentTimeMillis(); all.filter { it.upcoming && it.start > now - 3 * 3600_000L }.sortedBy { it.start } }
     val results = remember(all) { all.filter { it.finished }.sortedByDescending { it.start } }
-    val edge = if (isWide) 28.dp else 14.dp
-    val cardWidth = if (isWide) 420.dp else minOf(320.dp, (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp - 28).dp)
+    val phone = !isWide
+    val edge = if (isWide) 28.dp else phoneEdge
+    // Phones: a card takes the page's width, with the next one peeking in.
+    val cardWidth = if (isWide) 420.dp else minOf(420.dp, androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp.dp - edge * 2 - 16.dp)
     val zone = java.time.ZoneId.systemDefault()
     // The schedule's day (the week strip), today at first.
     var day by remember { mutableStateOf(java.time.LocalDate.now(zone)) }
     val dayMatches = remember(all, day) { all.filter { java.time.Instant.ofEpochMilli(it.start).atZone(zone).toLocalDate() == day }.sortedBy { it.start } }
 
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp + LocalBottomInset.current)) {
-        item(key = "top") {
+    var searching by remember { mutableStateOf(s.query.isNotEmpty()) }
+    if (phone) androidx.activity.compose.BackHandler(searching) { searching = false; s.query = "" }
+    val page: @Composable () -> Unit = { LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(top = if (phone) 6.dp else 0.dp, bottom = 24.dp + LocalBottomInset.current)) {
+        if (!phone) item(key = "top") {
             Column(Modifier.fillMaxWidth().topSafe().padding(top = 10.dp)) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = edge), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
@@ -271,7 +277,9 @@ fun SportsScreen() {
         if (!s.newsLoading && s.news.isEmpty()) item(key = "newsNone") {
             Text("No news right now.", color = Palette.muted, modifier = Modifier.padding(horizontal = edge))
         }
-    }
+    } }
+    if (phone) PhonePage(searching, header = { PhoneSportsHead(searching, { searching = it }, scope) }) { page() } else page()
+    s.watching?.let { m -> WatchDialog(m, listOfNotNull(m.broadcast), onClose = { s.watching = null }, onDone = { s.watching = null }) }
 
     s.openMatch?.let { m -> MatchDialog(m) { s.openMatch = null } }
     if (s.browsing) LeaguesDialog(s.matches) { s.browsing = false }
@@ -297,6 +305,84 @@ private fun sportColors(group: String): List<Color> = when (group) {
 
 private val sportEmoji = mapOf("All" to "🏟️", "Football" to "⚽", "Cricket" to "🏏", "Basketball" to "🏀", "American football" to "🏈", "Tennis" to "🎾",
     "Ice hockey" to "🏒", "MMA" to "🥊", "Baseball" to "⚾", "F1" to "🏎️", "Golf" to "⛳")
+
+/** The phone's Sports: title, TV · Sports, the sports and your leagues as chips. */
+@Composable
+private fun PhoneSportsHead(searching: Boolean, onSearching: (Boolean) -> Unit, scope: kotlinx.coroutines.CoroutineScope) {
+    val s = SportsState
+    var more by remember { mutableStateOf(false) }
+    if (searching) PhoneSearchRow(s.query, { s.query = it }, "Search leagues and teams", { onSearching(false); s.query = "" })
+    else PhoneTitle(BarSpot.LIVE.title) {
+        HeadButton(PhoneIcons.Search, "Search leagues and teams") { onSearching(true) }
+        Box {
+            HeadButton(PhoneIcons.More, "More") { more = true }
+            androidx.compose.material3.DropdownMenu(more, { more = false }) {
+                androidx.compose.material3.DropdownMenuItem(text = { Text("All leagues") }, onClick = { more = false; s.browsing = true })
+                androidx.compose.material3.DropdownMenuItem(text = { Text(if (s.loading) "Updating…" else "Refresh scores and news") }, enabled = !s.loading,
+                    onClick = { more = false; scope.launch { s.refresh(); s.loadNews(force = true) } })
+            }
+        }
+    }
+    PairSegments(BarSpot.LIVE)
+    val live = remember(s.matches) { s.matches.filter { it.live }.groupingBy { it.group }.eachCount() }
+    PhoneChips(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+        (listOf("All") + Sports.groups).forEach { g ->
+            val n = if (g == "All") 0 else live[g] ?: 0
+            Chip(if (n > 0) "${I18n.tr(g)} · $n" else g, g == s.filter, compact = true) { s.filter = g; s.league = null }
+        }
+    }
+    // Your leagues (and the one picked): tap to see only its matches.
+    val picked = s.league
+    val favs = SportsFavourites.leagues
+    val chips = (favs.map { id -> id to leagueName(id, s.matches) } + listOfNotNull(picked)).distinctBy { it.first }
+    if (chips.isNotEmpty()) PhoneChips(Modifier.padding(vertical = 4.dp)) {
+        Chip("All leagues", picked == null, compact = true) { s.league = null }
+        chips.forEach { (id, name) -> Chip(name, picked?.first == id, compact = true, icon = if (id in favs) Icons.Filled.Star else null) { s.league = if (picked?.first == id) null else id to name } }
+    }
+}
+
+/** A match on a phone: the league and when, the crests and score, and Watch live while it's on. */
+@Composable
+private fun PhoneScoreCard(m: Sports.Match, modifier: Modifier, events: List<Sports.Event>, onClick: (() -> Unit)?) {
+    val shape = RoundedCornerShape(24.dp)
+    // The sport's colour, deep enough for white text.
+    val bg = androidx.compose.ui.graphics.lerp(sportColors(m.group).last(), Color(0xFF0A0E18), 0.42f)
+    Column(modifier.then(if (onClick != null) Modifier.card(shape, focusScale = 1f, onClick = onClick) else Modifier).background(bg, shape).padding(18.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(m.league, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.82f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 8.dp))
+            val badge = if (m.live) "● Live" else if (m.upcoming) startText(m.start) else m.status
+            if (badge.isNotBlank()) Text(badge, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 1,
+                modifier = Modifier.background(if (m.live) Color(0xFFD92D3A) else Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp)).padding(horizontal = 9.dp, vertical = 5.dp))
+        }
+        if (m.sides.size == 2) Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.Top) {
+            @Composable
+            fun side(i: Int) = Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                Crest(m.sides[i], 60.dp)
+                Text(m.sides[i].name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center, modifier = Modifier.padding(top = 8.dp))
+            }
+            side(0)
+            Column(Modifier.weight(1.35f).heightIn(min = 60.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                BigScore(m, Modifier)
+                val under = if (!m.live) null else m.minute?.let { "$it'" } ?: m.status.takeUnless { it.isBlank() || it.equals("live", true) }
+                under?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White.copy(alpha = 0.82f), maxLines = 2, textAlign = TextAlign.Center) }
+            }
+            side(1)
+        } else Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            if (m.sides.isEmpty()) Text(m.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            m.sides.take(3).forEachIndexed { i, side ->
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("${i + 1}", color = Color.White.copy(alpha = 0.7f), modifier = Modifier.width(22.dp))
+                    Crest(side, 26.dp)
+                    Text(side.name, fontWeight = FontWeight.SemiBold, color = Color.White, modifier = Modifier.padding(start = 8.dp).weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    side.score?.let { Text(it, color = Color.White) }
+                }
+            }
+        }
+        if ((m.live || m.finished) && m.group == "Football") Timeline(if (m.finished) 90 else m.minute ?: 0, events, Modifier.padding(top = 14.dp))
+        if (m.live && onClick != null) PillButton("Watch live", Icons.Filled.PlayArrow, Modifier.fillMaxWidth().padding(top = 14.dp)) { SportsState.watching = m }
+    }
+}
 
 /** "Choose the game": a big gradient card per sport, with how many are live. */
 @Composable
@@ -327,7 +413,10 @@ private fun LivePill(text: String, modifier: Modifier = Modifier, small: Boolean
 private fun Crest(side: Sports.Side, size: androidx.compose.ui.unit.Dp) {
     Box(Modifier.size(size).background(Color.White, CircleShape).padding(size * 0.14f), contentAlignment = Alignment.Center) {
         // The short name under the crest: it shows when there's no crest or it doesn't load.
-        Text(side.short.ifBlank { side.name }.take(3).uppercase(), fontWeight = FontWeight.Black, color = Color(0xFF1A1A1A), fontSize = (size.value * 0.26f).sp)
+        // A small crest has room for one letter, in its own size whatever the text size.
+        val small = size < 30.dp
+        val points = size.value * (if (small) 0.5f else 0.26f) / androidx.compose.ui.platform.LocalDensity.current.fontScale
+        Text(side.short.ifBlank { side.name }.take(if (small) 1 else 3).uppercase(), fontWeight = FontWeight.Black, color = Color(0xFF1A1A1A), fontSize = points.sp, lineHeight = points.sp, maxLines = 1, softWrap = false)
         if (side.logo != null) NetImage(side.logo, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, placeholder = false)
     }
 }
@@ -338,6 +427,7 @@ private fun Crest(side: Sports.Side, size: androidx.compose.ui.unit.Dp) {
  */
 @Composable
 private fun ScoreCard(m: Sports.Match, modifier: Modifier, events: List<Sports.Event> = emptyList(), onClick: (() -> Unit)? = null) {
+    if (!isWide) return PhoneScoreCard(m, modifier, events, onClick)
     val shape = RoundedCornerShape(28.dp)
     Column(modifier.then(if (onClick != null) Modifier.card(shape, focusScale = 1.03f, onClick = onClick) else Modifier)
         .clip(shape).background(Brush.linearGradient(sportColors(m.group)), shape).grain().padding(horizontal = 18.dp, vertical = 16.dp),
@@ -388,10 +478,10 @@ private fun BigScore(m: Sports.Match, modifier: Modifier) {
                 Text(b, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = Color.White, textAlign = TextAlign.Center, modifier = Modifier.padding(top = 2.dp))
             } else {
                 // Longer scores ("10:2", basketball's "112:104") wrapped onto two lines at full size: smaller, on one line.
-                val score = "$a:$b"
+                val score = if (isWide) "$a:$b" else "$a–$b"
                 val scale = when { score.length <= 3 -> 1f; score.length <= 5 -> 0.75f; else -> 0.5f }
-                Text(score, fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = ((if (isWide) 64f else 52f) * scale).sp,
-                    letterSpacing = (-3f * scale).sp, color = Color.White, maxLines = 1, softWrap = false)
+                Text(score, fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = ((if (isWide) 64f else 40f) * (if (isWide) scale else scale.coerceAtLeast(0.68f) + if (score.length in 4..5) 0.15f else 0f)).sp,
+                    letterSpacing = (if (isWide) -3f * scale else -1f).sp, color = Color.White, maxLines = 1, softWrap = false)
             }
         }
     }
@@ -416,6 +506,7 @@ private fun Timeline(minute: Int, events: List<Sports.Event>, modifier: Modifier
 /** The match schedule's week: ‹ Month Year ›, then the days with today (or the chosen day) circled. */
 @Composable
 private fun WeekStrip(day: java.time.LocalDate, onPick: (java.time.LocalDate) -> Unit) {
+    if (!isWide) return PhoneWeek(day, onPick)
     val start = day.minusDays((day.dayOfWeek.value % 7).toLong())   // the week from Sunday
     val shape = RoundedCornerShape(26.dp)
     Column(Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Palette.surface, androidx.compose.ui.graphics.lerp(Palette.surface, Palette.accent, 0.12f))), shape)
@@ -444,9 +535,67 @@ private fun WeekStrip(day: java.time.LocalDate, onPick: (java.time.LocalDate) ->
     }
 }
 
+/** The phone's schedule: the month, ‹ › for other weeks, and the days with the chosen one on white. */
+@Composable
+private fun PhoneWeek(day: java.time.LocalDate, onPick: (java.time.LocalDate) -> Unit) {
+    val start = day.minusDays((day.dayOfWeek.value - 1).toLong())
+    Column(Modifier.fillMaxWidth()) {
+        PhoneHeading("Schedule") {
+            IconAction(PhoneIcons.Back, "Last week", tint = Palette.muted) { onPick(day.minusWeeks(1)) }
+            Text(day.format(java.time.format.DateTimeFormatter.ofPattern(if (smallPhone) "LLL yyyy" else "LLLL yyyy", I18n.locale)), style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+            IconAction(PhoneIcons.Next, "Next week", tint = Palette.muted) { onPick(day.plusWeeks(1)) }
+        }
+        CappedText { Row(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            (0 until 7).forEach { i ->
+                val d = start.plusDays(i.toLong())
+                val on = d == day
+                val shape = RoundedCornerShape(16.dp)
+                Column(Modifier.weight(1f).card(shape, focusScale = 1f) { onPick(d) }.background(if (on) Palette.chosen else Color.Transparent, shape).padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(d.dayOfWeek.getDisplayName(java.time.format.TextStyle.SHORT_STANDALONE, I18n.locale), style = MaterialTheme.typography.bodySmall, maxLines = 1, softWrap = false,
+                        color = if (on) Palette.onChosen else Palette.muted)
+                    Text("${d.dayOfMonth}", style = MaterialTheme.typography.titleLarge, color = if (on) Palette.onChosen else Palette.text, maxLines = 1, softWrap = false)
+                }
+            }
+        } }
+    }
+}
+
+/** A league's matches on a phone: the time (or the score), the teams; the star follows the league. */
+@Composable
+private fun PhoneLeague(league: String, list: List<Sports.Match>, modifier: Modifier) {
+    Column(modifier.fillMaxWidth()) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(league, style = MaterialTheme.typography.labelLarge, color = Palette.muted, modifier = Modifier.weight(1f))
+            val key = list.first().leagueKey
+            FollowStar(SportsFavourites.isLeague(key), "Follow $league") { SportsFavourites.toggleLeague(key, league) }
+        }
+        val favs = SportsFavourites.teams
+        list.forEach { m ->
+            Row(Modifier.fillMaxWidth().card(RoundedCornerShape(14.dp), focusScale = 1f) { SportsState.openMatch = m }.padding(vertical = 9.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.widthIn(min = 62.dp).padding(end = 12.dp)) {
+                    Text(java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT, I18n.locale).format(java.util.Date(m.start)), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                    if (m.live) Text(m.minute?.let { "Live $it'" } ?: "Live", style = MaterialTheme.typography.labelMedium, color = Color(0xFFFF6B78), maxLines = 1)
+                    else if (m.finished) Text(if (m.sides.size == 2) "Ended" else m.status, style = MaterialTheme.typography.labelMedium, color = Palette.muted, maxLines = 1)
+                }
+                if (m.sides.size == 2) Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    m.sides.forEach { side ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Crest(side, 22.dp)
+                            Text((if (side.name in favs) "★ " else "") + side.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
+                            if (!m.upcoming) Text(side.score.orEmpty(), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, maxLines = 1)
+                        }
+                    }
+                } else Text(m.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
 /** A league's matches on the chosen day: crest vs crest, then the time (or the score). */
 @Composable
 private fun LeagueList(league: String, list: List<Sports.Match>, modifier: Modifier) {
+    if (!isWide) return PhoneLeague(league, list, modifier)
     val shape = RoundedCornerShape(22.dp)
     Column(modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(androidx.compose.ui.graphics.lerp(Palette.surface, sportColors(list.first().group)[1], 0.22f), Palette.surface)), shape)
         .padding(14.dp)) {
@@ -701,7 +850,7 @@ private fun leagueName(key: String, matches: List<Sports.Match>): String =
 /** ☆ / ★: follow or stop following. */
 @Composable
 private fun FollowStar(on: Boolean, label: String, onClick: () -> Unit) {
-    androidx.compose.material3.Icon(if (on) Icons.Filled.Star else Icons.Filled.StarBorder, label, tint = if (on) Palette.accent else Palette.muted,
+    androidx.compose.material3.Icon(if (on) Icons.Filled.Star else Icons.Filled.StarBorder, label, tint = if (on) Palette.accentText else Palette.muted,
         modifier = Modifier.size(40.dp).card(CircleShape, onClick = onClick).padding(8.dp))
 }
 

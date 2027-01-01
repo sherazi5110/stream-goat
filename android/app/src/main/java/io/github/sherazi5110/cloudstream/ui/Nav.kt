@@ -63,19 +63,35 @@ object Nav {
         searchScope = homeProvider
     }
 
-    /** Where Back from Search goes when a search was opened from a page (Discover): that tab and its pages. */
-    private var returnTo: Pair<Tab, List<Screen>>? = null
+    /**
+     * Where Back goes from Search, Extensions and Settings: the tab (and its pages) they were opened from. On phones
+     * always, as they aren't in the bottom bar; elsewhere for a search opened from a page (Discover).
+     */
+    private val cameFrom = ArrayList<Pair<Tab, List<Screen>>>()
+    private fun aside(t: Tab) = t == Tab.SEARCH || t == Tab.EXTENSIONS || t == Tab.MORE
+
+    /** The phone layout shows (set by AppRoot). */
+    internal var phone = false
+
+    /** Live and Listen in the phone's bar reopen the page of theirs used last (also after a restart). */
+    internal fun lastOf(spot: BarSpot): String? = last[spot.name] ?: runCatching { io.github.sherazi5110.cloudstream.Settings.profilePrefs.getString("bar_${spot.name}", null) }.getOrNull()
+    private val last = HashMap<String, String>()
+    private fun remember(t: Tab) {
+        val spot = BarSpot.entries.firstOrNull { it.tabs.size > 1 && t in it.tabs } ?: return
+        if (last.put(spot.name, t.name) != t.name) runCatching { io.github.sherazi5110.cloudstream.Settings.profilePrefs.edit().putString("bar_${spot.name}", t.name).apply() }
+    }
 
     /** Searches every extension for [text] (an actor's name from the Cast row; a title from Discover, [comeBack] to it). */
     fun search(text: String, comeBack: Boolean = false) {
-        val from = if (comeBack) tab to stack.toList() else null
+        val from = if (comeBack || phone) tab to stack.toList() else null
         stack.clear()
         FocusKeeper.forgetPlaces()
         select(Tab.SEARCH)
         searchScope = null
         searchQuery = text
         searchSubmitted = text
-        returnTo = from
+        cameFrom.clear()
+        if (from != null && from.first != Tab.SEARCH) cameFrom += from
     }
 
     val top: Screen? get() = stack.lastOrNull()
@@ -107,8 +123,7 @@ object Nav {
             io.github.sherazi5110.cloudstream.GlitchReport.step("Back to " + io.github.sherazi5110.cloudstream.GlitchReport.describe(top))
             return true
         }
-        returnTo?.takeIf { tab == Tab.SEARCH }?.let { (t, pages) ->
-            returnTo = null
+        if (aside(tab)) cameFrom.removeLastOrNull()?.let { (t, pages) ->
             tab = t; stack.addAll(pages)
             FocusKeeper.returning(place())
             return true
@@ -121,12 +136,18 @@ object Nav {
     }
 
     fun select(tab: Tab) {
-        returnTo = null
         // The Search tab itself searches every extension (Home's Search button narrows it afterwards).
         if (tab == Tab.SEARCH) searchScope = null
         // Kids profiles have no Settings or Extensions pages unless a parent unlocks them.
         io.github.sherazi5110.cloudstream.GlitchReport.step("Tab ${tab.label}")
-        if (tab == Tab.EXTENSIONS || tab == Tab.MORE) ProfileUi.guarded { stack.clear(); FocusKeeper.forgetPlaces(); this.tab = tab }
-        else { stack.clear(); FocusKeeper.forgetPlaces(); this.tab = tab }
+        if (tab == Tab.EXTENSIONS || tab == Tab.MORE) ProfileUi.guarded { go(tab) } else go(tab)
+    }
+
+    private fun go(to: Tab) {
+        // Settings → Extensions → back: Settings again, then the page before it. Never round in circles.
+        if (!phone || !aside(to)) cameFrom.clear()
+        else if (to != tab) { cameFrom.removeAll { it.first == to }; cameFrom += tab to stack.toList() }
+        stack.clear(); FocusKeeper.forgetPlaces(); tab = to
+        remember(to)
     }
 }

@@ -61,7 +61,7 @@ class PhoneFitTest {
     private fun bars(name: String, device: DeviceConfig) {
         paparazzi.unsafeUpdateConfig(device)
         paparazzi.snapshot(name) { CloudStreamTheme { Column(Modifier.fillMaxSize().background(Palette.background)) {
-            listOf(Tab.HOME, Tab.SEARCH, Tab.LIBRARY, Tab.EXTENSIONS, Tab.MORE).forEach { FloatingBar(it) }
+            listOf(Tab.HOME, Tab.LIVE, Tab.PODCASTS, Tab.YOUTUBE, Tab.LIBRARY).forEach { FloatingBar(it) }
             repeat(3) { KindSwitch(it) {}; Spacer(Modifier.height(10.dp)) }
         } } }
     }

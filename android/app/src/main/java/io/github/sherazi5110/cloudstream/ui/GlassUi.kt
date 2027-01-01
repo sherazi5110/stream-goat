@@ -165,6 +165,8 @@ fun Modifier.frost(shape: Shape): Modifier = composed {
 }
 
 fun Modifier.barGlass(shape: Shape, elevation: Int = 14): Modifier = composed {
+    // Phones: a plain bar with a thin edge.
+    if (Palette.phone) return@composed this.shadow(elevation.dp, shape).background(Palette.surface.copy(alpha = 1f), shape).border(1.dp, Palette.outline, shape)
     if (!Palette.isGlass) return@composed this.shadow(elevation.dp, shape).background(Palette.bar, shape).border(1.dp, Color.White.copy(alpha = 0.12f), shape)
     val haze = Glass.LocalHaze.current
     val ink = Palette.ink(0.34f)

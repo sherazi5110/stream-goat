@@ -216,6 +216,13 @@ class AppWindow(val stage: Stage) : StackPane() {
 
         // Focus rings show while the keyboard (or a remote) is in use, not after mouse clicks (theme.css, ".root:keyboard").
         addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED) { pseudoClassStateChanged(KEYBOARD, false) }
+        // A mouse's Back button is Escape: closes what's open, in the player and everywhere else.
+        addEventFilter(javafx.scene.input.MouseEvent.MOUSE_PRESSED) { e ->
+            if (e.button != javafx.scene.input.MouseButton.BACK) return@addEventFilter
+            e.consume()
+            javafx.event.Event.fireEvent(this, KeyEvent(KeyEvent.KEY_PRESSED, "", "", KeyCode.ESCAPE, false, false, false, false))
+            pseudoClassStateChanged(KEYBOARD, false)
+        }
         addEventFilter(javafx.scene.input.ScrollEvent.SCROLL) { pseudoClassStateChanged(KEYBOARD, false) }
         addEventFilter(KeyEvent.KEY_PRESSED) { e ->
             pseudoClassStateChanged(KEYBOARD, true)
@@ -485,6 +492,9 @@ class AppWindow(val stage: Stage) : StackPane() {
     }
 
     /** Opens a sub-page (details, view-all) on top of the current tab. */
+    /** Something was opened from the tab's own page: the top bar has a Back button. */
+    val canGoBack: Boolean get() = backStack.isNotEmpty()
+
     fun push(node: Node) {
         val below = backStack.lastOrNull() ?: pages[currentTab]
         val fromPage = below != null && isInside(scene?.focusOwner, below)

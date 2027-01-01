@@ -189,7 +189,9 @@ object MusicUi {
         i.subtitle.substringBefore('•').trim().removeSuffix(" - Topic"), i.thumbnail, i.durationMs / 1000)
 }
 
-private val PageSide @Composable get() = if (isWide) 40.dp else 16.dp
+private val PageSide @Composable get() = if (isWide) 40.dp else phoneEdge
+/** What lists leave free at their end (phones: the bar and the player are in LocalBottomInset). */
+private val PageEnd @Composable get() = if (isWide) 110.dp else 20.dp
 
 @Composable
 fun MusicScreen() {
@@ -241,7 +243,7 @@ fun MusicScreen() {
         }
     }
 
-    Box(Modifier.fillMaxSize().then(if (Palette.isGlass) Modifier
+    Box(Modifier.fillMaxSize().then(if (Palette.isGlass || Palette.phone) Modifier
         else if (Palette.isAmoled) Modifier.background(Color.Black)
         else Modifier.background(Brush.verticalGradient(listOf(Palette.accent.copy(alpha = 0.18f), Palette.background, Palette.background))))) {
       Row(Modifier.fillMaxSize()) {
@@ -259,7 +261,9 @@ fun MusicScreen() {
                 }
             }
             // Home · Explore · Library and Search (it went missing in 12.0.0's first builds).
-            if (!MusicUi.searching && mood == null && open == null) TopBar()
+            val front = !MusicUi.searching && mood == null && open == null
+            if (front && !isWide) { PhoneFront(::openMood); return@Column }
+            if (front) TopBar()
             when {
                 MusicUi.searching -> SearchPage(::search)
                 mood != null -> TrackListPage(mood.first, mood.second, onBack = { MusicUi.mood = null })
@@ -292,52 +296,74 @@ fun MusicScreen() {
 
 // ---------- top bar and pages ----------
 
+/** The upright phone's Music: its title, Podcasts · Music, and Home, Explore and Library as chips. */
+@Composable
+private fun PhoneFront(openMood: (String) -> Unit) {
+    var more by remember { mutableStateOf(false) }
+    var signIn by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    PhonePage(MusicUi.page, header = {
+        PhoneTitle(BarSpot.LISTEN.title) {
+            HeadButton(PhoneIcons.Search, "Search songs") { MusicUi.searching = true }
+            Box {
+                HeadButton(PhoneIcons.More, "More") { more = true }
+                androidx.compose.material3.DropdownMenu(more, { more = false }) {
+                    @Composable
+                    fun entry(text: String, action: () -> Unit) = androidx.compose.material3.DropdownMenuItem(text = { Text(text) }, onClick = { more = false; action() })
+                    entry("Refresh") { scope.launch { refreshMusic() } }
+                    entry("New playlist") { MusicUi.newPlaylist = true }
+                    entry("Music settings") { ProfileUi.guarded { Nav.open(Screen.SettingsPage(Section.MUSIC.name)) } }
+                    if (io.github.sherazi5110.cloudstream.yt.Yt.webSignedIn) entry("Sign out of YouTube Music") { io.github.sherazi5110.cloudstream.yt.Yt.webSignOut(); MusicUi.ytmLists = emptyList() }
+                    else entry("Sign in to YouTube Music") { signIn = true }
+                }
+            }
+        }
+        PairSegments(BarSpot.LISTEN)
+        PhoneChips(Modifier.padding(top = 12.dp, bottom = 4.dp)) {
+            listOf("home" to "Home", "explore" to "Explore", "library" to "Library").forEach { (id, label) -> Chip(label, MusicUi.page == id) { MusicUi.page = id } }
+        }
+    }) {
+        when (MusicUi.page) {
+            "explore" -> ExplorePage(openMood)
+            "library" -> LibraryPage()
+            else -> HomePage(openMood)
+        }
+    }
+    if (signIn) YtWebSignIn { signIn = false }
+}
+
+/** YouTube Music's Home again (Quick picks, shelves, suggestions). */
+private suspend fun refreshMusic() {
+    Music.forgetAccountPicks(); MusicUi.quickPicks = emptyList(); MusicUi.ytmLists = emptyList(); MusicUi.ytTracks.clear()
+    Music.loadYtMusic(); runCatching { Music.loadPopular() }
+}
+
 @Composable
 private fun TopBar() {
     // Home · Explore · Library · Search in one glass pill; on TVs and tablets the song playing sits in a pill beside it
     // (tap it for the full-screen player). Reached with ↑, never by a lost selection.
     NavArea("music tabs", listOf(androidx.compose.ui.focus.FocusDirection.Up)) { nav ->
-    // A phone: the three names share one line, whole; a small one gives them a line of their own.
-    val tabs: @Composable (Modifier) -> Unit = { m ->
-        CappedText {
-            Row(m.barGlass(RoundedCornerShape(50), elevation = 6).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                listOf("home" to "Home", "explore" to "Explore", "library" to "Library").forEach { (id, label) ->
-                    NavPill(label, MusicUi.page == id, modifier = Modifier.weight(label.length + 3f)) { MusicUi.page = id }
-                }
-            }
-        }
-    }
-    val small = smallPhone
-    Column(nav.fillMaxWidth()) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = PageSide, vertical = if (small && !isWide) 4.dp else 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(nav.fillMaxWidth().padding(horizontal = PageSide, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         // A phone held sideways leaves out the emblem and Settings (it's in the app's Settings) for the song playing.
         val low = lowScreen
-        if (isWide && !low || small) Box(Modifier.size(36.dp).background(Palette.accentBrush, CircleShape), contentAlignment = Alignment.Center) {
+        if (!low) Box(Modifier.size(36.dp).background(Palette.accentBrush, CircleShape), contentAlignment = Alignment.Center) {
             Icon(Icons.Filled.MusicNote, null, tint = Palette.onAccent, modifier = Modifier.size(20.dp))
         }
-        if (!isWide && small) Text("Music", style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f).padding(start = 10.dp))
-        if (!isWide && !small) tabs(Modifier.weight(1f))
-        if (!isWide) IconAction(Icons.Filled.Search, "Search") { MusicUi.searching = true }
-        if (isWide) {
-            if (!low) Spacer(Modifier.width(20.dp))
-            Row(Modifier.barGlass(RoundedCornerShape(50), elevation = 6).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                listOf("home" to "Home", "explore" to "Explore", "library" to "Library").forEach { (id, label) ->
-                    NavPill(label, MusicUi.page == id) { MusicUi.page = id }
-                }
-                // A phone held sideways: the magnifier alone, so the song playing keeps some room beside it.
-                NavPill(if (lowScreen) "" else "Search", false, Icons.Filled.Search) { MusicUi.searching = true }
+        if (!low) Spacer(Modifier.width(20.dp))
+        Row(Modifier.barGlass(RoundedCornerShape(50), elevation = 6).padding(4.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+            listOf("home" to "Home", "explore" to "Explore", "library" to "Library").forEach { (id, label) ->
+                NavPill(label, MusicUi.page == id) { MusicUi.page = id }
             }
+            // A phone held sideways: the magnifier alone, so the song playing keeps some room beside it.
+            NavPill(if (low) "" else "Search", false, Icons.Filled.Search) { MusicUi.searching = true }
         }
-        if (isWide) {
-            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { TopMiniPlayer(Modifier.padding(horizontal = 12.dp)) }
-        }
+        Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) { TopMiniPlayer(Modifier.padding(horizontal = 12.dp)) }
         // Refresh: YouTube Music's Home again (Quick picks, shelves, suggestions).
         val refreshScope = androidx.compose.runtime.rememberCoroutineScope()
         IconAction(Icons.Filled.Refresh, "Refresh") {
-            refreshScope.launch { Music.forgetAccountPicks(); MusicUi.quickPicks = emptyList(); MusicUi.ytmLists = emptyList(); MusicUi.ytTracks.clear()
-                Music.loadYtMusic(); runCatching { Music.loadPopular() } }
+            refreshScope.launch { refreshMusic() }
         }
-        if (isWide && !low) IconAction(Icons.Filled.Settings, "Music settings") { Nav.open(Screen.SettingsPage(Section.MUSIC.name)) }
+        if (!low) IconAction(Icons.Filled.Settings, "Music settings") { Nav.open(Screen.SettingsPage(Section.MUSIC.name)) }
         // YouTube Music's sign-in (Google's own page, as in MeeTube): Home, Quick picks and the library become yours.
         var signIn by remember { mutableStateOf(false) }
         var accountMenu by remember { mutableStateOf(false) }
@@ -356,17 +382,15 @@ private fun TopBar() {
         }
         if (signIn) YtWebSignIn { signIn = false }
     }
-    if (small && !isWide) tabs(Modifier.fillMaxWidth().padding(horizontal = PageSide).padding(bottom = 8.dp))
-    }
     }
 }
 
 /** A tab inside the top pill: the accent when chosen. */
 @Composable
-private fun NavPill(label: String, on: Boolean, icon: ImageVector? = null, modifier: Modifier = Modifier, onClick: () -> Unit) {
+private fun NavPill(label: String, on: Boolean, icon: ImageVector? = null, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
-    Row(modifier.card(shape, focusScale = 1.04f, onClick = onClick).then(if (on) Modifier.background(Palette.accentBrush, shape) else Modifier)
-        .padding(horizontal = if (isWide) 18.dp else 2.dp, vertical = 9.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.card(shape, focusScale = 1.04f, onClick = onClick).then(if (on) Modifier.background(Palette.accentBrush, shape) else Modifier)
+        .padding(horizontal = 18.dp, vertical = 9.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
         val ink = if (on) Palette.onAccent else Palette.text.copy(alpha = 0.85f)
         icon?.let { Icon(it, if (label.isEmpty()) "Search" else null, tint = ink, modifier = Modifier.padding(end = if (label.isEmpty()) 0.dp else 6.dp).size(16.dp)) }
         Text(label, style = MaterialTheme.typography.labelLarge, fontWeight = if (on) FontWeight.Bold else FontWeight.Medium, color = ink, maxLines = 1)
@@ -436,6 +460,7 @@ private fun TopMiniPlayer(modifier: Modifier = Modifier) {
 
 @Composable
 private fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
+    if (!isWide) return Chip(label, selected, compact = true, onClick = onClick)
     Text(label, style = MaterialTheme.typography.labelLarge, color = if (selected) Color.Black else Color.White,
         modifier = Modifier.card(RoundedCornerShape(8.dp)) { onClick() }
             .background(if (selected) Color.White else Color.White.copy(alpha = 0.1f), RoundedCornerShape(8.dp))
@@ -464,12 +489,15 @@ private fun HomePage(openMood: (String) -> Unit) {
     val downloads = MusicUi.tracks(MusicLibrary.downloads.items.take(20))
     val side = PageSide
     val cols = if (isWide) 2 else 1
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + LocalBottomInset.current)) {
-        item {
-            Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = side, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    val phone = !isWide
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = PageEnd + LocalBottomInset.current)) {
+        val moods = @Composable { top: androidx.compose.ui.unit.Dp ->
+            Row(Modifier.horizontalScroll(rememberScrollState()).padding(start = side, end = side, top = top, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MusicUi.moods.forEach { m -> Chip(m, false) { openMood(m) } }
             }
         }
+        // Phones have a row of chips above already: the moods come after the first shelves there.
+        if (!phone) item { moods(6.dp) }
         // A featured playlist (YouTube Music's first one) or the first quick pick, big, at the top.
         val featured = Music.ytmShelves.firstOrNull { it.cards.isNotEmpty() }?.let { sh -> sh.cards.first() to sh.title }
         if (featured != null || quick.isNotEmpty()) item(key = "featured") { Featured(featured, quick) }
@@ -486,6 +514,7 @@ private fun HomePage(openMood: (String) -> Unit) {
                 }
             }
         }
+        if (phone) item(key = "moods") { ShelfTitle("Moods"); moods(0.dp) }
         // YouTube Music's Home shelves (Listen again, your mixes, most played… when signed in).
         if (Music.ytmShelves.isNotEmpty()) item(key = "from-ytm") {
             Text("FROM YOUTUBE MUSIC", style = MaterialTheme.typography.labelMedium, color = Palette.muted, letterSpacing = 1.5.sp,
@@ -571,7 +600,7 @@ private fun Vinyl(art: String?, modifier: Modifier) {
 private fun ExplorePage(openMood: (String) -> Unit) {
     val side = PageSide
     val cols = if (isWide) 4 else 2
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + LocalBottomInset.current)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = PageEnd + LocalBottomInset.current)) {
         item {
             // A phone: each as wide as its name (a third of the width broke "releases" over two lines).
             androidx.compose.foundation.layout.FlowRow(Modifier.fillMaxWidth().padding(horizontal = side, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(if (isWide) 12.dp else 8.dp),
@@ -631,7 +660,7 @@ private fun LibraryPage() {
             MusicUi.ytLists = runCatching { io.github.sherazi5110.cloudstream.yt.Yt.playlists().items.filter { it.playlistId != null } }.getOrDefault(emptyList())
     }
     Box(Modifier.fillMaxSize()) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + LocalBottomInset.current)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = PageEnd + LocalBottomInset.current)) {
             item {
                 Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = side, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     (listOf("all" to "All") + (if (MusicLibrary.downloads.items.isNotEmpty()) listOf("downloads" to "Downloads") else emptyList()) +
@@ -666,7 +695,7 @@ private fun LibraryPage() {
             }
         }
         // "+ New" playlist, like YouTube Music's.
-        Row(Modifier.align(Alignment.BottomEnd).padding(end = 24.dp, bottom = 100.dp + LocalBottomInset.current)
+        Row(Modifier.align(Alignment.BottomEnd).padding(end = if (isWide) 24.dp else side, bottom = (if (isWide) 100.dp else 8.dp) + LocalBottomInset.current)
             .card(RoundedCornerShape(50)) { MusicUi.newPlaylist = true }.background(Color.White, RoundedCornerShape(50))
             .padding(horizontal = 20.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Add, null, tint = Color.Black)
@@ -684,7 +713,9 @@ private fun SearchPage(search: (String) -> Unit) {
     LaunchedEffect(Unit) { if (isTv && MusicUi.results.isEmpty()) runCatching { box.requestFocus() } }
     LaunchedEffect(MusicUi.results) { if (isTv && MusicUi.results.isNotEmpty()) { kotlinx.coroutines.delay(150); runCatching { topPlay.requestFocus() } } }
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = side, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (!isWide) PhoneSearchRow(MusicUi.query, { MusicUi.query = it }, "Songs, artists, albums", { MusicUi.searching = false; MusicUi.results = emptyList(); MusicUi.query = "" },
+            onSearch = { search(MusicUi.query.trim()) }, autoFocus = MusicUi.results.isEmpty())
+        else Row(Modifier.fillMaxWidth().padding(horizontal = side, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconAction(Icons.AutoMirrored.Filled.ArrowBack, "Back") { MusicUi.searching = false; MusicUi.results = emptyList(); MusicUi.query = "" }
             OutlinedTextField(MusicUi.query, { MusicUi.query = it }, singleLine = true, shape = RoundedCornerShape(50),
                 placeholder = { Text("Search songs, artists, albums") }, leadingIcon = { Icon(Icons.Filled.Search, null) },
@@ -692,12 +723,12 @@ private fun SearchPage(search: (String) -> Unit) {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search), keyboardActions = KeyboardActions(onSearch = { search(MusicUi.query.trim()) }),
                 modifier = Modifier.tvKeyboard().weight(1f).padding(start = 8.dp).focusRequester(box).dpadLeaves())
             // TVs and tablets: the song playing stays at hand (the top bar with its pill isn't on this page).
-            if (isWide) TopMiniPlayer(Modifier.padding(start = 12.dp))
+            TopMiniPlayer(Modifier.padding(start = 12.dp))
         }
         if (MusicUi.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         MusicUi.error?.let { Text(it, color = Palette.muted, modifier = Modifier.padding(horizontal = side, vertical = 8.dp)) }
         val results = MusicUi.results
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = 110.dp + LocalBottomInset.current)) {
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(start = side, end = side, top = 4.dp, bottom = PageEnd + LocalBottomInset.current)) {
             // The top result big, like YouTube Music.
             results.firstOrNull()?.let { top ->
                 item {
@@ -729,10 +760,10 @@ private fun SearchPage(search: (String) -> Unit) {
 @Composable
 private fun TrackListPage(title: String, tracks: List<Music.Track>, onBack: () -> Unit, playlist: String? = null, action: Pair<String, () -> Unit>? = null) {
     val side = PageSide
-    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 110.dp + LocalBottomInset.current)) {
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = PageEnd + LocalBottomInset.current)) {
         item {
-            Row(Modifier.fillMaxWidth().padding(horizontal = side, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconAction(Icons.AutoMirrored.Filled.ArrowBack, "Back") { onBack() }
+            Row(Modifier.fillMaxWidth().padding(start = if (isWide) side else 8.dp, end = side, top = 8.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (isWide) IconAction(Icons.AutoMirrored.Filled.ArrowBack, "Back") { onBack() } else PhoneBack(onBack)
                 Text(title, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f).padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 action?.let { (label, run) -> PillButton(label, null, primary = false, compact = true) { run() } }
                 if (isWide) TopMiniPlayer(Modifier.padding(start = 12.dp))
@@ -754,7 +785,7 @@ private fun TrackListPage(title: String, tracks: List<Music.Track>, onBack: () -
 @Composable
 private fun ShelfTitle(title: String, action: String? = null, extra: (@Composable () -> Unit)? = null, onAction: (() -> Unit)? = null) {
     Row(Modifier.fillMaxWidth().padding(start = PageSide, end = PageSide, top = 22.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+        Text(title, style = if (isWide) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
         extra?.invoke()
         if (action != null && onAction != null) Text(action, style = MaterialTheme.typography.labelLarge, modifier = Modifier
             .card(RoundedCornerShape(50)) { onAction() }.border(1.dp, Color.White.copy(alpha = 0.3f), RoundedCornerShape(50))

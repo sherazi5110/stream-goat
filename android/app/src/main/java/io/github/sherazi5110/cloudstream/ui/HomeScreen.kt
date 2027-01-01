@@ -1,5 +1,6 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.foundation.verticalScroll
 import dev.chrisbanes.haze.HazeTint
 import dev.chrisbanes.haze.HazeStyle
 import dev.chrisbanes.haze.hazeEffect
@@ -89,7 +90,15 @@ import io.github.sherazi5110.cloudstream.WatchEntry
 fun HomeScreen() {
     val state = rememberHomeState()
     if (state.providers.isEmpty()) {
-        NoExtensions()
+        if (isWide) NoExtensions(Modifier.fillMaxSize())
+        // Phones: the header too, or there'd be no way to Settings and the profiles before the first extension.
+        else androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize()) {
+            val room = maxHeight
+            androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = LocalBottomInset.current)) {
+                PhoneHeader()
+                NoExtensions(Modifier.fillMaxWidth().heightIn(min = (room - 260.dp).coerceAtLeast(0.dp)))
+            }
+        }
         return
     }
     if (isWide) WideHome(state) else {
@@ -99,9 +108,9 @@ fun HomeScreen() {
 }
 
 @Composable
-private fun NoExtensions() {
+private fun NoExtensions(modifier: Modifier) {
     val progress by io.github.sherazi5110.cloudstream.PluginManager.progress.collectAsState()
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+    Box(modifier, contentAlignment = Alignment.Center) {
         if (progress.running) Spinner()
         else androidx.compose.foundation.layout.Column(horizontalAlignment = Alignment.CenterHorizontally) {
             // Installed, but none can fill Home: say why instead of welcoming (GitHub #99).
@@ -145,16 +154,13 @@ private fun NoExtensions() {
 internal fun PhoneHome(state: HomeState) {
     LazyColumn(Modifier.fillMaxSize(), state = state.phoneList, contentPadding = PaddingValues(bottom = 24.dp + LocalBottomInset.current)) {
         item(key = "header") { PhoneHeader() }
-        item(key = "chips") { SectionChips() }
         item(key = "from") {
-            Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(start = phoneEdge, end = phoneEdge, top = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                 // A long extension name gives way (…): on a small phone it pushed the three buttons off the edge.
                 Row(Modifier.weight(1f).padding(end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text("From", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                    Text("From", style = MaterialTheme.typography.bodyLarge, color = Palette.muted, maxLines = 1)
                     SourcePicker(state, Modifier.weight(1f, fill = false), plain = true)
                 }
-                HomeSearchButton(compact = true)
-                Spacer(Modifier.width(8.dp))
                 DiscoverButton()
                 Spacer(Modifier.width(8.dp))
                 EditCatalogsButton(state)
@@ -162,11 +168,11 @@ internal fun PhoneHome(state: HomeState) {
         }
         item(key = "hero") { PhoneHero(state) }
         if (state.continueWatching.isNotEmpty()) item(key = "continue") {
-            ContinueRow(state.continueWatching, cardWidth = 200.dp.poster)
+            ContinueRow(state.continueWatching, cardWidth = 212.dp.poster)
         }
-        item(key = "upnext") { UpNextRow(200.dp.poster) }
+        item(key = "upnext") { UpNextRow(212.dp.poster) }
         uniqueItems(state.sections, key = { "${it.api.name}|${it.order}" }) { section ->
-            CatalogRow(section, posterWidth = 112.dp.poster)
+            CatalogRow(section, posterWidth = 116.dp.poster)
         }
         if (state.loading && state.sections.isEmpty()) item { Spinner(Modifier.fillMaxWidth().height(200.dp)) }
         if (state.offline && state.sections.isEmpty()) item { OfflineState(Modifier.fillMaxWidth()) { state.catalogVersion++ } }
@@ -179,7 +185,7 @@ internal fun PhoneHome(state: HomeState) {
 private fun PhoneHero(state: HomeState) {
     val titles = carouselTitles(state.featured)
     Column(Modifier.fillMaxWidth().padding(top = 10.dp)) {
-        if (titles.isEmpty()) { Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(440.dp).background(Palette.surface, RoundedCornerShape(30.dp))); return@Column }
+        if (titles.isEmpty()) { Box(Modifier.padding(horizontal = phoneEdge).fillMaxWidth().height(400.dp).background(Palette.surface, RoundedCornerShape(30.dp))); return@Column }
         CarouselBanner(titles, state.carousel, landscape = false)
     }
 }
@@ -209,9 +215,9 @@ fun SourcePicker(state: HomeState, modifier: Modifier = Modifier, plain: Boolean
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // The arrow keeps its room when the name is cut short.
-            Text(state.api?.name ?: "Source", style = MaterialTheme.typography.labelLarge, maxLines = 1,
+            Text(state.api?.name ?: "Source", style = MaterialTheme.typography.labelLarge, fontWeight = if (plain) androidx.compose.ui.text.font.FontWeight.Bold else null, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false).widthIn(max = 180.dp))
-            Icon(Icons.Filled.ArrowDropDown, null, tint = Color.White)
+            Icon(if (plain) PhoneIcons.Down else Icons.Filled.ArrowDropDown, null, tint = Color.White, modifier = if (plain) Modifier.padding(start = 6.dp, end = 4.dp).size(20.dp) else Modifier)
         }
         if (open) SourceList(state) { open = false }
     }
@@ -300,8 +306,8 @@ fun UpNextRow(cardWidth: androidx.compose.ui.unit.Dp) {
         runCatching { io.github.sherazi5110.cloudstream.UpNext.items(value) { value = it; HomeRowsMemory.upNext = profile to it } }
     }
     if (items.isEmpty()) return
-    val edge = if (isWide) 40.dp else 16.dp
-    Column(Modifier.padding(top = 12.dp)) {
+    val edge = if (isWide) 40.dp else phoneEdge
+    Column(Modifier.padding(top = if (isWide) 12.dp else 22.dp)) {
         SectionTitle("Up next", Modifier.padding(horizontal = edge))
         TvRowScroll { rowState -> NewestFirst(rowState, items.first().let { "${it.api.name}|${it.response.url}" }); LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = edge, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -332,8 +338,8 @@ internal object HomeRowsMemory {
 
 @Composable
 fun ContinueRow(entries: List<WatchEntry>, cardWidth: androidx.compose.ui.unit.Dp, onFocus: ((WatchEntry) -> Unit)? = null) {
-    val edge = if (isWide) 40.dp else 16.dp
-    Column(Modifier.padding(top = 12.dp)) {
+    val edge = if (isWide) 40.dp else phoneEdge
+    Column(Modifier.padding(top = if (isWide) 12.dp else 22.dp)) {
         SectionTitle("Continue Watching", Modifier.padding(horizontal = edge))
         val first = remember { androidx.compose.ui.focus.FocusRequester() }
         val firstKey = entries.firstOrNull()?.let { "${it.apiName}|${it.url}" }
@@ -378,8 +384,8 @@ fun CatalogRow(
     posterWidth: androidx.compose.ui.unit.Dp,
     onFocus: ((SearchResponse) -> Unit)? = null,
 ) {
-    val edge = if (isWide) 40.dp else 16.dp
-    Column(Modifier.padding(top = 12.dp)) {
+    val edge = if (isWide) 40.dp else phoneEdge
+    Column(Modifier.padding(top = if (isWide) 12.dp else 22.dp)) {
         val viewAll = { Nav.open(Screen.Catalog(section.api.name, section.section.name, section.list.name)) }
         // On TV the poster-sized tile at the end of the row is the way in; touch also gets the link.
         SectionTitle(

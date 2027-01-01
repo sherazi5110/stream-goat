@@ -1,5 +1,7 @@
 Inter font (subset of Latin, Greek and Cyrillic), https://github.com/rsms/inter
 Copyright 2016-2023 The Inter Project Authors
+Figtree font (Latin, on phones), https://github.com/erikdkennedy/figtree
+Copyright 2022 The Figtree Project Authors
 Licensed under the SIL Open Font License, Version 1.1:
 
 PREAMBLE

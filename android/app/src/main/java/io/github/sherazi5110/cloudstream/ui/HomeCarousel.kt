@@ -266,8 +266,10 @@ fun CarouselBanner(
             if (n > 1) Row(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val front = state.front
                 repeat(n) { i ->
-                    Box(Modifier.size(width = if (i == front) 20.dp else 7.dp, height = 7.dp)
+                    if (landscape) Box(Modifier.size(width = if (i == front) 20.dp else 7.dp, height = 7.dp)
                         .background(if (i == front) Palette.text else Color.White.copy(alpha = 0.35f), CircleShape))
+                    else Box(Modifier.size(width = if (i == front) 26.dp else 8.dp, height = 8.dp)
+                        .background(if (i == front) Palette.chosen else Color.White.copy(alpha = 0.32f), CircleShape))
                 }
             }
         }
@@ -276,7 +278,7 @@ fun CarouselBanner(
 
 @Composable
 private fun CarouselCard(item: SearchResponse, landscape: Boolean, front: Boolean, ring: Boolean, load: Boolean, modifier: Modifier) {
-    val shape = RoundedCornerShape(if (landscape) 22.dp else 20.dp)
+    val shape = RoundedCornerShape(22.dp)
     // The title's page (backdrop, year, plot) is loaded only for the front card and its neighbours, once they get
     // there; the cards further round show the catalog's own picture.
     var wanted by remember(item.url) { mutableStateOf(load) }
@@ -291,7 +293,7 @@ private fun CarouselCard(item: SearchResponse, landscape: Boolean, front: Boolea
         NetImage(picture, Modifier.fillMaxSize(), details?.posterHeaders ?: item.posterHeaders, placeholder = false)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.85f))))
         Column(Modifier.align(Alignment.BottomStart).padding(horizontal = if (landscape) 22.dp else 14.dp, vertical = if (landscape) 18.dp else 14.dp)) {
-            Text(item.name, style = if (landscape) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
+            Text(item.name, style = if (landscape) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
                 color = Color.White, maxLines = 2, overflow = TextOverflow.Ellipsis)
             val facts = listOfNotNull(details?.year?.toString(), details?.duration?.takeIf { it > 0 }?.let { formatMinutes(it) },
                 (details?.score?.toString(10) ?: item.scoreText())?.takeIf { it != "0" }?.let { "★ $it" })

@@ -1,5 +1,9 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.material.icons.filled.Check
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 
 import androidx.compose.foundation.background
@@ -121,7 +125,7 @@ fun ChannelLogo(c: LiveTv.Channel, size: androidx.compose.ui.unit.Dp) {
     val hue = (c.name.hashCode() and 0xffffff).let { Color(0xFF000000 or it.toLong()).copy(alpha = 1f) }
     Box(Modifier.size(size).background(hue.copy(red = hue.red * 0.6f, green = hue.green * 0.6f, blue = hue.blue * 0.6f), RoundedCornerShape(size * 0.2f)),
         contentAlignment = Alignment.Center) {
-        Text(c.name.filter { it.isLetterOrDigit() }.take(3).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.28f).sp)
+        Text(c.name.filter { it.isLetterOrDigit() }.take(3).uppercase(), color = Color.White, fontWeight = FontWeight.Bold, fontSize = (size.value * 0.28f / androidx.compose.ui.platform.LocalDensity.current.fontScale).sp)
         if (logo != null) LogoImage(logo, c.name, Modifier.fillMaxSize(), RoundedCornerShape(size * 0.2f), size * 0.12f)
     }
 }
@@ -194,6 +198,13 @@ private fun RegionBadge(modifier: Modifier = Modifier) {
 
 private fun progressOf(p: LiveTv.Programme, now: Long) = ((now - p.start).toFloat() / (p.stop - p.start).coerceAtLeast(1)).coerceIn(0f, 1f)
 
+/** The phone's Live page when it has no channels to list yet: its title and TV · Sports stay, so Sports is a tap away. */
+@Composable
+private fun LiveFrame(content: @Composable () -> Unit) {
+    if (isWide) content()
+    else PhonePage("none", header = { PhoneTitle(BarSpot.LIVE.title); PairSegments(BarSpot.LIVE) }) { Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(bottom = LocalBottomInset.current), contentAlignment = Alignment.TopCenter) { content() } }
+}
+
 @Composable
 fun LiveTvScreen() {
     val scope = rememberCoroutineScope()
@@ -224,25 +235,25 @@ fun LiveTvScreen() {
 
     val all = channels
     when {
-        LiveTv.sources().isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        LiveTv.sources().isEmpty() -> LiveFrame { Box(Modifier.pageFill(), contentAlignment = Alignment.Center) {
             EmptyState("Live TV", "Add an M3U playlist, an Xtream Codes login or a Stremio TV add-on in Settings → Live TV.",
                 button = "Add a source") { ProfileUi.guarded { if (isWideNow) Nav.select(Tab.MORE) else Nav.open(Screen.SettingsPage(Section.LIVETV.name)) } }
-        }
-        all == null -> Spinner(Modifier.fillMaxSize())
+        } }
+        all == null -> LiveFrame { Spinner(Modifier.pageFill()) }
         // Nothing came back and there's no connection: say so (the channel lists are kept once loaded).
-        all.isEmpty() && !App.online() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        all.isEmpty() && !App.online() -> LiveFrame { Box(Modifier.pageFill(), contentAlignment = Alignment.Center) {
             OfflineState { force = true; version++ }
-        }
+        } }
         // Online, but no source sent any channel (each one's failure is only logged): say so, with Try again and the
         // sources, instead of an empty "0 channels" list.
-        all.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        all.isEmpty() -> LiveFrame { Box(Modifier.pageFill(), contentAlignment = Alignment.Center) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 EmptyState("No channels", "Your Live TV sources sent no channels, none is turned on, or this profile's settings hide them all. " +
                     "Check the sources and the internet connection, then try again.",
                     button = "Try again") { force = true; version++ }
                 PillButton("Sources", null, primary = false, compact = true) { pickingSource = true }
             }
-        }
+        } }
         else -> LiveContent(remember(all, version) { LiveTv.hidden().let { h -> if (h.isEmpty()) all else all.filter { it.key !in h } } }, now, guideVersion, scope, LiveTv.sources().firstOrNull { it.id == sourceId }?.name ?: "All sources",
             onSources = { pickingSource = true }) { force = true; version++ }
     }
@@ -264,6 +275,10 @@ fun LiveTvScreen() {
         row("Live TV sources…", null, false) { ProfileUi.guarded { if (isWideNow) Nav.select(Tab.MORE) else Nav.open(Screen.SettingsPage(Section.LIVETV.name)) } }
     }
 }
+
+/** The whole page; on phones as tall as it needs, in a page that scrolls. */
+@Composable
+private fun Modifier.pageFill(): Modifier = if (isWide) fillMaxSize() else fillMaxWidth().heightIn(min = 280.dp)
 
 private var isWideNow = false
 
@@ -351,13 +366,15 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
             (!hideLocked || !LiveTv.lockedOut(c)) &&
             (country == null || c.country.equals(country, ignoreCase = true)) &&
             when (filter) { "All" -> true; "★ Favourites" -> c.key in favourites; else -> filter in c.groups.ifEmpty { listOf("Other") } } &&
-                (query.isBlank() || c.name.contains(query.trim(), ignoreCase = true))
+                (query.isBlank() || c.name.contains(query.trim(), ignoreCase = true) ||
+                    // Phones: programmes too ("news" finds the channels showing news now).
+                    !wide && LiveTv.nowNext(c, now).first?.title?.contains(query.trim(), ignoreCase = true) == true)
         }
     }
     val recent = remember(all, recentKeys) { recentKeys.mapNotNull { k -> all.firstOrNull { it.key == k } } }
     var selected by remember { mutableStateOf<LiveTv.Channel?>(null) }
     val banner = selected ?: recent.firstOrNull() ?: shown.firstOrNull()
-    val edge = if (wide) 40.dp else 16.dp
+    val edge = if (wide) 40.dp else phoneEdge
     // The country the list shows (your own at first): in the channel list too, where it was missing and the
     // list looked like it held only your country's channels.
     val countryPicker: @Composable () -> Unit = {
@@ -470,6 +487,47 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
     } }
     val chipRow: @Composable () -> Unit = { chipRowOf(true) }
 
+    // ---- the phone's page: title, TV · Sports, chips, and a line while channels are being checked ----
+    var searching by remember { mutableStateOf(query.isNotEmpty()) }
+    var more by remember { mutableStateOf(false) }
+    if (!wide) BackHandler(searching) { searching = false; query = "" }
+    val phoneHead: @Composable androidx.compose.foundation.layout.ColumnScope.(List<String>) -> Unit = { names ->
+        if (searching) PhoneSearchRow(query, { query = it }, "Channels and programmes", { searching = false; query = "" })
+        else PhoneTitle(BarSpot.LIVE.title) {
+            HeadButton(PhoneIcons.Search, "Search channels") { searching = true }
+            Box {
+                HeadButton(PhoneIcons.More, "More") { more = true }
+                androidx.compose.material3.DropdownMenu(more, { more = false }) {
+                    @Composable
+                    fun entry(text: String, on: Boolean? = null, action: () -> Unit) = androidx.compose.material3.DropdownMenuItem(text = { Text(text) },
+                        trailingIcon = if (on == true) ({ Icon(Icons.Filled.Check, "On", tint = Palette.accentText) }) else null, onClick = { more = false; action() })
+                    entry("Source: $sourceName") { onSources() }
+                    entry("Refresh channels") { onRefresh() }
+                    if (checking == null) entry("Check which channels work") { startCheck() }
+                    entry("Hide not working" + if (notWorking > 0) " ($notWorking)" else "", hideDead) { hideDead = !hideDead; LiveTv.hideNotWorking = hideDead }
+                    if (lockedCount > 0) entry("Hide region-locked ($lockedCount)", hideLocked) { hideLocked = !hideLocked; LiveTv.hideRegionLocked = hideLocked }
+                    entry("Live TV settings") { ProfileUi.guarded { Nav.open(Screen.SettingsPage(Section.LIVETV.name)) } }
+                }
+            }
+        }
+        PairSegments(BarSpot.LIVE)
+        LazyRow(Modifier.padding(top = 12.dp, bottom = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(horizontal = phoneEdge)) {
+            if (countries.size >= 2) item(key = "|country") { countryPicker() }
+            items(names, key = { it }) { g -> Chip(g.removePrefix("★ "), g == filter, compact = true, icon = if (g.startsWith("★ ")) Icons.Filled.Star else null) { filter = g } }
+        }
+        checking?.let { (done, working) ->
+            Row(Modifier.padding(horizontal = phoneEdge, vertical = 8.dp).fillMaxWidth().background(Palette.surface, RoundedCornerShape(16.dp)).padding(start = 16.dp, top = 6.dp, bottom = 6.dp, end = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                    Text("Checked $done of $checkTotal channels · $working work", style = MaterialTheme.typography.bodyMedium, color = Palette.text, maxLines = 2)
+                    PhoneProgress(done.toFloat() / checkTotal.coerceAtLeast(1), Modifier.padding(top = 8.dp))
+                }
+                Text("Stop", style = MaterialTheme.typography.labelLarge, color = Palette.accentText, modifier = Modifier.padding(start = 8.dp).card(RoundedCornerShape(50), focusScale = 1f) { checkJob?.cancel(); checking = null; healthVersion++ }
+                    .padding(horizontal = 14.dp, vertical = 12.dp))
+            }
+        }
+    }
+
     // On now, Starting soon and Tonight: programmes from the guide on the channels showing.
     // TVs and tablets: the compact channel list (categories · channels · preview), unless Cards is picked in Settings.
     // The channel list (filters · channels · channel panel; on phones the list with a panel from the bottom), unless
@@ -489,6 +547,19 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
         // CH+ / CH− step through the list as shown (one row per channel): with the unmerged list they went to another
         // copy of the same channel.
         val listed = remember(shown) { LiveTv.mergeSame(shown) }
+        if (!wide) {
+            PhonePage(searching, header = { phoneHead(listOf("All", "★ Favourites") + shownFilters.filter { it != "All" && it != "★ Favourites" }) }) {
+                PhoneLiveList(when {
+                    query.isNotBlank() -> "Channels and programmes"
+                    filter != "All" -> filter.removePrefix("★ ")
+                    country != null -> LiveTv.countryName(country!!)
+                    else -> "All channels"
+                }, listed, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, onPlay = { c -> LivePlayback.play(scope, c, listed) }, onMenu = { c -> holdFavourite(c) },
+                    onFavourite = { c -> val adding = c.key !in favourites; LiveTv.toggleFavourite(c); favVersion++
+                        App.toast(if (adding) "★ ${c.name} added to favourites" else "${c.name} removed from favourites") })
+            }
+            return
+        }
         LiveChannelList(listed, shownFilters, counts, filter, { filter = it }, favourites, { numbers[it.key] ?: 0 }, now, guideVersion, { toolbar() }, countryPicker = if (countries.size >= 2) countryPicker else null,
             onPlay = { c -> LivePlayback.play(scope, c, listed) }, onMenu = { c -> holdFavourite(c) },
             onFavourite = { c -> val adding = c.key !in favourites; LiveTv.toggleFavourite(c); favVersion++
@@ -497,7 +568,7 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
     }
     val listings = remember(shown, now, guideVersion) { LiveListings.of(shown, now) }
 
-    LazyVerticalGrid(
+    val cards: @Composable () -> Unit = { LazyVerticalGrid(
         if (wide) GridCells.Adaptive(220.dp) else GridCells.Adaptive(160.dp),
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = edge, end = edge, bottom = 32.dp + LocalBottomInset.current),
@@ -508,8 +579,8 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
                 onWatch = { LivePlayback.play(scope, c, shown.ifEmpty { all }) },
                 onFavourite = { LiveTv.toggleFavourite(c); favVersion++ }) }
         }
-        item(span = { GridItemSpan(maxLineSpan) }) { toolbar() }
-        item(span = { GridItemSpan(maxLineSpan) }) { chipRow() }
+        if (wide) item(span = { GridItemSpan(maxLineSpan) }) { toolbar() }
+        if (wide) item(span = { GridItemSpan(maxLineSpan) }) { chipRow() }
         if (filter == "All" && query.isBlank()) listings.forEach { (title, items) ->
             item(span = { GridItemSpan(maxLineSpan) }) {
                 Column {
@@ -535,7 +606,8 @@ private fun LiveContent(all: List<LiveTv.Channel>, now: Long, guideVersion: Int,
         if (shown.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) {
             EmptyState("No channels", if (query.isNotBlank()) "Nothing matches \"$query\"." else "This list is empty.", Modifier.fillMaxWidth())
         }
-    }
+    } }
+    if (wide) cards() else PhonePage(searching, header = { phoneHead(listOf("All", "★ Favourites") + groups) }) { cards() }
 }
 
 @Composable

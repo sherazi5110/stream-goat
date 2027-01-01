@@ -173,41 +173,63 @@ object ThemeState {
  */
 object Palette {
     private val mode get() = ThemeState.mode
+    /**
+     * A phone (never a TV, tablet or computer): its own look, from the phone design. Flat surfaces, white pills for
+     * what's chosen, Figtree. Set by the theme from the window's size.
+     */
+    var phone by mutableStateOf(false)
+        internal set
+    /** Phones, with the blue and glass themes: the design's own colours, turned to the colour chosen in Settings. */
+    private val flat: Boolean get() = phone && (mode == ThemeMode.GLASS || mode == ThemeMode.MIDNIGHT)
+    private val shades = HashMap<Long, Color>()
+    /** One of the design's blue tones, in the accent's hue (with a blue accent, exactly as designed). */
+    private fun shade(rgb: Int): Color {
+        val a = accent
+        val key = (a.toArgb().toLong() shl 32) or rgb.toLong()
+        return synchronized(shades) { shades.getOrPut(key) {
+            if (shades.size > 400) shades.clear()
+            val of = FloatArray(3); val to = FloatArray(3)
+            android.graphics.Color.colorToHSV(a.copy(alpha = 1f).toArgb(), of)
+            android.graphics.Color.colorToHSV(rgb or (0xFF shl 24), to)
+            if (kotlin.math.abs(of[0] - 220f) < 14f && of[1] > 0.3f) Color(rgb or (0xFF shl 24))
+            else { to[0] = of[0]; to[1] *= (of[1] / 0.6f).coerceAtMost(1f); Color(android.graphics.Color.HSVToColor(to)) }
+        } }
+    }
     /** How much of the accent mixes into the background (Settings → Appearance → Background tint). */
     private val tintAmount: Float get() = when (ThemeState.tint) { 1 -> 0.06f; 2 -> 0.14f; else -> 0f }
     // AMOLED stays pure black: no accent tint in the background.
     private fun tinted(c: Color): Color = if (tintAmount == 0f || mode == ThemeMode.GLASS || mode == ThemeMode.AMOLED) c
         else androidx.compose.ui.graphics.lerp(c, colorOf(ThemeState.accentHex), tintAmount)
 
-    val background: Color get() = tinted(when (mode) {
+    val background: Color get() = if (flat) shade(0x0A0E18) else tinted(when (mode) {
         ThemeMode.CINEMA -> Color(0xFF0B1216)
         ThemeMode.DARK -> Color(0xFF0C0C10)
         ThemeMode.AMOLED -> Color(0xFF000000)
         ThemeMode.MIDNIGHT -> Color(0xFF0A0F1C)
         ThemeMode.GLASS -> ink(0.15f)
     })
-    val rail: Color get() = tinted(when (mode) {
+    val rail: Color get() = if (flat) shade(0x0A0E18) else tinted(when (mode) {
         ThemeMode.CINEMA -> Color(0xFF0A1014)
         ThemeMode.DARK -> Color(0xFF09090C)
         ThemeMode.AMOLED -> Color(0xFF000000)
         ThemeMode.MIDNIGHT -> Color(0xFF0D1324)
         ThemeMode.GLASS -> Color.White.copy(alpha = 0.07f)
     })
-    val surface: Color get() = tinted(when (mode) {
+    val surface: Color get() = if (flat) shade(0x141B2B) else tinted(when (mode) {
         ThemeMode.CINEMA -> Color(0xFF15212A)
         ThemeMode.DARK -> Color(0xFF17171C)
         ThemeMode.AMOLED -> Color(0xFF0B0B0D)
         ThemeMode.MIDNIGHT -> Color(0xFF121A2E)
         ThemeMode.GLASS -> Color.White.copy(alpha = 0.08f)
     })
-    val surfaceHigh: Color get() = tinted(when (mode) {
+    val surfaceHigh: Color get() = if (flat) shade(0x1E2740) else tinted(when (mode) {
         ThemeMode.CINEMA -> Color(0xFF1F2E39)
         ThemeMode.DARK -> Color(0xFF25252C)
         ThemeMode.AMOLED -> Color(0xFF17171B)
         ThemeMode.MIDNIGHT -> Color(0xFF1C2742)
         ThemeMode.GLASS -> Color.White.copy(alpha = 0.13f)
     })
-    val isGlass: Boolean get() = mode == ThemeMode.GLASS
+    val isGlass: Boolean get() = mode == ThemeMode.GLASS && !phone
     /** Near-black with [t] of the accent in it: the glass theme's dark tones, all from the chosen colour (never a fixed purple). */
     fun ink(t: Float, of: Color = accent): Color = androidx.compose.ui.graphics.lerp(Color(0xFF0B0B0B), of, t)
     /** AMOLED black: pages stay pure black, with no coloured glow behind them. */
@@ -218,19 +240,19 @@ object Palette {
      * Sheets, dialogs and menus: the theme's solid surface, or in the glass theme a dark glass tint (never "white at
      * 8%" made more opaque, which turned panels white with white text on them).
      */
-    val panel: Color get() = if (mode == ThemeMode.GLASS) Glass.solid else surface.copy(alpha = 1f)
+    val panel: Color get() = if (isGlass) Glass.solid else surface.copy(alpha = 1f)
     /**
      * Panels and cards at [alpha]: the theme's surface, or in the glass themes the theme's own dark glass (deep ink
      * tinted with the accent, as the bars), never "white at 8%" made more opaque, which gave white panels with white
      * text on them (Live TV, YouTube).
      */
-    fun pane(alpha: Float): Color = if (mode == ThemeMode.GLASS)
+    fun pane(alpha: Float): Color = if (isGlass)
         ink(0.24f).copy(alpha = alpha.coerceAtLeast(0.6f))
         else surface.copy(alpha = alpha)
 
     /** Solid content cards that need readable text whatever is behind (episode titles…): dark ink in glass. */
-    val card: Color get() = if (mode == ThemeMode.GLASS) ink(0.18f).copy(alpha = 0.92f) else surface.copy(alpha = 0.92f)
-    val outline: Color get() = when (mode) {
+    val card: Color get() = if (isGlass) ink(0.18f).copy(alpha = 0.92f) else surface.copy(alpha = 0.92f)
+    val outline: Color get() = if (flat) shade(0x2C3857) else when (mode) {
         ThemeMode.GLASS -> Color.White.copy(alpha = 0.18f)
         ThemeMode.CINEMA -> Color(0xFF2B3C48)
         else -> Color(0xFF34343C)
@@ -238,7 +260,18 @@ object Palette {
     /** The accent: the chosen colour, or the artwork's when "Colours from artwork" is on. */
     val accent: Color get() = ThemeState.artwork?.takeIf { ThemeState.fromArtwork } ?: colorOf(ThemeState.accentHex)
     /** The accent as text on a page: lighter in the glass theme, whose pages have the same colour behind them. */
-    val accentText: Color get() = if (mode == ThemeMode.GLASS) androidx.compose.ui.graphics.lerp(accent, Color.White, 0.50f) else accent
+    val accentText: Color get() = when {
+        phone -> androidx.compose.ui.graphics.lerp(accent, Color.White, (0.62f - accent.luminance()).coerceIn(0f, 0.34f))
+        isGlass -> androidx.compose.ui.graphics.lerp(accent, Color.White, 0.50f)
+        else -> accent
+    }
+    /** The rest of a progress line. */
+    val track: Color get() = if (flat) shade(0x33405F) else Color.White.copy(alpha = 0.22f)
+    /** The Extensions card in Settings: the accent deep enough for white text. */
+    val extensionsCard: Color get() = if (flat) shade(0x2450B8) else androidx.compose.ui.graphics.lerp(Color.Black, accent, if (accent.luminance() > 0.3f) 0.5f else 0.75f)
+    /** Phones: what's chosen (a chip, a section, the open page) and the main buttons: a white pill with dark text. */
+    val chosen = Color(0xFFF4F6FB)
+    val onChosen = Color(0xFF0A0E18)
     /** [c] as light behind text: bright colours (gold, green) deeper, so white and grey text keeps its contrast. */
     fun glow(c: Color): Color {
         val f = Math.pow((0.17 / c.luminance().coerceAtLeast(0.01f)).coerceAtMost(1.0), 1 / 2.2).toFloat()
@@ -251,7 +284,7 @@ object Palette {
     /** Text and icons on the accent: black on light accents (gold), white on dark ones. */
     val onAccent: Color get() = onColor(accent)
     val text = Color(0xFFFFFFFF)
-    val muted: Color get() = when (mode) {
+    val muted: Color get() = if (flat) shade(0xA0ABC2) else when (mode) {
         ThemeMode.MIDNIGHT -> Color(0xFF9AA6C2)
         ThemeMode.CINEMA -> Color(0xFF9DB0BC)
         // Glass: light grey with a touch of the colour (the usual grey leans blue).
@@ -309,18 +342,28 @@ private fun nearHue(c: Color, degrees: Float): Color {
     return Color(android.graphics.Color.HSVToColor(hsv))
 }
 
-val Inter = FontFamily(
+private val InterText = FontFamily(
     Font(R.font.inter_regular, FontWeight.Normal),
     Font(R.font.inter_semibold, FontWeight.SemiBold),
     Font(R.font.inter_bold, FontWeight.Bold),
 )
-val InterDisplay = FontFamily(Font(R.font.inter_display_extrabold, FontWeight.ExtraBold))
+private val InterTitle = FontFamily(Font(R.font.inter_display_extrabold, FontWeight.ExtraBold))
+/** The phone design's font. Letters it doesn't have (Cyrillic, Arabic…) come from the phone's own. */
+private val Figtree = FontFamily(
+    Font(R.font.figtree_regular, FontWeight.Normal),
+    Font(R.font.figtree_semibold, FontWeight.SemiBold),
+    Font(R.font.figtree_bold, FontWeight.Bold),
+    Font(R.font.figtree_extrabold, FontWeight.ExtraBold),
+)
+/** The app's font, and its heavy one for titles. */
+val Inter: FontFamily get() = if (Palette.phone) Figtree else InterText
+val InterDisplay: FontFamily get() = if (Palette.phone) Figtree else InterTitle
 
-private val base = TextStyle(fontFamily = Inter, color = Palette.text)
+private val base = TextStyle(fontFamily = InterText, color = Palette.text)
 
 private val typography = Typography(
-    displayLarge = base.copy(fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = 40.sp, lineHeight = 44.sp, letterSpacing = (-0.5).sp),
-    displayMedium = base.copy(fontFamily = InterDisplay, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 36.sp),
+    displayLarge = base.copy(fontFamily = InterTitle, fontWeight = FontWeight.ExtraBold, fontSize = 40.sp, lineHeight = 44.sp, letterSpacing = (-0.5).sp),
+    displayMedium = base.copy(fontFamily = InterTitle, fontWeight = FontWeight.ExtraBold, fontSize = 32.sp, lineHeight = 36.sp),
     headlineSmall = base.copy(fontWeight = FontWeight.Bold, fontSize = 22.sp),
     titleLarge = base.copy(fontWeight = FontWeight.Bold, fontSize = 18.sp),
     titleMedium = base.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
@@ -331,6 +374,23 @@ private val typography = Typography(
     labelLarge = base.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp),
     labelMedium = base.copy(fontWeight = FontWeight.SemiBold, fontSize = 12.sp),
     labelSmall = base.copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp),
+)
+
+private val phoneBase = TextStyle(fontFamily = Figtree, color = Palette.text)
+
+private val phoneTypography = Typography(
+    displayLarge = phoneBase.copy(fontWeight = FontWeight.ExtraBold, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-0.7).sp),
+    displayMedium = phoneBase.copy(fontWeight = FontWeight.ExtraBold, fontSize = 30.sp, lineHeight = 34.sp, letterSpacing = (-0.6).sp),
+    headlineSmall = phoneBase.copy(fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, lineHeight = 31.sp, letterSpacing = (-0.5).sp),
+    titleLarge = phoneBase.copy(fontWeight = FontWeight.Bold, fontSize = 20.sp, lineHeight = 25.sp, letterSpacing = (-0.2).sp),
+    titleMedium = phoneBase.copy(fontWeight = FontWeight.SemiBold, fontSize = 16.sp, lineHeight = 21.sp),
+    titleSmall = phoneBase.copy(fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 19.sp),
+    bodyLarge = phoneBase.copy(fontSize = 16.sp, lineHeight = 22.sp),
+    bodyMedium = phoneBase.copy(fontSize = 14.sp, lineHeight = 20.sp, color = Color.Unspecified),
+    bodySmall = phoneBase.copy(fontSize = 13.sp, lineHeight = 18.sp, color = Color.Unspecified),
+    labelLarge = phoneBase.copy(fontWeight = FontWeight.SemiBold, fontSize = 15.sp, lineHeight = 20.sp),
+    labelMedium = phoneBase.copy(fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 17.sp),
+    labelSmall = phoneBase.copy(fontWeight = FontWeight.SemiBold, fontSize = 11.sp, lineHeight = 14.sp),
 )
 
 /** The chosen text size (Settings → Appearance → Text size), applied to every screen. */
@@ -351,6 +411,8 @@ fun CloudStreamTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun ThemedContent(content: @Composable () -> Unit) {
+    // Before anything reads a colour: everything in the theme follows it.
+    Palette.phone = !isTv && androidx.compose.ui.platform.LocalConfiguration.current.smallestScreenWidthDp.let { it in 1..599 }
     // The window behind the app (seen while pages change, behind the keyboard and the system bars) takes the
     // theme's background too: it was always dark grey, so AMOLED wasn't black everywhere.
     val view = androidx.compose.ui.platform.LocalView.current
@@ -377,7 +439,8 @@ private fun ThemedContent(content: @Composable () -> Unit) {
             secondaryContainer = Palette.accent.copy(alpha = 0.25f),
             onSecondaryContainer = Palette.text,
         ),
-        typography = typography,
+        typography = if (Palette.phone) androidx.compose.runtime.remember(Palette.muted) { phoneTypography.copy(
+            bodyMedium = phoneTypography.bodyMedium.copy(color = Palette.muted), bodySmall = phoneTypography.bodySmall.copy(color = Palette.muted)) } else typography,
         content = content,
     )
 }

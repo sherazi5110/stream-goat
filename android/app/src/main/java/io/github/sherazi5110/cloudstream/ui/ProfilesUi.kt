@@ -1,5 +1,7 @@
 package io.github.sherazi5110.cloudstream.ui
 
+import androidx.compose.material.icons.filled.Extension
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.ui.semantics.stateDescription
 
 import androidx.compose.ui.semantics.toggleableState
@@ -63,6 +65,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -137,12 +140,17 @@ object ProfileUi {
 
 /** The avatar button (top bar, rail): opens a menu to switch or manage profiles. */
 @Composable
-fun ProfileButton(size: Dp = 36.dp, showName: Boolean = false) {
+fun ProfileButton(size: Dp = 36.dp, showName: Boolean = false, /** Phones' Home: "Profile", "Hello, name" beside the picture. */ greeting: Boolean = false) {
     var open by remember { mutableStateOf(false) }
     val me = ProfileUi.current
     Box {
-        Row(Modifier.card(RoundedCornerShape(50)) { open = true }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.card(RoundedCornerShape(50)) { open = true }
+            .semantics { contentDescription = "Profile and settings" }.padding(4.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(me.avatar, size)
+            if (greeting) Column(Modifier.padding(start = 10.dp, end = 8.dp)) {
+                Text("Profile", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                Text("Hello, ${me.name}", style = MaterialTheme.typography.titleLarge, maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+            }
             if (showName) Text(me.name, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(start = 8.dp, end = 6.dp))
         }
         DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.freshOkOnly()) {
@@ -155,6 +163,10 @@ fun ProfileButton(size: Dp = 36.dp, showName: Boolean = false) {
                 )
             }
             HorizontalDivider()
+            // Phones: Extensions too (the wide top bar has a button for it).
+            if (!isWide && !isTv && !me.kids) {
+                DropdownMenuItem(text = { Text("Extensions") }, leadingIcon = { Icon(Icons.Filled.Extension, null) }, onClick = { open = false; Nav.select(Tab.EXTENSIONS) })
+            }
             val reportCtx = androidx.compose.ui.platform.LocalContext.current
             DropdownMenuItem(text = { Text("Report a glitch") }, leadingIcon = { Icon(Icons.Filled.BugReport, null) },
                 onClick = {
@@ -166,6 +178,7 @@ fun ProfileButton(size: Dp = 36.dp, showName: Boolean = false) {
                 })
             DropdownMenuItem(text = { Text("Manage profiles") }, leadingIcon = { Icon(Icons.Filled.People, null) },
                 onClick = { open = false; ProfileUi.guarded { ProfileUi.picker = true } })
+            if (!me.kids) DropdownMenuItem(text = { Text("Settings") }, leadingIcon = { Icon(Icons.Filled.Settings, null) }, onClick = { open = false; Nav.select(Tab.MORE) })
             if (me.kids) DropdownMenuItem(text = { Text("Exit kids profile") }, leadingIcon = { Icon(Icons.AutoMirrored.Filled.Logout, null) },
                 onClick = {
                     open = false

@@ -90,10 +90,10 @@ fun CloudLibraryScreen() {
         }
     }
 
-    Column(Modifier.fillMaxSize().topSafe().padding(horizontal = 24.dp, vertical = 12.dp)) {
+    Column(Modifier.fillMaxSize().topSafe().padding(horizontal = if (isWide) 24.dp else phoneEdge, vertical = 12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconAction(Icons.AutoMirrored.Filled.ArrowBack, "Back") { Nav.back() }
-            Text("Cloud library" + (Debrid.kind?.let { " · ${it.label}" } ?: ""), style = MaterialTheme.typography.headlineSmall,
+            if (isWide) IconAction(Icons.AutoMirrored.Filled.ArrowBack, "Back") { Nav.back() } else PhoneBack { Nav.back() }
+            Text("Cloud library" + (Debrid.kind?.let { " · ${it.label}" } ?: ""), style = if (isWide) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(start = 8.dp).weight(1f))
             if (loading) Spinner(Modifier.size(28.dp))
             else PillButton("Refresh", Icons.Filled.Refresh, primary = false, compact = true) { version++ }

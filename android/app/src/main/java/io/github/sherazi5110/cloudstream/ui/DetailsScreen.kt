@@ -483,12 +483,14 @@ private fun Genres(tags: List<String>) {
 private fun PlayButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     val shape = RoundedCornerShape(50)
     Row(
-        modifier.widthIn(min = 200.dp).card(shape, focusScale = 1.04f, onClick = onClick).background(Palette.accentBrush, shape)
+        modifier.widthIn(min = 200.dp).card(shape, focusScale = 1.04f, onClick = onClick)
+            .then(if (Palette.phone) Modifier.background(Palette.chosen, shape) else Modifier.background(Palette.accentBrush, shape))
             .padding(horizontal = 24.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center,
     ) {
-        Icon(Icons.Filled.PlayArrow, null, tint = Palette.onAccent, modifier = Modifier.size(22.dp))
-        Text(text, style = MaterialTheme.typography.labelLarge, color = Palette.onAccent, modifier = Modifier.padding(start = 8.dp), maxLines = 1)
+        val ink = if (Palette.phone) Palette.onChosen else Palette.onAccent
+        Icon(Icons.Filled.PlayArrow, null, tint = ink, modifier = Modifier.size(22.dp))
+        Text(text, style = MaterialTheme.typography.labelLarge, color = ink, modifier = Modifier.padding(start = 8.dp), maxLines = 1)
     }
 }
 

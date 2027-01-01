@@ -234,6 +234,24 @@ class TvScreensTest {
         reach()
     }
 
+    @Test fun `youtube - the remote reaches the sections, chips, channels and videos, and search opens and closes`() {
+        ytOfflineForTests = true
+        try {
+            fun v(i: Int) = io.github.sherazi5110.cloudstream.yt.Yt.videoItem("vid$i", "Video number $i", "A channel • 1M views", null, 212_000)
+            ytHomeForTests(listOf(io.github.sherazi5110.cloudstream.yt.Yt.Row("Live now", (0..5).map(::v), null), io.github.sherazi5110.cloudstream.yt.Yt.Row("Top music", (10..15).map(::v), null),
+                io.github.sherazi5110.cloudstream.yt.Yt.Row("", (20..27).map(::v), null)))
+            show { YouTubeScreen() }
+            val all = reach(startAt = "For you")
+            for (w in listOf("Search YouTube", "Following", "History", "Playlists", "All", "Majid Goraya", "Refresh", "Sign in", "Video number 0", "Video number 10", "Video number 20")) assertTrue("the remote can't reach $w: $all", all.any { it.contains(w) })
+            for (i in 0 until 12) { if (nodes("For you")) break; press(Key.DirectionUp); settle() }
+            focusNode(-1, focusable("Search YouTube")); press(Key.DirectionCenter); settle()
+            assertTrue("the search box opens with the selection in it: ${focused()}", fieldFocused())
+            press(Key.DirectionRight); assertTrue("▶ reaches the cross: ${focused()}", focused()?.contains("Close the search") == true)
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle()
+            assertTrue("Back closes the search", nodes("Following"))
+        } finally { ytOfflineForTests = false }
+    }
+
     @Test fun `sports - the tab`() {
         show { SportsScreen() }
         reach()
@@ -668,7 +686,7 @@ class TvScreensTest {
 
     private fun field(): SemanticsNode? = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).fetchSemanticsNodes().firstOrNull()
     private fun fieldFocused(): Boolean = rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText).and(isFocused())).fetchSemanticsNodes().isNotEmpty()
-    private fun inTopBar(n: String?) = n != null && (n in Tab.entries.map { it.label } || n == "Search")
+    private fun inTopBar(n: String?) = n != null && (n in Tab.entries.map { it.label })
     private fun waitFor(what: () -> Boolean) { val until = System.currentTimeMillis() + 10_000; while (!what() && System.currentTimeMillis() < until) { Thread.sleep(50); settle() } }
 
     /** The Search tab as the app draws it on a TV: the top bar over the page, Back going Home from the tab. */
@@ -695,9 +713,9 @@ class TvScreensTest {
         dropFake(name); Nav.searchQuery = ""; Nav.searchSubmitted = ""; Nav.tab = Tab.HOME; searchSuggestions = realSuggestions
         io.github.sherazi5110.cloudstream.SearchHistory.clear()
     }
-    private fun selectTopSearch() {
-        val n = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { name(it) == "Search" }
-        assertTrue("the top bar's Search button can be selected", focusNode(n.id, "Search"))
+    private fun selectTopBar() {
+        val n = rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().first { name(it) == "Home" }
+        assertTrue("the top bar's Home tab can be selected", focusNode(n.id, "Home"))
     }
 
     @Test fun `search - down from the top bar reaches the box, down and up leave it and come back`() {
@@ -706,7 +724,7 @@ class TvScreensTest {
         val n = showSearch()
         try {
             trail.clear()
-            selectTopSearch()
+            selectTopBar()
             go(Key.DirectionDown)
             assertTrue("▼ from the top bar selects the search box: $trail", fieldFocused())
             // OK: the keyboard opens; the box keeps the selection.
@@ -744,7 +762,7 @@ class TvScreensTest {
     @Test fun `search - the keyboard's Search shows the results and selects the first`() {
         val n = showSearch(listOf("Found One", "Found Two"))
         try {
-            selectTopSearch(); go(Key.DirectionDown)
+            selectTopBar(); go(Key.DirectionDown)
             assertTrue("the box is selected: $trail", fieldFocused())
             rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).onFirst().performTextReplacement("found")
             settle()
@@ -763,7 +781,7 @@ class TvScreensTest {
         searchSuggestions = { q -> listOf("$q: Beyond Journey", "$q Season 2") }
         val n = showSearch(listOf("Found One"))
         try {
-            selectTopSearch(); go(Key.DirectionDown)
+            selectTopBar(); go(Key.DirectionDown)
             assertTrue("the box is selected: $trail", fieldFocused())
             rule.onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.EditableText)).onFirst().performTextReplacement("Frieren")
             waitFor { rule.onAllNodes(androidx.compose.ui.test.hasText("Frieren: Beyond Journey")).fetchSemanticsNodes().isNotEmpty() }
