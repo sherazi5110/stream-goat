@@ -16,11 +16,11 @@ import kotlin.math.ceil
 import kotlin.math.sin
 
 /**
- * The Stream Goat logo (Syed Ali Hamza's goat head): the goat in the theme's accent colour (or a rainbow,
+ * The Stream Goat logo (Syed Ali Hamza's goat on its rock, STREAM in its body): painted in the theme's accent colour (or a rainbow,
  * Settings → Appearance → Logo) on a black rounded tile, or a [round] one (the bar's corner). Follows theme changes.
  */
 class Logo(private val size: Double, round: Boolean = false) : StackPane() {
-    private val view = ImageView().apply { fitWidth = size * if (round) 0.66 else 0.72; fitHeight = fitWidth; isSmooth = true; isPreserveRatio = true }
+    private val view = ImageView().apply { fitWidth = size * if (round) 0.76 else 0.82; fitHeight = fitWidth; isSmooth = true; isPreserveRatio = true }
 
     init {
         styleClass += "brand-logo"
@@ -73,7 +73,7 @@ object Brand {
                 val dx = maxOf(r - x, x - (px - 1 - r), 0.0); val dy = maxOf(r - y, y - (px - 1 - r), 0.0)
                 if (dx * dx + dy * dy <= r * r) w.setArgb(x, y, 0xFF000000.toInt())
             }
-            val inner = (px * 0.7).toInt()
+            val inner = (px * 0.78).toInt()
             val m = mark(inner)
             val off = (px - inner) / 2
             val rd = m.pixelReader

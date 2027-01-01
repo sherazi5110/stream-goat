@@ -33,7 +33,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libvlc5 vlc-plugin-base libmpv2 ffmpeg
 
       - name: Update signing certificate
-        # Built into the app, so it can check the signature of small updates (packaging/update/ci.sh).
+        # Built into the app, so it can check a small update installed earlier (packaging/update/ci.sh).
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -63,8 +63,8 @@ jobs:
           # The self-contained app image, for the Flatpak job (a tar keeps file permissions).
           tar -C app/build/jpackage -cf build/cloudstream-linux-app.tar cloudstream-linux
 
-      - name: Update patch
-        # Stream Goat's own jars, signed: what the app downloads for a small update (Settings → Updates).
+      - name: Update file
+        # This build's version, for the app's update check.
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -107,7 +107,7 @@ jobs:
           generate_release_notes: true
 
       - name: Test build (pull requests)
-        # The Linux update patch for the test build (Linux packages themselves come with releases).
+        # The Linux files for the test build.
         if: (github.event_name == 'push' && github.ref == 'refs/heads/picture-keys') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'picture-keys')
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
@@ -116,7 +116,18 @@ jobs:
           name: Test build (not a release)
           prerelease: true
           make_latest: false
-          files: build/update/*
+          files: |
+            build/*.deb
+            app/build/distributions/*.tar
+            build/update/*
+
+      - name: Only this version on the test build
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/picture-keys') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'picture-keys')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          deb=$(basename build/*.deb)
+          ./packaging/update/clean-test-build.sh '^streamgoat-(linux_.*_amd64[.]deb|update-linux[.]zip)$' "^${deb//./[.]}$"
 
   android:
     # The Android app (android/, its own Gradle build): one .apk per CPU type plus a universal one.
@@ -191,43 +202,12 @@ jobs:
           name: streamgoat-android
           path: build/apk/*.apk
 
-      - name: Update patches
-        # Small in-app updates: a bsdiff patch from the previous build's APK to this one, per CPU type (not the
-        # universal APK), named after the old APK's SHA-256 so each phone finds the one for the copy it has. The app
-        # rebuilds the new APK from its own and checks it against GitHub's SHA-256 before installing.
-        if: startsWith(github.ref, 'refs/tags/') || ((github.event_name == 'push' && github.ref == 'refs/heads/picture-keys') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'picture-keys'))
+      - name: No small updates any more
+        # The apps download the whole APK. The test build's old patches would fit nothing.
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/picture-keys') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'picture-keys')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          sudo apt-get install -y bsdiff > /dev/null
-          if [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            FROM=$(gh release list -R "$GITHUB_REPOSITORY" --exclude-pre-releases --limit 10 --json tagName -q '.[].tagName' | grep -v -x "$GITHUB_REF_NAME" | head -1)
-          else
-            FROM=test-build
-          fi
-          mkdir -p build/old build/old-release build/patches
-          [ -n "$FROM" ] && gh release download "$FROM" -R "$GITHUB_REPOSITORY" -p 'streamgoat-android-*.apk' -D build/old || true
-          # A test build also patches from the latest release, so a phone on the release updates in a few MB too.
-          if [[ "$FROM" == test-build ]]; then
-            gh release download -R "$GITHUB_REPOSITORY" -p 'streamgoat-android-*.apk' -D build/old-release || true
-          fi
-          for new in build/apk/streamgoat-android-*.apk; do
-            name=$(basename "$new")
-            [[ "$name" == *universal* ]] && continue
-            for old in "build/old/$name" "build/old-release/$name"; do
-              [ -f "$old" ] || continue
-              sha=$(sha256sum "$old" | cut -c1-16)
-              [ -f "build/patches/$name.from-$sha.patch" ] || bsdiff "$old" "$new" "build/patches/$name.from-$sha.patch" &
-            done
-          done
-          wait
-          ls -la build/patches
-          # The test build keeps only the patches to its newest APKs.
-          if [[ "$FROM" == test-build ]]; then
-            for a in $(gh release view test-build -R "$GITHUB_REPOSITORY" --json assets -q '.assets[].name | select(endswith(".patch"))'); do
-              gh release delete-asset test-build "$a" -R "$GITHUB_REPOSITORY" -y || true
-            done
-          fi
+        run: ./packaging/update/clean-test-build.sh '^streamgoat-android-.*[.]patch$' '^$'
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/')
@@ -236,7 +216,6 @@ jobs:
           files: |
             build/apk/*.apk
             build/apk/streamgoat-android.properties
-            build/patches/*.patch
 
       - name: Test build (pull requests)
         # A pull request's APKs also go to the "test-build" pre-release, for direct download links (e.g. typed into
@@ -256,7 +235,6 @@ jobs:
           files: |
             build/apk/*.apk
             build/apk/streamgoat-android.properties
-            build/patches/*.patch
 
   flatpak:
     # Builds libVLC inside the Freedesktop SDK and packs the app image into a .flatpak.
@@ -294,4 +272,15 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
+          files: streamgoat-linux.flatpak
+
+      - name: Test build
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/picture-keys') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'picture-keys')
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
+        with:
+          tag_name: test-build
+          target_commitish: ${{ github.event.pull_request.head.sha || github.sha }}
+          name: Test build (not a release)
+          prerelease: true
+          make_latest: false
           files: streamgoat-linux.flatpak

@@ -41,7 +41,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /**
- * The Stream Goat logo (Syed Ali Hamza's goat head): a white cut-out (assets/brand) painted in the theme's accent
+ * The Stream Goat logo (Syed Ali Hamza's goat on its rock, STREAM in its body): a white cut-out (assets/brand) painted in the theme's accent
  * colour, or a rainbow (Settings → Appearance → Logo), always on black.
  */
 object Brand {
@@ -79,7 +79,7 @@ fun GoatMark(modifier: Modifier, tint: Color = Palette.accent, rainbow: Boolean 
 @Composable
 fun Logo(size: Dp = 36.dp, round: Boolean = false) {
     Box(Modifier.size(size).background(Color.Black, RoundedCornerShape(if (round) size / 2 else size * 0.24f)), contentAlignment = Alignment.Center) {
-        GoatMark(Modifier.size(size * if (round) 0.66f else 0.72f))
+        GoatMark(Modifier.size(size * if (round) 0.76f else 0.82f))
     }
 }
 

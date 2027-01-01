@@ -1,6 +1,6 @@
 # Stream Goat
 
-<p align="center"><img src="packaging/linux/cloudstream-linux.png" width="128" alt="Stream Goat logo: a white goat head on black"></p>
+<p align="center"><img src="packaging/linux/cloudstream-linux.png" width="128" alt="Stream Goat logo: a white goat on a rock, its body made of the word STREAM"></p>
 
 <p align="center"><b>Movies, series, anime and Live TV on Android phones, tablets and TV, Windows, Mac, Linux and the web.</b><br>
 Created by <b>Syed Ali Hamza</b></p>

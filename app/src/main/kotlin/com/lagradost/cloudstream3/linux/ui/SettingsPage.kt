@@ -1252,8 +1252,8 @@ class SettingsPage : StackPane(), Refreshable {
                 button("Report", Icons.BUG, "btn-ghost", "btn-small") { GlitchWindow.reportWithoutPicture(Nav.window.stage) }),
         ),
         section("App updates",
-            row("Check for updates", "Updates install from inside the app: a small download, then a restart. When the small one doesn't fit, " +
-                "the full version is downloaded and its installer opened. You have ${AppInfo.VERSION} (build ${Updates.build}).", updateButton()),
+            row("Check for updates", "The full new version is downloaded here and its installer opened. Your settings stay. " +
+                "You have ${AppInfo.VERSION} (build ${Updates.build}).", updateButton()),
             row("Check automatically", "Once a day when the app starts.", Switch(Settings.checkUpdates) { Settings.checkUpdates = it }),
             row("Test builds", "Get the newest test versions (may have bugs) instead of releases.", Switch(Settings.testBuilds) { Settings.testBuilds = it }),
             row("Release notes", Updates.RELEASES, button("Open", Icons.FILE, "btn-ghost", "btn-small") { openUrl(Updates.RELEASES) }),
