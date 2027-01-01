@@ -256,6 +256,9 @@ class MpvEngine(private val video: VideoView, private val events: EngineEvents) 
     private fun set(name: String, value: String) = lib.mpv_set_property_string(ctx, name, value)
     private fun command(vararg args: String) = lib.mpv_command(ctx, com.sun.jna.StringArray(args, "UTF-8"))
 
+    /** mpv's number for the file opened last (they count up). */
+    @Volatile private var wanted = 0L
+
     private fun eventLoop() {
         while (true) {
             val ev = lib.mpv_wait_event(ctx, 1.0)
@@ -264,7 +267,10 @@ class MpvEngine(private val video: VideoView, private val events: EngineEvents) 
                 22 -> property(ev.getLong(8), ev.getPointer(16))
                 7 -> { // end of a file: an error is a failed source (EOF stays open: keep-open)
                     val reason = ev.getPointer(16)?.getInt(0) ?: 0
-                    if (reason == 4 && !released && loading == 0) {
+                    // The file before this one, told late (a refused link, with a fresh one opened since): not this one's error.
+                    val entry = ev.getPointer(16)?.getLong(8) ?: 0
+                    val old = entry in 1 until wanted
+                    if (reason == 4 && !released && loading == 0 && !old) {
                         android.util.Log.w("mpv", "couldn't play: " + lib.mpv_error_string(ev.getPointer(16).getInt(4)))
                         events.error()
                     }
@@ -342,7 +348,7 @@ class MpvEngine(private val video: VideoView, private val events: EngineEvents) 
         set("start", startAt?.takeIf { it > 1000 }?.let { "%.3f".format(java.util.Locale.ROOT, it / 1000.0) } ?: "none")
         set("pause", "no")
         if (prop("idle-active") != "yes") loading++
-        return command("loadfile", url, "replace") >= 0
+        return (command("loadfile", url, "replace") >= 0).also { prop("playlist/0/id")?.toLongOrNull()?.let { wanted = it } }
     }
     override fun play() { set("pause", "no") }
     override fun pause() { set("pause", "yes") }
