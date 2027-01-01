@@ -195,6 +195,16 @@ jobs:
           name: streamgoat-android
           path: build/apk/*.apk
 
+      - name: Old Mac and Windows files off the test page
+        # Once: exactly the files in the list (7.2.2 to 14.0.6), only from the "test-build" pre-release.
+        if: (github.event_name == 'push' && github.ref == 'refs/heads/picture-keys') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'picture-keys')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while IFS= read -r name; do
+            gh release delete-asset test-build "$name" -R "$GITHUB_REPOSITORY" -y < /dev/null || echo "not removed: $name"
+          done < packaging/update/old-test-files.txt
+
       - name: No small updates any more
         # The apps download the whole APK. The test build's old patches fit nothing: taken off, as with each build before.
         if: (github.event_name == 'push' && github.ref == 'refs/heads/picture-keys') || (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && github.head_ref == 'picture-keys')
