@@ -367,6 +367,8 @@ fun NetImage(
     placeholder: Boolean = true,
     /** The loaded picture (for its colours: "Colours from artwork"). */
     onImage: ((coil3.Image) -> Unit)? = null,
+    /** It loaded (what stood in for it can go). */
+    onShown: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     if (url.isNullOrBlank()) {
@@ -380,7 +382,7 @@ fun NetImage(
         }.build()
     }
     AsyncImage(model = request, contentDescription = null, contentScale = contentScale, alignment = alignment,
-        onSuccess = onImage?.let { cb -> { st: coil3.compose.AsyncImagePainter.State.Success -> cb(st.result.image) } },
+        onSuccess = if (onImage == null && onShown == null) null else { st: coil3.compose.AsyncImagePainter.State.Success -> onImage?.invoke(st.result.image); onShown?.invoke() },
         modifier = if (placeholder) modifier.background(Palette.surfaceHigh) else modifier)
 }
 

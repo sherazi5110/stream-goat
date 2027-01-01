@@ -390,8 +390,41 @@ assertReached(reach(), listOf("Discover", "Following", "History", "Search podcas
     }
 
     @Test fun `sports - the tab`() {
-        show { SportsScreen() }
+        sportsForTests(sportsSample()); show { SportsScreen() }
         reach()
+    }
+
+    private fun sportsSample(): List<io.github.sherazi5110.cloudstream.Sports.Match> = (0 until 12).map { i ->
+        val now = System.currentTimeMillis(); val st = if (i < 3) "in" else "post"
+        io.github.sherazi5110.cloudstream.Sports.Match("$i", "Football", "League ${i / 4}", "Away $i at Home $i", st, if (st == "in") "3$i'" else "FT", now - 100_000L + 1000L * i, null, null,
+            listOf(io.github.sherazi5110.cloudstream.Sports.Side("Home $i", "H$i", null, "1", false), io.github.sherazi5110.cloudstream.Sports.Side("Away $i", "A$i", null, "0", false)), emptyList(), sportPath = "soccer", leagueId = "l${i / 4}")
+    }
+
+    @Test fun `sports - up and down pick the match beside the list, right goes to Watch, left comes back`() {
+        sportsForTests(sportsSample()); show { SportsScreen() }
+        focusNode(-1, focusable("3").let { rule.onAllNodes(hasClickAction()).fetchSemanticsNodes().map(::name).first { n -> n.contains("30'") } }); settle()
+        assertTrue("the first live match: ${sportsPickedForTests?.id}", sportsPickedForTests?.id == "0")
+        press(Key.DirectionDown); assertTrue("↓ picks the next: ${sportsPickedForTests?.id}", sportsPickedForTests?.id == "1")
+        press(Key.DirectionRight); assertTrue("→ goes to Watch live: ${focused()}", focused()?.contains("Watch live") == true)
+        press(Key.DirectionLeft); assertTrue("← comes back to the match: ${focused()}", focused()?.contains("31'") == true && sportsPickedForTests?.id == "1")
+        press(Key.DirectionDown); press(Key.DirectionDown); assertTrue("a finished one: ${sportsPickedForTests?.id}", sportsPickedForTests?.finished == true)
+        val was = sportsPickedForTests?.id
+        press(Key.DirectionCenter); assertTrue("OK goes to its highlights: ${focused()}", focused()?.contains("Watch highlights") == true)
+        press(Key.DirectionLeft); assertTrue("still the same match", sportsPickedForTests?.id == was)
+    }
+
+    @Test fun `sports - teams, tables and highlights`() {
+        val m = sportsSample()
+        SportsFavourites.setForTests(setOf("l1"), setOf("Home 1"))
+        sportsForTests(m, page = SportsPage.TEAMS); show { SportsScreen() }; reach()
+        rule.runOnUiThread { sportsForTests(m, page = SportsPage.TABLES, table = listOf(io.github.sherazi5110.cloudstream.Sports.Table("", listOf("P", "Pts"), (1..20).map { io.github.sherazi5110.cloudstream.Sports.TableRow(it, io.github.sherazi5110.cloudstream.Sports.Side("Team $it", "T$it", null, null, false), listOf("1", "3")) }))) }; settle(); reach()
+        clipsForTests = listOf(io.github.sherazi5110.cloudstream.SportsHighlights.Clip(ytItem(), true, 9))
+        try {
+            rule.runOnUiThread { sportsForTests(m, page = SportsPage.CLIPS) }; settle(); reach()
+            rule.runOnUiThread { sportsForTests(m, page = SportsPage.CLIPS, clip = m[5]) }; settle(); reach()
+            rule.runOnUiThread { rule.activity.onBackPressedDispatcher.onBackPressed() }; settle()
+            assertTrue("Back: the highlights page", nodes("My teams"))
+        } finally { clipsForTests = null; SportsFavourites.setForTests(emptySet(), emptySet()) }
     }
 
     private fun ytItem() = io.github.sherazi5110.cloudstream.yt.Yt.Item("dQw4w9WgXcQ", "A video", "A channel • 1M views", null, 212_000, false, false,
