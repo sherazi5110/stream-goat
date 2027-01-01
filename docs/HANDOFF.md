@@ -47,7 +47,7 @@ Read this first when continuing work on CloudStream for Linux.
   2. **Logo** (`ui/Logo.kt`, `packaging/linux/cloudstream-linux.svg|png`; redrawn in 6.0.1 as a big "C" with an "s"
      inside, see below): letters from Inter Display Black outlines
      over a white cloud on black; letters take the accent colour in the app and the window icon.
-  3. **Profiles** (`Profiles.kt`, `ui/ProfilesUi.kt`, `ui/Avatars.kt`): per-profile prefs files `library`,
+  3. **Profiles** (`Profiles.kt`, `ui/ProfilesUi.kt`, `AvatarSet.kt` with `ui/Avatars.kt`): per-profile prefs files `library`,
      `home_catalogs`, `profile_settings` (default profile = the original files; others `<file>@<id>`).
      `Settings.migrateToProfiles()` moves v5's theme/player keys into the first profile once. Kids filter
      (`ContentFilter`) is applied in `Engine.providers()/home()/search()`, `GridPage` and `DetailsPage`.

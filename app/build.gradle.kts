@@ -22,8 +22,6 @@ dependencies {
     // Translates Dalvik bytecode (classes.dex inside .cs3) to JVM bytecode.
     implementation("de.femtopedia.dex2jar:dex-translator:2.4.38")
     implementation("org.ow2.asm:asm:9.10.1")
-    // Profile avatars drawn from DiceBear's parts (SVG), MIT.
-    implementation("com.github.weisj:jsvg:1.6.1")
     implementation("org.ow2.asm:asm-tree:9.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-javafx:1.11.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-rx3:1.11.0")

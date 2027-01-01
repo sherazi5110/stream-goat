@@ -1,6 +1,7 @@
 package com.lagradost.cloudstream3.linux.ui
 
 import com.lagradost.cloudstream3.TvType
+import com.lagradost.cloudstream3.linux.AvatarSet
 import com.lagradost.cloudstream3.linux.ContentFilter
 import com.lagradost.cloudstream3.linux.Engine
 import com.lagradost.cloudstream3.linux.KidsFilter
@@ -210,10 +211,10 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
     private var kids = existing?.kids ?: false
     private var filter = existing?.filter ?: KidsFilter()
     private val preview = StackPane()
-    private val styles = Avatars.groups.associate { it.first to FlowPane(10.0, 10.0) }
-    private val colors = hbox(10.0)
-    private var maker: AvatarMakerPane? = null
-    private val makerHolder = VBox()
+    /** The person, or the colour or pattern behind them: what the choices under the picture are for. */
+    private var choosing = 0
+    private val choosingRow = hbox(8.0)
+    private val choices = FlowPane(10.0, 10.0)
     private val kidsBox = VBox(14.0)
     private val pin = PasswordField().apply {
         promptText = if (existing?.pin != null) "PIN set · type a new one to change" else "No PIN"
@@ -242,12 +243,8 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
             button("Remove PIN", Icons.DELETE, "btn-ghost", "btn-small") { removePin = true; pin.clear(); pin.promptText = "No PIN" }
         }).toTypedArray())
         val body = vbox(20.0,
-            hbox(24.0, preview, vbox(10.0, label("Name", "bold"), name, error, hbox(10.0, picture, button("Customise", null, "btn-accent", "btn-small") {
-                if (maker == null) maker = AvatarMakerPane(avatar) { avatar = it; renderAvatar() }.also { makerHolder.children.setAll(it) }
-            }))).apply { alignment = Pos.CENTER_LEFT },
-            makerHolder,
-            *styles.map { (name, pane) -> vbox(10.0, label(name, "bold"), pane) }.toTypedArray(),
-            vbox(10.0, label("Background", "bold"), colors),
+            hbox(24.0, preview, vbox(10.0, label("Name", "bold"), name, error, hbox(10.0, button("Surprise me", null, "btn-accent", "btn-small") { avatar = Avatars.random(); renderAvatar() }, picture))).apply { alignment = Pos.CENTER_LEFT },
+            vbox(12.0, choosingRow, choices),
             hbox(12.0, vbox(2.0, label("Kids profile", "bold"),
                 label("Only the extensions and content you allow below. No Settings or Extensions pages.", "faint", "small")), spacer(), kidsSwitch).apply { styleClass += "card-row" },
             kidsBox,
@@ -282,38 +279,31 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
         // The keyboard focus stays on the same picture or colour.
         keepFocus(this) {
             preview.children.setAll(Avatars.node(avatar, 112.0))
-            val chosen = avatar.substringBefore('|')
-            fun choices(ids: List<String>) = ids.map { id ->
-                StackPane(Avatars.node(id, 54.0)).apply {
-                    styleClass += "avatar-choice"
-                    if (id == chosen) styleClass += "selected"
-                    onClick { avatar = Avatars.withColour(id, Avatars.colourOf(avatar)); maker?.reset(avatar); renderAvatar() }
+            choosingRow.children.setAll(listOf("Person", "Colour", "Pattern").mapIndexed { i, t ->
+                label(t, "chip").apply { if (i == choosing) styleClass += "selected"; onClick { choosing = i; renderAvatar() } } })
+            val back = AvatarSet.backOf(avatar)
+            // A picture file stays itself: only what is behind it changes.
+            fun set(b: String?) { avatar = AvatarSet.withBack(avatar, b); renderAvatar() }
+            fun choice(node: javafx.scene.Node, name: String, on: Boolean, pick: () -> Unit) = StackPane(node).apply {
+                styleClass += "avatar-choice"; if (on) styleClass += "selected"; tooltip(name); onClick { pick() } }
+            val none = label("None", "chip").apply { if (back == null) styleClass += "selected"; onClick { set(null) } }
+            choices.children.setAll(when (choosing) {
+                0 -> AvatarSet.people.mapIndexed { i, id ->
+                    choice(Avatars.node(AvatarSet.withBack(id, back), 58.0), "Person ${i + 1}", !avatar.startsWith("file:") && id == AvatarSet.personOf(avatar)) { avatar = AvatarSet.withBack(id, back); renderAvatar() } }
+                1 -> listOf(none) + Avatars.colours.map { hex ->
+                    Region().apply {
+                        // The ring and the focus ring from theme.css (".swatch"); an inline border hid the keyboard's focus ring.
+                        styleClass.addAll("swatch", "outlined")
+                        if (hex.equals(back, true)) styleClass += "selected"
+                        style = "-fx-background-color: $hex;"
+                        onClick { set(hex) }
+                    }
+                } + javafx.scene.control.ColorPicker(javafx.scene.paint.Color.web(AvatarSet.colourOf(avatar) ?: Theme.accent)).apply {
+                    styleClass += "button"; promptText = "Custom"
+                    setOnAction { val c = value; set("#%02x%02x%02x".format((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt())) }
                 }
-            }
-            Avatars.groups.forEach { (name, ids) -> styles[name]?.children?.setAll(choices(ids)) }
-            // The colour behind the picture: none (see-through), a ready one, or any colour.
-            val current = Avatars.colourOf(avatar)
-            val none = label("None", "chip").apply { if (current == null) styleClass += "selected"; onClick { avatar = Avatars.withColour(avatar, null); maker?.backgroundChanged(null); renderAvatar() } }
-            val swatches = (Accent.entries.map { it.hex } + listOf("#ffffff", "#1f2937")).map { hex ->
-                Region().apply {
-                    // The ring and the focus ring from theme.css (".swatch"); an inline border hid the keyboard's focus ring.
-                    styleClass.addAll("swatch", "outlined")
-                    if (hex.equals(current, true)) styleClass += "selected"
-                    style = "-fx-background-color: $hex;"
-                    onClick { avatar = Avatars.withColour(avatar, hex); maker?.backgroundChanged(hex); renderAvatar() }
-                }
-            }
-            val custom = javafx.scene.control.ColorPicker(current?.let { javafx.scene.paint.Color.web(it) } ?: javafx.scene.paint.Color.web(Theme.accent)).apply {
-                styleClass += "button"; promptText = "Custom"
-                setOnAction {
-                    val c = value
-                    avatar = Avatars.withColour(avatar, "#%02x%02x%02x".format((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt()))
-                    maker?.backgroundChanged(Avatars.colourOf(avatar))
-                    renderAvatar()
-                }
-            }
-            colors.alignment = javafx.geometry.Pos.CENTER_LEFT
-            colors.children.setAll(listOf(none) + swatches + custom)
+                else -> listOf(none) + AvatarSet.patterns.map { (id, name) -> choice(Avatars.pattern(id, 58.0), name, back == "pattern:$id") { set("pattern:$id") } }
+            })
         }
     }
 

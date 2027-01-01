@@ -14,7 +14,9 @@ import java.io.File
 object AppFont {
     enum class Choice(val label: String, private vararg val files: String) {
         DEFAULT("Stream Goat"), NOTO("Noto Sans Arabic", "notoarabic_regular", "notoarabic_bold"), RUQAA("Aref Ruqaa", "arefruqaa_regular", "arefruqaa_bold"),
-        PINPRINT("Pinprint Dots", "pinprint_regular"), VOLT("Volt Notch", "voltnotch_regular"), OWN("Your own font");
+        PINPRINT("Pinprint Dots", "pinprint_regular"), VOLT("Volt Notch", "voltnotch_regular"),
+        COIN("Coin Hopper", "coinhopper_regular"), LIFE("Extra Life", "extralife_regular"), SAVE("Save Point", "savepoint_regular"), TOKEN("Token Blaze", "tokenblaze_regular"), VECTOR("Vector Clamp", "vectorclamp_regular"),
+        OWN("Your own font");
 
         /** Its name for the style sheets; read when it's first needed. Null: the app's own. */
         val family: String? by lazy {

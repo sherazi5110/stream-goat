@@ -20,7 +20,8 @@ import java.io.File
  * doesn't have come from the device's own.
  */
 object AppFont {
-    enum class Choice(val label: String) { DEFAULT("Stream Goat"), NOTO("Noto Sans Arabic"), RUQAA("Aref Ruqaa"), PINPRINT("Pinprint Dots"), VOLT("Volt Notch"), OWN("Your own font") }
+    enum class Choice(val label: String) { DEFAULT("Stream Goat"), NOTO("Noto Sans Arabic"), RUQAA("Aref Ruqaa"), PINPRINT("Pinprint Dots"), VOLT("Volt Notch"),
+        COIN("Coin Hopper"), LIFE("Extra Life"), SAVE("Save Point"), TOKEN("Token Blaze"), VECTOR("Vector Clamp"), OWN("Your own font") }
 
     private val prefs get() = io.github.sherazi5110.cloudstream.Settings.profilePrefs
     private val store get() = App.context.getSharedPreferences("own_font", 0)
@@ -39,10 +40,16 @@ object AppFont {
     private val ruqaa = FontFamily(Font(R.font.arefruqaa_regular, FontWeight.Normal), Font(R.font.arefruqaa_bold, FontWeight.Bold))
     private val pinprint = FontFamily(Font(R.font.pinprint_regular, FontWeight.Normal))
     private val volt = FontFamily(Font(R.font.voltnotch_regular, FontWeight.Normal))
+    private val coinhopper = FontFamily(Font(R.font.coinhopper_regular, FontWeight.Normal))
+    private val extralife = FontFamily(Font(R.font.extralife_regular, FontWeight.Normal))
+    private val savepoint = FontFamily(Font(R.font.savepoint_regular, FontWeight.Normal))
+    private val tokenblaze = FontFamily(Font(R.font.tokenblaze_regular, FontWeight.Normal))
+    private val vectorclamp = FontFamily(Font(R.font.vectorclamp_regular, FontWeight.Normal))
 
     /** Null: the app's own. */
     fun family(c: Choice = choice): FontFamily? = when (c) {
-        Choice.DEFAULT -> null; Choice.NOTO -> noto; Choice.RUQAA -> ruqaa; Choice.PINPRINT -> pinprint; Choice.VOLT -> volt; Choice.OWN -> own
+        Choice.DEFAULT -> null; Choice.NOTO -> noto; Choice.RUQAA -> ruqaa; Choice.PINPRINT -> pinprint; Choice.VOLT -> volt
+        Choice.COIN -> coinhopper; Choice.LIFE -> extralife; Choice.SAVE -> savepoint; Choice.TOKEN -> tokenblaze; Choice.VECTOR -> vectorclamp; Choice.OWN -> own
     }
     val scale: Float get() = if (choice == Choice.OWN && own != null) ownScale else 1f
 

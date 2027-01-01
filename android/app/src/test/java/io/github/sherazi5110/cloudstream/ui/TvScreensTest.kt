@@ -185,6 +185,17 @@ assertReached(reach(), listOf("Discover", "Following", "History", "Search podcas
         } finally { podcastForTests(open = false); setState(PodcastPlayer, "episode", null) }
     }
 
+    @Test fun `a profile's picture - the remote reaches the people, the colours and the patterns, and each press changes it`() {
+        var avatar by androidx.compose.runtime.mutableStateOf("person:p01")
+        show { androidx.compose.foundation.layout.Column(Modifier.androidxVerticalScroll()) { AvatarChooser(avatar) { avatar = it } } }
+        assertReached(reach(maxNodes = 90), listOf("Person", "Colour", "Pattern", "Surprise me", "Person 1", "Person 35", "Person 70"))
+        fun ok(label: String) { assertTrue("no $label", focusNode(-1, label)); press(Key.DirectionCenter) }
+        ok("Person 35"); assertTrue(avatar, avatar == "person:p35")
+        ok("Colour"); assertReached(reach(startAt = "Colour"), listOf("None", "Colour #ffffff", "Custom…")); ok("Colour #ffffff"); assertTrue(avatar, avatar == "person:p35|#ffffff")
+        ok("Pattern"); assertReached(reach(startAt = "Pattern"), listOf("None", "Ajrak", "Kente", "Tulips")); ok("Kente"); assertTrue(avatar, avatar == "person:p35|pattern:kente")
+        ok("None"); assertTrue(avatar, avatar == "person:p35")
+    }
+
     @Test fun `podcasts with nothing playing - the filters and the topics`() {
         show { PodcastsScreen() }
 assertReached(reach(), listOf("Discover", "Following", "History", "Search podcasts", "All topics", "True Crime", "Comedy", "Show all"))

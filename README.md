@@ -68,7 +68,7 @@ library and downloads carry over.)*
   subtitles, skip intro, next-episode countdown, anime enhance and HDR. Your audio and subtitle choice is remembered
   for each show, and the source list can search your other extensions for the same title.
 - **Downloads** for offline watching, with fast multi-connection downloading and quality choice.
-- **Profiles** with avatars you can customise (hair, face, expression, glasses, background colour), PINs and kids
+- **Profiles** with 70 pictures to choose from, each in front of any colour or one of 20 patterns, PINs and kids
   profiles.
 - **Look:** 8 ready-made themes (Goat Gold, Rose, Aurora and Ocean Glass, Crimson Night, Emerald Black, Deep Sea,
   Matchday), Cinema, Dark, AMOLED, Midnight and Liquid Glass backgrounds, any accent colour, a second colour for

@@ -174,6 +174,8 @@ class AvatarPicturesTest {
     fun pictures() {
         App::class.java.getDeclaredField("context").apply { isAccessible = true }.set(App, paparazzi.context)
         ThemeState.load()
+        // Read before drawing: a picture test draws once, and they come in the background.
+        kotlinx.coroutines.runBlocking { (AvatarSet.people.map { it.removePrefix("person:") } + AvatarSet.patterns.keys).forEach { io.github.sherazi5110.cloudstream.ui.AvatarPictures.get(it, 121) } }
         paparazzi.snapshot("avatar-pictures") {
             CloudStreamTheme {
                 androidx.compose.foundation.layout.FlowRow(
@@ -181,9 +183,9 @@ class AvatarPicturesTest {
                     horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                 ) {
-                    io.github.sherazi5110.cloudstream.ui.Avatars.groups.flatMap { it.second }.forEach { io.github.sherazi5110.cloudstream.ui.Avatar(it, 64.dp) }
-                    // An older profile's picture shows as one of the new avatars.
-                    io.github.sherazi5110.cloudstream.ui.Avatar("art:goat-blue", 64.dp)
+                    AvatarSet.people.forEachIndexed { i, p -> io.github.sherazi5110.cloudstream.ui.Avatar(AvatarSet.withBack(p, if (i < 20) "pattern:" + AvatarSet.patterns.keys.elementAt(i) else if (i < 40) "#3b82f6" else null), 44.dp) }
+                    // An older profile's picture shows as one of these people.
+                    io.github.sherazi5110.cloudstream.ui.Avatar("art:goat-blue", 44.dp)
                 }
             }
         }

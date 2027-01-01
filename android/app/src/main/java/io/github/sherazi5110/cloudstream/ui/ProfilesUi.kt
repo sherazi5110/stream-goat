@@ -10,7 +10,9 @@ import androidx.compose.ui.semantics.role
 
 import androidx.compose.ui.semantics.semantics
 
-import io.github.sherazi5110.cloudstream.AvatarMaker
+import androidx.compose.ui.semantics.selected
+import androidx.compose.runtime.mutableIntStateOf
+import io.github.sherazi5110.cloudstream.AvatarSet
 
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.key
@@ -77,30 +79,57 @@ import io.github.sherazi5110.cloudstream.KidsFilter
 import io.github.sherazi5110.cloudstream.Profile
 import io.github.sherazi5110.cloudstream.Profiles
 
-/**
- * Profile pictures: DiceBear avatars drawn from their recipe (see AvatarMaker). Older
- * profiles' pictures ("art:goat-blue", "smile:blue") show as a fixed new avatar picked from the old one.
- */
-object Avatars {
-    /** The picker's groups: each style's ready-made avatars (each editable in Create your own). */
-    val groups: List<Pair<String, List<String>>> get() = AvatarMaker.styles.map { (id, name) -> name to AvatarMaker.presets(id).map { AvatarMaker.encode(it) } }
+/** The colours offered behind a profile picture. */
+private val AVATAR_COLOURS get() = Accent.entries.map { it.hex } + listOf("#ffffff", "#1f2937")
 
-    /** The colour behind the avatar ("…|#ff3366"); none = see-through. */
-    fun colourOf(avatar: String): String? = avatar.substringAfter('|', "").takeIf { it.matches(Regex("#[0-9a-fA-F]{6}")) }
-
-    fun withColour(avatar: String, colour: String?): String = avatar.substringBefore('|') + (colour?.let { "|$it" } ?: "")
-
-    fun random(): String = AvatarMaker.encode(AvatarMaker.presets().random())
-}
-
+/** A profile's picture (see [AvatarSet]): the person, in front of a colour, a pattern or nothing. */
 @Composable
 fun Avatar(avatar: String, size: Dp, modifier: Modifier = Modifier) {
-    val colour = Avatars.colourOf(avatar)
-    val recipe = androidx.compose.runtime.remember(avatar) { AvatarMaker.resolve(avatar) }
-    val density = androidx.compose.ui.platform.LocalDensity.current
+    val colour = AvatarSet.colourOf(avatar)
+    val px = with(androidx.compose.ui.platform.LocalDensity.current) { size.roundToPx() }
     Box(modifier.size(size).clip(CircleShape).then(if (colour != null) Modifier.background(colorOf(colour)) else Modifier)) {
-        AvatarImage(recipe, with(density) { size.roundToPx() }.coerceIn(48, 512), Modifier.fillMaxSize())
+        AvatarSet.patternOf(avatar)?.let { AvatarPicture(it, px, Modifier.fillMaxSize()) }
+        AvatarPicture(AvatarSet.personOf(avatar).removePrefix("person:"), px, Modifier.fillMaxSize())
     }
+}
+
+/** Choosing a profile's picture: the person, and the colour or pattern behind them. [avatar] is drawn above it as it changes. */
+@Composable
+internal fun AvatarChooser(avatar: String, onChange: (String) -> Unit) {
+    var page by remember { mutableIntStateOf(0) }
+    var custom by remember { mutableStateOf(false) }
+    val back = AvatarSet.backOf(avatar); val person = AvatarSet.personOf(avatar)
+    fun set(b: String?) = onChange(AvatarSet.withBack(person, b))
+    @Composable fun ring(on: Boolean) = if (on) Modifier.border(3.dp, Palette.focusRing, CircleShape) else Modifier
+    FlowRow(Modifier.padding(top = 16.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf("Person", "Colour", "Pattern").forEachIndexed { i, t -> Chip(t, page == i) { page = i } }
+        PillButton("Surprise me", null, primary = false, compact = true) { onChange(AvatarSet.random(AVATAR_COLOURS)) }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        when (page) {
+            0 -> AvatarSet.people.forEachIndexed { i, id ->
+                Avatar(AvatarSet.withBack(id, back), 56.dp, Modifier.card(CircleShape, focusScale = 1.1f) { onChange(AvatarSet.withBack(id, back)) }
+                    .semantics { contentDescription = "Person ${i + 1}"; selected = id == person }.then(ring(id == person)))
+            }
+            1 -> {
+                Chip("None", back == null, compact = true) { set(null) }
+                AVATAR_COLOURS.forEach { hex ->
+                    Box(Modifier.size(44.dp).card(CircleShape, focusScale = 1.12f) { set(hex) }.semantics { contentDescription = "Colour $hex"; selected = back.equals(hex, true) }
+                        .background(colorOf(hex), CircleShape).border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape).then(ring(back.equals(hex, true))))
+                }
+                Chip("Custom…", AvatarSet.colourOf(avatar) != null && AVATAR_COLOURS.none { it.equals(back, true) }, compact = true) { custom = !custom }
+            }
+            else -> {
+                Chip("None", back == null, compact = true) { set(null) }
+                AvatarSet.patterns.forEach { (id, name) ->
+                    Box(Modifier.size(56.dp).card(CircleShape, focusScale = 1.1f) { set("pattern:$id") }.semantics { contentDescription = name; selected = back == "pattern:$id" }.clip(CircleShape).then(ring(back == "pattern:$id"))) {
+                        AvatarPicture(id, with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.roundToPx() }, Modifier.fillMaxSize())
+                    }
+                }
+            }
+        }
+    }
+    if (page == 1 && custom) ColourPicker(AvatarSet.colourOf(avatar) ?: ThemeState.accentHex) { set(it) }
 }
 
 /** Profile flows that can open from anywhere (top bar, rail, Settings). */
@@ -193,7 +222,7 @@ fun ProfileButton(size: Dp = 36.dp, showName: Boolean = false, /** Phones' Home:
 fun ProfileOverlays() {
     if (ProfileUi.picker) WhoIsWatching()
     ProfileUi.editing?.let { ProfileEditor(it, isNew = false) { ProfileUi.editing = null } }
-    if (ProfileUi.creating) ProfileEditor(Profile("", "", Avatars.random()), isNew = true) { ProfileUi.creating = false }
+    if (ProfileUi.creating) ProfileEditor(Profile("", "", AvatarSet.random(AVATAR_COLOURS)), isNew = true) { ProfileUi.creating = false }
     ProfileUi.pin?.let { req -> PinDialog(req) { ProfileUi.pin = null } }
 }
 
@@ -339,43 +368,10 @@ private fun ProfileEditor(initial: Profile, isNew: Boolean, onClose: () -> Unit)
         }
     }) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Avatar(avatar, 72.dp)
+            Avatar(avatar, 88.dp)
             OutlinedTextField(name, { name = it.take(24) }, singleLine = true, placeholder = { Text("Name") }, modifier = Modifier.tvKeyboard().padding(start = 16.dp).weight(1f))
         }
-        val chosen = avatar.substringBefore('|')
-        var making by remember { mutableStateOf(false) }
-        if (making) AvatarEditor(avatar, onSave = { avatar = it }) { making = false }
-        Row(Modifier.padding(top = 16.dp).fillMaxWidth().card(RoundedCornerShape(16.dp), focusScale = 1.02f) { making = true }
-            .background(Palette.accent.copy(alpha = 0.14f), RoundedCornerShape(16.dp)).padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("✨", style = MaterialTheme.typography.headlineSmall)
-            Column(Modifier.padding(start = 12.dp).weight(1f)) {
-                Text("Customise this avatar", style = MaterialTheme.typography.titleMedium)
-                Text("Hair, face, expression, glasses and hats, clothes and colours", style = MaterialTheme.typography.bodySmall)
-            }
-        }
-        Avatars.groups.forEach { (title, ids) ->
-            Text(title, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                ids.forEach { id ->
-                    Avatar(Avatars.withColour(id, Avatars.colourOf(avatar)), 56.dp, Modifier.card(CircleShape, focusScale = 1.1f) { avatar = Avatars.withColour(id, Avatars.colourOf(avatar)) }
-                        .then(if (id == chosen) Modifier.border(3.dp, Palette.focusRing, CircleShape) else Modifier))
-                }
-            }
-        }
-        // The colour behind the picture: none (see-through), a ready one, or any colour.
-        Text("Background", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 16.dp, bottom = 8.dp))
-        var customColour by remember { mutableStateOf(false) }
-        val current = Avatars.colourOf(avatar)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Chip("None", current == null, compact = true) { avatar = Avatars.withColour(avatar, null) }
-            (Accent.entries.map { it.hex } + listOf("#ffffff", "#1f2937")).forEach { hex ->
-                Box(Modifier.size(36.dp).card(CircleShape, focusScale = 1.12f) { avatar = Avatars.withColour(avatar, hex) }
-                    .background(colorOf(hex), CircleShape)
-                    .then(if (current.equals(hex, true)) Modifier.border(3.dp, Palette.focusRing, CircleShape) else Modifier.border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)))
-            }
-            Chip("Custom…", current != null && Accent.entries.none { it.hex.equals(current, true) } && current !in listOf("#ffffff", "#1f2937"), compact = true) { customColour = !customColour }
-        }
-        if (customColour) ColourPicker(current ?: ThemeState.accentHex) { avatar = Avatars.withColour(avatar, it) }
+        AvatarChooser(avatar) { avatar = it }
         OutlinedTextField(pin, { v -> pin = v.filter(Char::isDigit).take(8) }, singleLine = true, modifier = Modifier.tvKeyboard().padding(top = 16.dp),
             label = { Text("PIN (optional, 4+ digits)") }, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword))
