@@ -27,6 +27,7 @@ import org.junit.Test
  * letter by letter or be squeezed out of the bottom bar, as Extensions' tabs and the Settings button were in 14.0.6.
  */
 class PhoneFitTest {
+    init { io.github.sherazi5110.cloudstream.Extras.openForTests(true) }
     private val narrow = DeviceConfig.PIXEL_5.copy(screenWidth = 1080, screenHeight = 2220, xdpi = 480, ydpi = 480, density = com.android.resources.Density.XXHIGH)
     private val small = narrow.copy(screenWidth = 960, screenHeight = 1920, fontScale = 1.3f)
 

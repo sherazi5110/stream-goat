@@ -26,6 +26,7 @@ import org.junit.Test
  * ./gradlew :app:recordPaparazziDebug --tests '*RedesignScreenshotsTest*'
  */
 abstract class RedesignShots(device: DeviceConfig, private val tv: Boolean) {
+    init { io.github.sherazi5110.cloudstream.Extras.openForTests(true) }
     @get:Rule
     val paparazzi = Paparazzi(deviceConfig = device, maxPercentDifference = 0.1)
 

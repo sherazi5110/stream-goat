@@ -54,6 +54,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.FolderOpen
@@ -219,6 +220,7 @@ private fun SettingsScreenContent() {
                 ) {
                     Icon(s.icon, null, tint = if (on) Palette.accent else Palette.muted)
                     Text(s.title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f).padding(start = 14.dp))
+                    if (s == Section.APPEARANCE && !io.github.sherazi5110.cloudstream.Extras.open) Icon(Icons.Filled.Lock, "Locked", tint = Palette.muted, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -288,21 +290,21 @@ private fun PhoneSettings() {
             }
             (groups + listOfNotNull(rest.takeIf { it.isNotEmpty() }?.let { "More" to it })).forEach { (title, sections) ->
                 Text(title, style = MaterialTheme.typography.labelLarge, color = Palette.muted, modifier = Modifier.padding(top = 22.dp, bottom = 8.dp, start = 4.dp))
-                PhoneGroup { sections.forEach { s -> SettingsRow(s.icon, s.title, s.text) { open(s) } } }
+                PhoneGroup { sections.forEach { s -> SettingsRow(s.icon, s.title, s.text, locked = s == Section.APPEARANCE && !io.github.sherazi5110.cloudstream.Extras.open) { open(s) } } }
             }
         }
     }
 }
 
 @Composable
-private fun SettingsRow(icon: ImageVector, title: String, text: String, onClick: () -> Unit) {
+private fun SettingsRow(icon: ImageVector, title: String, text: String, locked: Boolean = false, onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().card(RoundedCornerShape(14.dp), focusScale = 1f, onClick = onClick).padding(horizontal = 16.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(icon, null, tint = Palette.accentText, modifier = Modifier.size(24.dp))
         Column(Modifier.weight(1f).padding(horizontal = 16.dp)) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(text, style = MaterialTheme.typography.bodySmall)
         }
-        Icon(PhoneIcons.Next, null, tint = Palette.muted, modifier = Modifier.size(18.dp))
+        Icon(if (locked) Icons.Filled.Lock else PhoneIcons.Next, if (locked) "Locked" else null, tint = Palette.muted, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -322,7 +324,8 @@ private fun SectionContent(s: Section) {
         Section.EXTENSIONS -> Unit
         Section.PROFILES -> ProfilesSection()
         Section.HIDDEN -> HiddenTitlesSection()
-        Section.APPEARANCE -> AppearanceSection()
+        Section.APPEARANCE -> if (io.github.sherazi5110.cloudstream.Extras.open) AppearanceSection()
+            else { LockedAppearance(); LanguageChoice(); LayoutChoice(); TabsChoice(); MemoryChoice() }
         Section.PLAYER -> PlayerSection()
         Section.LIVETV -> LiveTvSection()
         Section.MUSIC -> MusicSettings()
@@ -439,10 +442,7 @@ private fun AppearanceSection() {
         SwitchRow("Play icon on the selected poster", "A ▶ in the middle of the poster the remote is on, as before 13.1.", playIcon) {
             playIcon = it; Settings.posterPlayIcon = it }
     }
-    Heading("Language")
-    ChoiceChips(io.github.sherazi5110.cloudstream.I18n.languages.keys.toList(), { io.github.sherazi5110.cloudstream.I18n.languages.getValue(it) },
-        { it == Settings.appLanguage }) { io.github.sherazi5110.cloudstream.I18n.change(it) }
-    Hint("The app's own words. Titles, plots and extension names come from the extensions.")
+    LanguageChoice()
     FontChoice()
     ThemeSettings()
     Heading("Logo")
@@ -462,6 +462,28 @@ private fun AppearanceSection() {
         }
     }
     Hint("Each profile has its own look. The start animation and the offline goat follow the logo.")
+    LayoutChoice()
+    Heading("Home")
+    var slider by remember { mutableStateOf(Settings.heroSlider) }
+    SwitchRow("Banner turns through the top titles on its own", "Off: it stays put; you can still turn it with ◀ ▶ or a swipe.", slider) { slider = it; Settings.heroSlider = it }
+    var spoiler by remember { mutableStateOf(Settings.antiSpoiler) }
+    SwitchRow("Anti-spoiler", "Hide pictures and descriptions of episodes you haven't watched.", spoiler) { spoiler = it; Settings.antiSpoiler = it }
+    TabsChoice()
+    MemoryChoice()
+}
+
+/** The language of the app's own words. */
+@Composable
+private fun LanguageChoice() {
+    Heading("Language")
+    ChoiceChips(io.github.sherazi5110.cloudstream.I18n.languages.keys.toList(), { io.github.sherazi5110.cloudstream.I18n.languages.getValue(it) },
+        { it == Settings.appLanguage }) { io.github.sherazi5110.cloudstream.I18n.change(it) }
+    Hint("The app's own words. Titles, plots and extension names come from the extensions.")
+}
+
+/** Phone or TV layout, and the text size. */
+@Composable
+private fun LayoutChoice() {
     Heading("Layout")
     var layout by remember { mutableStateOf(Settings.layout) }
     val auto = if (App.detectTv()) "TV" else "Phone"
@@ -472,11 +494,11 @@ private fun AppearanceSection() {
     Heading("Text size")
     ChoiceChips(listOf(0.85f, 1f, 1.15f, 1.3f), { when (it) { 0.85f -> "Small"; 1f -> "Default"; 1.15f -> "Large"; else -> "Largest" } },
         { it == TextSize.scale }) { TextSize.scale = it; Settings.textScale = it }
-    Heading("Home")
-    var slider by remember { mutableStateOf(Settings.heroSlider) }
-    SwitchRow("Banner turns through the top titles on its own", "Off: it stays put; you can still turn it with ◀ ▶ or a swipe.", slider) { slider = it; Settings.heroSlider = it }
-    var spoiler by remember { mutableStateOf(Settings.antiSpoiler) }
-    SwitchRow("Anti-spoiler", "Hide pictures and descriptions of episodes you haven't watched.", spoiler) { spoiler = it; Settings.antiSpoiler = it }
+}
+
+/** Which tabs show. */
+@Composable
+private fun TabsChoice() {
     Heading("Tabs")
     var yt by remember { mutableStateOf(io.github.sherazi5110.cloudstream.Settings.showYouTube) }
     SwitchRow("YouTube tab", "YouTube without ads, inside the app. Off hides the tab.", yt) {
@@ -503,7 +525,11 @@ private fun AppearanceSection() {
         sports = it; io.github.sherazi5110.cloudstream.Settings.showSports = it
         if (!it && Nav.tab == Tab.SPORTS) Nav.select(Tab.HOME)
     }
+}
 
+/** How much memory the app allows itself. */
+@Composable
+private fun MemoryChoice() {
     // How much memory the app allows itself: TV sticks and 1–2 GB phones stay smooth on Saver.
     Heading("Memory use")
     var memMode by remember { mutableStateOf(Settings.memoryMode) }
@@ -1147,6 +1173,8 @@ private fun AboutSection() {
         QrCard("Donate with PayPal", "Support Stream Goat", PAYPAL_URL, "Donate", Modifier.weight(1f).fillMaxHeight())
         QrCard("Join us on Telegram", "News, test builds and help", TELEGRAM_URL, "Join", Modifier.weight(1f).fillMaxHeight())
     }
+    if (io.github.sherazi5110.cloudstream.Extras.open) Hint("Premium features are unlocked. Thank you for joining!")
+    else PillButton("Unlock premium features (free)", Icons.Filled.Lock, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) { ExtrasUi.ask() }
     // A problem without a crash: GitHub's new-issue page with the device and version filled in (a QR code on TVs).
     PillButton("Report a glitch or problem", null, primary = false, compact = true, modifier = Modifier.padding(top = 8.dp)) {
         // From Settings there's no screen to picture: the last steps say where it happened.

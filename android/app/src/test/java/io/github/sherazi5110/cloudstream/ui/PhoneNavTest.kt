@@ -20,6 +20,7 @@ import org.robolectric.annotation.ConscryptMode
 @Config(sdk = [34], qualifiers = "w390dp-h844dp-port-xhdpi")
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class PhoneNavTest {
+    init { io.github.sherazi5110.cloudstream.Extras.openForTests(true) }
     @get:Rule val rule = androidx.compose.ui.test.junit4.createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     @Before fun setUp() {

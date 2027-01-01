@@ -122,8 +122,9 @@ internal fun AvatarChooser(avatar: String, onChange: (String) -> Unit) {
             else -> {
                 Chip("None", back == null, compact = true) { set(null) }
                 AvatarSet.patterns.forEach { (id, name) ->
-                    Box(Modifier.size(56.dp).card(CircleShape, focusScale = 1.1f) { set("pattern:$id") }.semantics { contentDescription = name; selected = back == "pattern:$id" }.clip(CircleShape).then(ring(back == "pattern:$id"))) {
+                    Box(Modifier.size(56.dp).card(CircleShape, focusScale = 1.1f) { ExtrasUi.use { set("pattern:$id") } }.semantics { contentDescription = name; selected = back == "pattern:$id" }.clip(CircleShape).then(ring(back == "pattern:$id"))) {
                         AvatarPicture(id, with(androidx.compose.ui.platform.LocalDensity.current) { 56.dp.roundToPx() }, Modifier.fillMaxSize())
+                        LockBadge()
                     }
                 }
             }

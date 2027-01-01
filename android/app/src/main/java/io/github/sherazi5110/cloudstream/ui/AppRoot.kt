@@ -179,6 +179,7 @@ fun AppRoot() {
             // Once a week, not over a video (players return above) nor over an update or crash report.
             if (UpdateState.available == null && io.github.sherazi5110.cloudstream.CrashReport.pending == null) { TelegramPromptDialog(); DonatePromptDialog() }
             DownloadChooserDialog()
+            ExtrasDialog()
             ConfirmDialog()
             CrashDialog()
             CloudDialogs()
@@ -199,8 +200,8 @@ private fun Content(top: Screen?, holder: androidx.compose.runtime.saveable.Save
                 Tab.LIBRARY -> LibraryScreen()
                 Tab.MUSIC -> MusicScreen()
                 Tab.PODCASTS -> PodcastsScreen()
-                Tab.YOUTUBE -> YouTubeScreen()
-                Tab.SPORTS -> SportsScreen()
+                Tab.YOUTUBE -> LockedTab(Tab.YOUTUBE) { YouTubeScreen() }
+                Tab.SPORTS -> LockedTab(Tab.SPORTS) { SportsScreen() }
                 Tab.EXTENSIONS -> ExtensionsScreen()
                 Tab.MORE -> SettingsScreen()
             }

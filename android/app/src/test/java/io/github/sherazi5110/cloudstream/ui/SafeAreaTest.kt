@@ -22,6 +22,7 @@ import org.robolectric.annotation.ConscryptMode
 @Config(sdk = [35], qualifiers = "w360dp-h800dp-mdpi")
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class SafeAreaTest {
+    init { io.github.sherazi5110.cloudstream.Extras.openForTests(true) }
     @get:Rule val rule = androidx.compose.ui.test.junit4.createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     private var left = 0f

@@ -26,7 +26,7 @@ object Settings {
 
     private val PROFILE_KEYS = setOf(
         "auto_play",
-        "auto_play_next", "skip_buttons", "auto_skip", "subtitle_language", "preferred_quality", "player_volume", "hero_slider", "anti_spoiler",
+        "auto_play_next", "skip_buttons", "auto_skip", "subtitle_language", "subtitle_start", "preferred_quality", "player_volume", "hero_slider", "anti_spoiler",
         "player_equalizer", "audio_language", "subtitle_size", "subtitle_color", "subtitle_outline", "subtitle_background",
         "subtitle_font", "subtitle_bold", "subtitle_italic", "subtitle_outline_color", "subtitle_edge", "subtitle_bg_color",
         "subtitle_bg_opacity", "subtitle_height", "subtitle_scale", "subtitle_raise", "subtitle_align", "subtitle_no_captions", "subtitle_no_ads", "subtitle_upper",

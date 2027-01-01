@@ -302,7 +302,7 @@ class ProfileEditor(private val existing: Profile?) : StackPane() {
                     styleClass += "button"; promptText = "Custom"
                     setOnAction { val c = value; set("#%02x%02x%02x".format((c.red * 255).toInt(), (c.green * 255).toInt(), (c.blue * 255).toInt())) }
                 }
-                else -> listOf(none) + AvatarSet.patterns.map { (id, name) -> choice(Avatars.pattern(id, 58.0), name, back == "pattern:$id") { set("pattern:$id") } }
+                else -> listOf(none) + AvatarSet.patterns.map { (id, name) -> choice(ExtrasPrompt.locked(Avatars.pattern(id, 58.0)), name, back == "pattern:$id") { ExtrasPrompt.use { set("pattern:$id") } } }
             })
         }
     }

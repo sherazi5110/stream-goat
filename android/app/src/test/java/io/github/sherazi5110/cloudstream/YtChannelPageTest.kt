@@ -57,6 +57,7 @@ private fun Page(wide: Boolean, page: YtChannelPage) = CompositionLocalProvider(
 
 /** A channel's page on a tablet: banner, photo, numbers, Subscribe, tabs and videos. */
 class YtChannelPageTest {
+    init { io.github.sherazi5110.cloudstream.Extras.openForTests(true) }
     @get:Rule
     val paparazzi = Paparazzi(deviceConfig = DeviceConfig.NEXUS_10.copy(orientation = com.android.resources.ScreenOrientation.LANDSCAPE), maxPercentDifference = 0.1)
 
@@ -68,6 +69,7 @@ class YtChannelPageTest {
 }
 
 class YtChannelPhoneTest {
+    init { io.github.sherazi5110.cloudstream.Extras.openForTests(true) }
     @get:Rule
     val paparazzi = Paparazzi(deviceConfig = DeviceConfig.PIXEL_5, maxPercentDifference = 0.1)
 

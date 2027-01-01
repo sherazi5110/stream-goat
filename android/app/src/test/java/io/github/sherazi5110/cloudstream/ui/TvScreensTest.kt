@@ -67,6 +67,7 @@ import org.robolectric.annotation.ConscryptMode
 @ConscryptMode(ConscryptMode.Mode.OFF)
 @OptIn(ExperimentalTestApi::class)
 class TvScreensTest {
+    init { io.github.sherazi5110.cloudstream.Extras.openForTests(true) }
     @get:Rule val rule = androidx.compose.ui.test.junit4.createAndroidComposeRule<androidx.activity.ComponentActivity>()
 
     @Before fun setUp() {
@@ -254,6 +255,36 @@ assertReached(reach(), listOf("Discover", "Following", "History", "Search podcas
     @Test fun `Start in my language - one in it starts by itself`() {
         val seen = pressPlay("LANGUAGE", "Server Tamil", "Server Hindi")()
         assertTrue(seen, "Look again" !in seen)
+    }
+
+    @Test fun `a locked extra asks for the key, a wrong one is told, and Not now changes nothing`() {
+        val X = io.github.sherazi5110.cloudstream.Extras
+        X.openForTests(false); var used = 0
+        try {
+            show { Chip("Font", false) { ExtrasUi.use { used++ } }; ExtrasDialog() }
+            rule.onNode(androidx.compose.ui.test.hasText("Font")).performClick(); settle(); rule.mainClock.advanceTimeBy(300); settle()
+            assertTrue("asks", ExtrasUi.show && used == 0)
+            rule.onNode(androidx.compose.ui.test.hasText("Unlock")).performClick(); settle()
+            assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("isn't right", substring = true)).fetchSemanticsNodes().isNotEmpty() && ExtrasUi.show)
+            rule.onNode(androidx.compose.ui.test.hasText("Not now")).performClick(); settle()
+            assertTrue("closed", !ExtrasUi.show && used == 0)
+            X.openForTests(true)
+            rule.onNode(androidx.compose.ui.test.hasText("Font")).performClick(); settle()
+            assertTrue("used at once", used == 1 && !ExtrasUi.show)
+        } finally { X.openForTests(true) }
+    }
+
+    @Test fun `a locked tab shows its lock, its Unlock button takes the remote, and the key opens the page`() {
+        val X = io.github.sherazi5110.cloudstream.Extras
+        X.openForTests(false)
+        try {
+            show { LockedTab(Tab.SPORTS) { Chip("Scores", false) {} }; ExtrasDialog() }
+            assertTrue(rule.onAllNodes(androidx.compose.ui.test.hasText("Sports is locked")).fetchSemanticsNodes().isNotEmpty())
+            assertTrue("the page isn't there", rule.onAllNodes(androidx.compose.ui.test.hasText("Scores")).fetchSemanticsNodes().isEmpty())
+            rule.onNode(androidx.compose.ui.test.hasText("Unlock")).performClick(); settle(); assertTrue("asks", ExtrasUi.show)
+            X.openForTests(true); ExtrasUi.close(true); settle()
+            assertTrue("open", rule.onAllNodes(androidx.compose.ui.test.hasText("Scores")).fetchSemanticsNodes().isNotEmpty())
+        } finally { X.openForTests(true) }
     }
 
     @Test fun `a profile's picture - the remote reaches the people, the colours and the patterns, and each press changes it`() {

@@ -373,7 +373,7 @@ class AppWindow(val stage: Stage) : StackPane() {
             Tab.HOME -> HomePage()
             Tab.DISCOVER -> DiscoverPage()
             Tab.LIVE -> LiveTvPage()
-            Tab.YOUTUBE -> YouTubePage()
+            Tab.YOUTUBE -> if (com.lagradost.cloudstream3.linux.Extras.open) YouTubePage() else ExtrasPrompt.page("YouTube") {}
             Tab.MUSIC -> MusicPage()
             Tab.SEARCH -> SearchPage()
             Tab.LIBRARY -> LibraryPage()
@@ -451,6 +451,12 @@ class AppWindow(val stage: Stage) : StackPane() {
     fun youTubeSection(name: String) {
         if (currentTab != Tab.YOUTUBE || backStack.isNotEmpty()) show(Tab.YOUTUBE)
         (pages[Tab.YOUTUBE] as? YouTubePage)?.section(name)
+    }
+
+    /** The key was entered: the locked YouTube page makes way for the real one. */
+    fun unlocked() {
+        pages.remove(Tab.YOUTUBE)
+        if (currentTab == Tab.YOUTUBE && backStack.isEmpty()) { currentTab = Tab.HOME; show(Tab.YOUTUBE) }
     }
 
     /** Settings turned the YouTube or Music tab on or off. */
